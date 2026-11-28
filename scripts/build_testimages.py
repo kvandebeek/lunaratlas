@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import math
 import random
@@ -5,7 +6,7 @@ import shutil
 import numpy as np
 from PIL import Image, ImageChops, ImageEnhance, ImageDraw, ImageFilter, ImageOps
 
-ROOT = Path('/Users/kristofvandebeek/Documents/TestImages')
+ROOT = Path(os.environ.get('_LUNARATLAS_TESTIMAGES') or os.path.expanduser('~/Documents/TestImages'))
 SOURCE = ROOT / 'Originals'
 SEED = 20260930
 TARGET = 10

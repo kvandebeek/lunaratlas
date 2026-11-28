@@ -5,9 +5,11 @@
 # Every run downloads the reference data fresh, through the app's own first-use code, as a new user's machine would.
 name: Browsers
 
-# Only ever started by hand, never by a push: give "tests" to run just those (test_ui.UI.test_measuring_a_distance ...),
-# empty runs all of test_ui.py.
+# Weekly (Wednesday 03:00 UTC), and by hand, never by a push: give "tests" to run just those
+# (test_ui.UI.test_measuring_a_distance ...), empty runs all of test_ui.py.
 on:
+  schedule:
+    - cron: '0 3 * * 3'
   workflow_dispatch:
     inputs:
       tests:

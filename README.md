@@ -15,6 +15,7 @@ Like LROC QuickMap, but with your data.
 </p>
 
 <p>
+  <a href="https://github.com/kvandebeek/lunaratlas/actions/workflows/quick.yml"><img src="https://github.com/kvandebeek/lunaratlas/actions/workflows/quick.yml/badge.svg" alt="Quick check"></a>
   <a href="https://github.com/kvandebeek/lunaratlas/actions/workflows/test.yml"><img src="https://github.com/kvandebeek/lunaratlas/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <a href="https://github.com/kvandebeek/lunaratlas/actions/workflows/browsers.yml"><img src="https://github.com/kvandebeek/lunaratlas/actions/workflows/browsers.yml/badge.svg" alt="Browsers"></a>
   <a href="https://github.com/kvandebeek/lunaratlas/actions/workflows/build-app.yml"><img src="https://github.com/kvandebeek/lunaratlas/actions/workflows/build-app.yml/badge.svg" alt="Build app"></a>
@@ -146,8 +147,9 @@ python3 -m pip install -r requirements.txt
 python3 lunaratlas/lunaratlas.py app          # the same window the app opens
 ```
 
-Developed and measured on macOS (Apple silicon). Linux and Windows are built and tested on every change
-but have had far less real use — do tell me if something is wrong there.
+Developed and measured on macOS (Apple silicon). Every change gets a quick check; the whole suite runs on
+Linux, Windows and macOS every week and before a release. Linux and Windows have had far less real use — do
+tell me if something is wrong there.
 
 Per-machine settings live in `.env`, which is not committed; [`.env.example`](.env.example) lists every key
 with its default. All settings are declared once in [`tool_settings.py`](tool_settings.py) with their type,

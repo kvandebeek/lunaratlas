@@ -68,6 +68,6 @@ Good enough to point at the right place, not survey data.
 
 ## Platform caveat
 
-Developed and measured on macOS (Apple silicon). Windows and Linux are built and tested automatically on
-every change, but have had far less use on real hardware. If something is wrong there, please
+Developed and measured on macOS (Apple silicon). Windows and Linux are tested automatically every week,
+and every change gets a quick check, but they have had far less use on real hardware. If something is wrong there, please
 [say so](https://github.com/kvandebeek/lunaratlas/issues).

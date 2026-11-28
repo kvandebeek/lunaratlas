@@ -245,6 +245,9 @@ def download(url, dest, valid, timeout=60, log=None, sha256=None, max_bytes=None
     """url (https only) -> dest through a temporary file: dest only ever appears complete and accepted by valid(path).
     sha256: the digest the file must have (a fixed product); max_bytes: more than that is refused as it arrives.
     With log, a line 'downloaded A of B MB' about every second (the app's progress bar reads it)."""
+    if os.environ.get('_LUNARATLAS_NO_DOWNLOAD'):          # the quick CI check: nothing leaves the machine, and a test
+        import unittest                                    # that needs the data skips, wherever it asks for it (even in
+        raise unittest.SkipTest(f'not downloading {os.path.basename(dest)}: downloads are switched off')   # setUpClass)
     tmp = temp_beside(dest, '.part')
     try:
         try:

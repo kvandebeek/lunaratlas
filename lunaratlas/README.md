@@ -20,7 +20,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `data/` | Downloaded once: IAU list, LROC WAC 643 nm albedo, LOLA elevation (16 px/deg, ≈ 33 MB; 64 px/deg, ≈ 530 MB, close-ups only; `lola/`), fonts. In the packaged app: the user's application-data folder; `LUNARATLAS_DATA` overrides it. |
 | `experiments/quality/` | Quality survey, labelling page, `calibrate.py`, and `baseline.py` (a regression test, exit 1 on a regression). |
 | `tests/viewer_selftest.js` | Editor self-test (open `/selftest` on a running viewer; `?group=NAME` runs one journey). |
-| `tests/` | The test suite, stdlib `unittest` and nothing else: `python3 -m unittest discover -s lunaratlas/tests -t lunaratlas/tests`. |
+| `tests/` | The test suite, stdlib `unittest` and nothing else: `python3 -m unittest discover -s lunaratlas/tests -t lunaratlas/tests`. On GitHub, `quick.yml` runs on every push and pull request (Ubuntu, no Moon maps: `_LUNARATLAS_NO_DOWNLOAD=1` makes every download refuse and the tests that need the maps skip, plus syntax and `.env.example` checks); `test.yml` (three systems, the maps, headless Chrome) runs on Mondays and `browsers.yml` on Wednesdays, and both by hand. |
 
 ## Typical use
 
