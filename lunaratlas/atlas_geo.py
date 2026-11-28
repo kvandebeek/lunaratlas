@@ -11,6 +11,7 @@ import json
 import math
 import os
 import socket
+import stat
 import time
 import urllib.error
 import urllib.request
@@ -202,6 +203,67 @@ def similarity(cx, cy, R, theta_deg, mirror):
     return R * rot, np.array([cx, cy], float)
 
 
+# ---------------------------------------------------------------- positioning by hand, from landmarks
+MIN_LANDMARKS = 3
+LIBRATION_SEARCH = 8.0          # degrees: the sub-observer point is never further from (0, 0) than this
+
+
+def _fit_similarity(sky, img):
+    """The best image = a * sky + b, in complex numbers, with and without a mirror: (A 2x2, t, residuals px)."""
+    zs = sky[:, 0] + 1j * sky[:, 1]
+    zi = img[:, 0] + 1j * img[:, 1]
+    best = None
+    for mirror in (False, True):
+        z = np.conj(zs) if mirror else zs
+        zc, wc = z - z.mean(), zi - zi.mean()
+        a = (np.conj(zc) @ wc) / max(float((np.conj(zc) @ zc).real), 1e-12)
+        b = zi.mean() - a * z.mean()
+        res = np.abs(a * z + b - zi)
+        if best is None or res.mean() < best[2].mean():
+            A = np.array([[a.real, -a.imag], [a.imag, a.real]])
+            if mirror:
+                A = A @ np.diag([1.0, -1.0])
+            best = (A, np.array([b.real, b.imag]), res)
+    return best
+
+
+def fit_landmarks(points, latlons, lat0=None, lon0=None, dist=DIST):
+    """A geometry from landmarks a person has paired: points are image px, latlons their (lat, lon) in degrees. The
+    Moon is fitted as it was seen, from the sub-observer point (lat0, lon0), turned, scaled and maybe mirrored; with
+    no sub-observer point given (no capture time), it is searched within the libration (four landmarks or more;
+    with three it is taken as (0, 0)). Returns (Geometry, residual px per landmark, rms px). A landmark on the far
+    side of that view is an error, not something to fit around."""
+    P = np.asarray(points, float).reshape(-1, 2)
+    L = np.asarray(latlons, float).reshape(-1, 2)
+    if len(P) < MIN_LANDMARKS or len(P) != len(L):
+        raise ValueError(f'at least {MIN_LANDMARKS} landmarks are needed, each with its place in the photo')
+
+    def at(la0, lo0):
+        sx, sy, z = latlon_to_sky(L[:, 0], L[:, 1], la0, lo0, dist)
+        if np.any(z <= 0.02):
+            return None
+        A, t, res = _fit_similarity(np.stack([sx, sy], 1), P)
+        return float(np.sqrt((res ** 2).mean())), A, t, res
+    if lat0 is not None and lon0 is not None:
+        tries = [(lat0, lon0)]
+    elif len(P) < 4:
+        tries = [(0.0, 0.0)]
+    else:                                        # coarse, then fine, around the best
+        grid = np.arange(-LIBRATION_SEARCH, LIBRATION_SEARCH + 0.01, 1.0)
+        coarse = [(a, b, at(a, b)) for a in grid for b in grid]
+        coarse = [c for c in coarse if c[2] is not None]
+        if not coarse:
+            raise ValueError('these landmarks cannot all be on the side of the Moon a photo shows: one is on the far side; check the names')
+        a0, b0, _ = min(coarse, key=lambda c: c[2][0])
+        fine = np.arange(-1.0, 1.01, 0.1)
+        tries = [(a0 + da, b0 + db) for da in fine for db in fine]
+    fits = [(la0, lo0, f) for la0, lo0 in tries if (f := at(la0, lo0)) is not None]
+    if not fits:
+        raise ValueError('a landmark lies on the far side of the Moon as this photo shows it: check the names')
+    la0, lo0, (rms, A, t, res) = min(fits, key=lambda f: f[2][0])
+    return Geometry(float(la0), float(lo0), A, t, dist=dist), res, rms
+
+
 # ---------------------------------------------------------------- reference map
 def https_check(url):
     """Raise unless url is https and its host is one this program downloads from. The one place this check is
@@ -227,10 +289,10 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
 urllib.request.install_opener(urllib.request.build_opener(_HttpsOnly))       # for every urlopen of this program
 
 
-def https_open(url, timeout=60):
+def https_open(url, timeout=60, headers=None):
     """urlopen for an https URL from a host this program downloads from, and only such a URL on any redirect."""
     https_check(url)
-    return urllib.request.urlopen(url, timeout=timeout)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers) if headers else url, timeout=timeout)
 
 
 def sha256_file(path):
@@ -241,29 +303,69 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def _resume_file(dest):
+    """(path, bytes already there) of the partial download kept beside dest, or None when there is none to trust: it
+    must be a plain file of this user's (never a link someone planted, which a stable name would otherwise invite)."""
+    part = os.path.join(os.path.dirname(os.path.abspath(dest)), '.' + os.path.basename(dest) + '.resume')
+    try:
+        st = os.lstat(part)
+    except OSError:
+        return part, 0
+    if not stat.S_ISREG(st.st_mode) or (hasattr(os, 'getuid') and st.st_uid != os.getuid()):
+        return None
+    return part, st.st_size
+
+
 def download(url, dest, valid, timeout=60, log=None, sha256=None, max_bytes=None):
     """url (https only) -> dest through a temporary file: dest only ever appears complete and accepted by valid(path).
     sha256: the digest the file must have (a fixed product); max_bytes: more than that is refused as it arrives.
-    With log, a line 'downloaded A of B MB' about every second (the app's progress bar reads it)."""
-    tmp = temp_beside(dest, '.part')
+    With log, a line 'downloaded A of B MB' about every second (the app's progress bar reads it).
+
+    A fixed product (sha256 given) that is cut off part way keeps what arrived, beside dest, and the next try asks
+    only for the rest (an HTTP Range request); a server that sends the whole file again simply starts it over. The
+    checksum at the end decides, as always: anything wrong and the partial file is gone."""
+    if os.environ.get('_LUNARATLAS_NO_DOWNLOAD'):          # the quick CI check: nothing leaves the machine, and a test
+        import unittest                                    # that needs the data skips, wherever it asks for it (even in
+        raise unittest.SkipTest(f'not downloading {os.path.basename(dest)}: downloads are switched off')   # setUpClass)
+    resume = _resume_file(dest) if sha256 else None
+    if resume:
+        tmp, have = resume
+        if not have:                                       # a new partial file, made safely (never through a link)
+            os.close(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600))
+    else:
+        tmp, have = temp_beside(dest, '.part'), 0
+    keep = False                                           # a cut connection keeps a resumable partial file
     try:
         try:
-            with https_open(url, timeout) as r, open(tmp, 'wb') as fh:
+            r_cm = https_open(url, timeout, headers={'Range': f'bytes={have}-'}) if have else https_open(url, timeout)
+            with r_cm as r:
                 hdr = getattr(r, 'headers', None)
-                total, got, shown = int((hdr.get('Content-Length') if hdr else 0) or 0), 0, 0.0
+                status = getattr(r, 'status', None) or getattr(r, 'code', None)
+                rng = (hdr.get('Content-Range') if hdr else None) or ''
+                if have and status == 206 and rng.startswith(f'bytes {have}-'):
+                    log and log(f'  resuming at {have / 1e6:.1f} MB')
+                    total = int(rng.rsplit('/', 1)[1]) if rng.rsplit('/', 1)[1].isdigit() else 0
+                    got, mode = have, os.O_WRONLY | os.O_APPEND
+                else:                                      # the whole file (again): start the partial file over
+                    total = int((hdr.get('Content-Length') if hdr else 0) or 0)
+                    got, mode = 0, os.O_WRONLY | os.O_TRUNC
                 if max_bytes and total > max_bytes:
                     raise SystemExit(f'download of {url} is larger than expected ({total / 1e6:.0f} MB); not taken')
-                while True:
-                    chunk = r.read(1 << 20)
-                    if not chunk:
-                        break
-                    fh.write(chunk)
-                    got += len(chunk)
-                    if max_bytes and got > max_bytes:
-                        raise SystemExit(f'download of {url} is larger than expected; not taken')
-                    if log and total and (time.monotonic() - shown > 1 or got == total):
-                        shown = time.monotonic()
-                        log(f'  downloaded {got / 1e6:.1f} of {total / 1e6:.1f} MB')
+                shown = 0.0
+                with os.fdopen(os.open(tmp, mode | getattr(os, 'O_NOFOLLOW', 0)), 'wb') as fh:
+                    keep = bool(resume)
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        got += len(chunk)
+                        if max_bytes and got > max_bytes:
+                            keep = False
+                            raise SystemExit(f'download of {url} is larger than expected; not taken')
+                        if log and total and (time.monotonic() - shown > 1 or got == total):
+                            shown = time.monotonic()
+                            log(f'  downloaded {got / 1e6:.1f} of {total / 1e6:.1f} MB')
         except (urllib.error.URLError, OSError, socket.timeout, http.client.HTTPException) as e:
             # a connection reset, a timed-out read, a DNS failure, or anything else urlopen()/the socket can raise
             # mid-transfer used to escape as a raw exception instead of the clear SystemExit every other download
@@ -273,15 +375,18 @@ def download(url, dest, valid, timeout=60, log=None, sha256=None, max_bytes=None
             # is a configuration/security refusal, not a transient network failure, so it keeps its own message
             # and type instead of being folded into this generic one -- its text always starts with "refusing "
             if isinstance(e, urllib.error.URLError) and isinstance(e.reason, str) and e.reason.startswith('refusing '):
+                keep = False
                 raise
-            raise SystemExit(f'could not download {url} ({e}); check the network and try again') from None
+            raise SystemExit(f'could not download {url} ({e}); check the network and try again'
+                             + ('; the next try continues where this one stopped' if keep else '')) from None
+        keep = False                                       # complete: from here it is accepted or thrown away
         if sha256 and sha256_file(tmp) != sha256:
             raise SystemExit(f'download of {url} is not the file this version expects (checksum differs); not taken')
         if not valid(tmp):
             raise SystemExit(f'download of {url} is damaged; try again')
         publish(tmp, dest)
     finally:
-        if os.path.exists(tmp):
+        if not keep and os.path.exists(tmp):
             os.remove(tmp)
 
 

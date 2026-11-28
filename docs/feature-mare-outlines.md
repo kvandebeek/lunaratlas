@@ -2,9 +2,7 @@
 
 ## Status
 
-Deferred. Not started. Parked here so it isn't lost while the close-up
-locate-accuracy work (false positives / low-resolution reference data) is
-finished first.
+**Done 2026-11-28** (see "Resolution" at the end).
 
 ## The ask
 
@@ -60,3 +58,19 @@ does not currently have anywhere in the codebase. Rough shape of the work:
 Start at step 1 — find and vet a real mare-boundary dataset — before
 touching any viewer code, since the whole feature is gated on having
 correct polygon data to draw.
+
+## Resolution (2026-11-28)
+
+Step 1 had an answer on a host LunarAtlas already trusts: the **LROC global mare boundaries** (Nelson et al.
+2014, LPSC 45, 2861), in the same LROC PDS volume as the WAC albedo reference
+(`pds.lroc.im-ldi.com/.../EXTRAS/SHAPEFILE/LROC_GLOBAL_MARE/LROC_GLOBAL_MARE_180.ZIP`, 8.3 MB, pinned by
+sha256). 644 polygons with a `MARE_NAME` field, digitised at 1:200,000-1:500,000.
+
+`atlas_maria.py` reads the .shp and .dbf without a GIS library, matches the names to the gazetteer's areas
+(accents were lost in the file, two names are misspelt, parts are named "Mare Orientale - south" or
+"Lacus Temporis South"), drops polygons named after flooded crater floors, simplifies to 2.5 km and caches
+`data/maria/outlines.json` (41 areas, ~29 000 points). The viewer draws the outline of a selected mare and,
+with "All outlines", of every named one; exports draw them with `--rims`.
+
+Not covered by the map: bays that it includes in a larger mare (Sinus Iridum, Sinus Medii, Palus Putredinis).
+They keep their centre mark rather than an invented boundary.

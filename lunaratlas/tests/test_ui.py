@@ -25,13 +25,14 @@ import unittest
 from unittest import mock
 
 import _support as S
+import atlas_names as an
 import cv2
 import numpy as np
 
 import atlas_app
 import atlas_view
 from atlas_app import App
-from atlas_geo import sidecar_path
+from atlas_geo import load_geo, sidecar_path
 from atlas_view import start_server
 
 NODE = shutil.which('node')
@@ -254,6 +255,45 @@ class UI(S.TempDir):
         copy = os.path.join(self.folder, '2026-09-20-1930_0-moon.tif')      # 21:30 in Brussels, in UTC
         self.assertTrue(os.path.exists(copy), os.listdir(self.folder))
         self.assertTrue(os.path.exists(sidecar_path(copy)), 'the copy was located')
+
+    def test_placing_a_photo_by_hand(self):
+        src = self.source('hand.tif')                                   # no capture time: the libration is searched
+        work = os.path.join(self.folder, 'hand.tif')
+        os.makedirs(self.folder, exist_ok=True)
+        shutil.copy(src, work)
+        geo = S.truth_geometry()
+        feats = {f['name']: f for f in an.load_features(S.quiet, sites=False)}
+        marks = []
+        for n in ('Copernicus', 'Tycho', 'Plato', 'Langrenus'):
+            x, y, _ = geo.to_image(feats[n]['lat'], feats[n]['lon'])
+            marks.append(dict(name=n, x=float(x), y=float(y)))
+        self.journey('align', image=work, marks=marks, width=S.DISK['W'])
+        geo2, side = load_geo(work)
+        self.assertTrue(side['quality']['manual'], 'kept as positioned by hand')
+        self.assertLess(side['quality']['rms_px'], 4)
+
+    def test_several_photos_make_a_queue(self):
+        """The queue's page and its routes; a stand-in batch writes the progress file as the real one does."""
+        fake = ("import json, sys, time\n"
+                "a = sys.argv[1:]; out = a[a.index('--results') + 1]; paths = [p for p in a if p.endswith('.tif')]\n"
+                "rows = []\n"
+                "for i, p in enumerate(paths):\n"
+                "    json.dump(dict(total=len(paths), current=p.split('/')[-1], results=rows, pending=[]), open(out, 'w')); time.sleep(0.4)\n"
+                "    rows.append(dict(path=p, name=p.split('/')[-1], status='exported' if i == 0 else 'failed',\n"
+                "                     detail='' if i == 0 else 'no limb and no capture time', seconds=0.4))\n"
+                "json.dump(dict(total=len(paths), current=None, results=rows, pending=[], done=True), open(out, 'w'))\n"
+                "sys.exit(1)\n")
+        started = []
+
+        def stand_in(*args):
+            started.append(args)
+            return [sys.executable, '-c', fake] + list(args)
+        a, b = self.source('2026-09-20-2130_0-a.tif'), self.source('2026-09-20-2131_0-b.tif')
+        with mock.patch.object(atlas_app, 'self_command', stand_in):
+            self.journey('queue', images=[a, b])
+        self.assertEqual(started[0][0], 'batch')
+        self.assertEqual(sorted(os.listdir(self.folder)), ['2026-09-20-2130_0-a.tif', '2026-09-20-2131_0-b.tif'],
+                         'both were copied into the work folder first')
 
     def test_drop_keyboard_and_refused_files(self):
         src = self.source()

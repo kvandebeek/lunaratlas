@@ -35,7 +35,7 @@ from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, 
 from atlas_names import load_features
 from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
                          self_command, temp_beside, user_dir)
-from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_label_override, clean_shapes, light_levels, rim_polygons
+from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_title, clean_label_override, clean_shapes, light_levels, rim_polygons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, 'viewer')
@@ -409,13 +409,24 @@ def page_data(image, load_raw, geo, side, levels, log):
             r['e'] = ellipses[i]
         rows.append(r)
     log(f'{len(rows)} features on the visible side')
-    from atlas_ephem import capture_time as taken_at, sky_text
+    from atlas_maria import load_outlines, project_outlines         # the maria's real outlines, where the LROC map has them
+    areas = {r['n'] for r in rows if r['c'] == 'area'}
+    outlines = project_outlines(load_outlines(sorted(f['name'] for f in feats if f['cls'] == 'area'), log), geo, areas)
+    from atlas_ephem import capture_time as taken_at, ephemeris, sky_text
     when = taken_at(image)
-    return dict(image=os.path.basename(image), sky=sky_text(when) if when else None, width=W, height=H, tile=TILE, levels=levels, tiles_v=tile_version(image),
+    sun = None
+    if when:                                  # the subsolar point at the capture time: a shadow's height in the viewer
+        e = ephemeris(when)
+        sun = dict(lat=round(e['sub_sun_lat'], 5), lon=round(e['sub_sun_lon'], 5))
+    from atlas_render import capture_time as capture_line
+    from atlas_ephem import phase_text
+    from lunaratlas import optics_text
+    info = dict(date=capture_line(image), sky=phase_text(when) if when else None, optics=optics_text(image))
+    return dict(image=os.path.basename(image), sky=sky_text(when) if when else None, sun=sun, info=info, width=W, height=H, tile=TILE, levels=levels, tiles_v=tile_version(image),
                 geometry=geo.as_dict(), radius_px=geo.radius_px, km_per_px=geo.km_per_px, R_moon=R_MOON,
                 quality=side.get('quality', {}), gate=(side.get('quality_gate') or {}).get('line'),
                 globe=2 * geo.radius_px > 1.15 * max(W, H),      # a close-up: the Moon is far bigger than the
-                features=rows, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
+                features=rows, outlines=outlines, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
                 # the turn "north up" makes (atlas_geo.north_up): the export dialog works out the turned size from it
                 north=[[round(float(v), 9) for v in row] for row in north_up_matrix(geo)[0]],
                 defaults=export_defaults())
@@ -490,6 +501,8 @@ def clean_edits(e):
         del out['style']['font']
     if colours := clean_colours(st.get('colours')):           # the name colour of a whole layer (issue #4)
         out['style']['colours'] = colours
+    if title := clean_title(e.get('title')):                  # the export's title, in its info block
+        out['title'] = title
     return out
 
 
@@ -573,7 +586,7 @@ class ExportJob:
         return dict(state=self.state, lines=self.lines[-40:], output=self.output, error=self.error, size_bytes=size)
 
 
-EXT = {'tiff': '.tif', 'png': '.png', 'jpg': '.jpg'}
+EXT = {'tiff': '.tif', 'png': '.png', 'jpg': '.jpg', 'svg': '.svg'}
 
 
 def export_command(image, o):
@@ -630,6 +643,11 @@ def export_command(image, o):
             args += [flag, str(min(hi, max(lo, float(o[key]))))]
     if isinstance(o.get('font'), str) and o['font'] in VIEWER_FONTS:
         args += ['--font', o['font']]
+    if o.get('overlay'):
+        if fmt == 'jpg':
+            raise ValueError('a transparent overlay needs PNG or TIFF')
+        args.append('--overlay')
+        tag += '_overlay'
     if o.get('force'):
         args.append('--force')
     out = f"{os.path.splitext(image)[0]}_atlas{tag}{EXT[fmt]}"
@@ -935,6 +953,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(dict(read_edits(s.image), rev=s.rev))
         if p == '/export/status':
             return self.json(s.job.status() if s.job else dict(state='none'))
+        if p == '/profile':                    # heights along a measurement, from the LOLA data already on disk
+            return self.profile(parse_qs(query))
         if p == '/disk.png':
             if not s.disk:
                 return self.send_error(404)
@@ -943,6 +963,21 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self.file(os.path.join(s.tiles, m[1], f'{m[2]}_{m[3]}.jpg'), 'image/jpeg', cache=True)
         self.send_error(404)
+
+    def profile(self, q):
+        """GET /profile?a=LAT,LON&b=LAT,LON: elevation_profile() as JSON; 404 when no LOLA data is on disk yet."""
+        try:
+            a, b = (tuple(float(v) for v in (q.get(k) or [''])[0].split(',')) for k in ('a', 'b'))
+            if len(a) != 2 or len(b) != 2 or not all(math.isfinite(v) for v in a + b) \
+                    or not all(-90 <= la <= 90 and -360 <= lo <= 360 for la, lo in (a, b)):
+                raise ValueError
+        except ValueError:
+            return self.json(dict(error='a and b must each be LAT,LON in degrees'), 400)
+        from atlas_closeup import elevation_profile
+        prof = elevation_profile(a, b)
+        if prof is None:
+            return self.json(dict(error='no elevation data yet: it is downloaded with the first close-up'), 404)
+        return self.json(prof)
 
     def session_gone(self, s, query):
         """True (after already answering 409) when the request names a session that is no longer the one open: the
@@ -959,7 +994,7 @@ class Handler(BaseHTTPRequestHandler):
         if p in ('/favicon.svg', '/lunaratlas.svg'):
             self.file(os.path.join(PAGE, 'lunaratlas.svg'), 'image/svg+xml', cache=True)
         elif p in ('/viewer.js', '/boot.js', '/app.js', '/viewer.css', '/theme.css', '/friendly.js', '/exif.js',
-                   '/equipment.js', '/settings.js'):
+                   '/equipment.js', '/settings.js', '/align.js'):
             self.file(os.path.join(PAGE, p[1:]), 'text/javascript' if p.endswith('.js') else 'text/css')
         elif p == '/cameras.json':
             self.file(os.path.join(PAGE, 'cameras.json'), 'application/json', cache=True)

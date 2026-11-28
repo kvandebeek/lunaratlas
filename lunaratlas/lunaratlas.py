@@ -32,17 +32,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tool_settings as ts  # noqa: E402
 from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, load_geo, locate, north_up, resize,   # noqa: E402
                        resolve_sidecar, save_geo, sidecar_path, unresize, write_atomic, write_json_atomic, R_MOON)
+from atlas_meta import embed as embed_metadata  # noqa: E402
 from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa: E402
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
-from atlas_render import (DEFAULT_FONT, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
-                          info_block, label_anchor, layout, light_levels, shapes_overlay, transform_edits)
+from atlas_render import (DEFAULT_FONT, LAYER_OF, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
+                          clean_title, info_block, svg_overlay, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit,
+                          transform_edits)
 
 T0 = time.perf_counter()
 
 # every sub-command main() adds a parser for; the single source of truth for what the packaged launcher may run
 # directly (packaging/launcher.py) instead of treating as arguments to `app`
-COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch')
+COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits', 'data', 'align')
 
 
 def log(*a):
@@ -192,9 +194,69 @@ def sun_elevation_light(image, feats):
     return (elev + rad > 0.0).astype(float)
 
 
+def exif_time(path):
+    """(the camera's capture time as written, a naive datetime, and its UTC offset text such as '+02:00' or None) from
+    the photo's EXIF (DateTimeOriginal, else DateTime, with OffsetTimeOriginal / OffsetTime); (None, None) without."""
+    from datetime import datetime
+    from PIL import Image
+    try:
+        with Image.open(path) as im:                 # the header only: no pixels are decoded
+            ex = im.getexif()
+            sub = ex.get_ifd(0x8769)
+    except Exception:                                # noqa: BLE001  (a file Pillow cannot read has no EXIF for us)
+        return None, None
+    for when_tag, off_tag, tags in ((0x9003, 0x9011, sub), (0x0132, 0x9010, ex)):
+        text = tags.get(when_tag) if tags else None
+        if isinstance(text, str):
+            try:
+                t = datetime.strptime(text.strip()[:19], '%Y:%m:%d %H:%M:%S')
+            except ValueError:
+                continue
+            off = (sub.get(off_tag) if sub else None) or ex.get(off_tag)
+            return t, (off.strip() if isinstance(off, str) and off.strip() else None)
+    return None, None
+
+
+def _utc_offset(text):
+    """'UTC', 'Z' or '+HH:MM' / '-HH:MM' as a timezone, else SystemExit."""
+    from datetime import timedelta, timezone
+    t = (text or '').strip().upper()
+    if t in ('UTC', 'Z', '+00:00', '-00:00'):
+        return timezone.utc
+    m = re.fullmatch(r'([+-])(\d{2}):?(\d{2})', t)
+    if not m or int(m[2]) > 14 or int(m[3]) > 59:
+        raise SystemExit(f'--exif-tz {text}: give UTC or an offset such as +02:00 or -05:00')
+    sign = 1 if m[1] == '+' else -1
+    return timezone(sign * timedelta(hours=int(m[2]), minutes=int(m[3])))
+
+
+def time_from_exif(a):
+    """--time-from-exif: the capture time from the photo's EXIF, in UTC. The camera's clock is local and usually says
+    nothing about its timezone: its own offset tag is used when it has one, else --exif-tz must say it; a guess would
+    tilt the Moon and move the Sun for every close-up. None (with a line in the log) when the photo has no EXIF time."""
+    from datetime import timezone
+    t, off = exif_time(a.image)
+    if t is None:
+        log(f'{os.path.basename(a.image)}: no capture time in its EXIF')
+        return None
+    tz = _utc_offset(off) if off else _utc_offset(a.exif_tz) if getattr(a, 'exif_tz', None) else None
+    if tz is None:
+        raise SystemExit(f'{os.path.basename(a.image)}: its EXIF time {t:%Y-%m-%d %H:%M} has no timezone; '
+                         'give --exif-tz (UTC, or the offset the camera clock was set to, e.g. +02:00)')
+    utc = t.replace(tzinfo=tz).astimezone(timezone.utc)
+    log(f'capture time from EXIF: {t:%Y-%m-%d %H:%M:%S} {off or a.exif_tz} = {utc:%Y-%m-%d %H:%M} UTC')
+    return utc
+
+
 def when_of(a):
-    """--time as a UTC datetime, or None. A name that already carries its time needs no --time."""
+    """--time as a UTC datetime (or, with --time-from-exif, the EXIF time), or None. A name that already carries its
+    time needs neither."""
     text = getattr(a, 'time', None)
+    if not text and getattr(a, 'time_from_exif', False):
+        from atlas_ephem import SHARPCAP, _sidecar_time
+        if SHARPCAP.search(os.path.basename(a.image)) or _sidecar_time(a.image):
+            return None                              # the name's own time, or one given before, comes first
+        return time_from_exif(a)
     if not text:
         return None
     from atlas_ephem import SHARPCAP, parse_when
@@ -278,11 +340,33 @@ def feature_row(f, geo):
                 x=round(f['x'], 1), y=round(f['y'], 1), diameter_px=round(D, 1), visibility=vis, named_after=f['origin'] or '')
 
 
+def every_feature_in(image, feats, geo, layers=LAYERS):
+    """find --all: a row per feature on the Earth-facing side whose centre lies inside the picture, maria first, then by
+    size, as the names are ranked; layers limits it as for an export."""
+    side = load_geo(image)[1] or {}
+    W, H = side.get('width'), side.get('height')
+    if not (isinstance(W, int) and isinstance(H, int)):
+        H, W = cv_imread(image, cv2.IMREAD_UNCHANGED).shape[:2]
+    rank = {'area': 0, 'crater': 1, 'relief': 2, 'site': 2, 'landing': 3, 'lettered': 4, 'apollo': 5}
+    inside = [f for f in feats if f['z'] > 0.1 and 0 <= f['x'] < W and 0 <= f['y'] < H
+              and LAYER_OF.get(f['cls'], 'relief') in layers]
+    inside.sort(key=lambda f: (rank.get(f['cls'], 4), -f['diam'], f['name']))
+    return [dict(feature_row(f, geo), layer=LAYER_OF.get(f['cls'], 'relief')) for f in inside]
+
+
 def cmd_find(a):
     with contextlib.redirect_stdout(sys.stderr if a.json or a.csv else sys.stdout):      # data on stdout, progress aside
         geo = geometry(a.image, gate=False, when=when_of(a))
         feats = project(load_features(log, sites=True), geo)
     rows, missing = [], []
+    if a.all and a.names:
+        raise SystemExit('give names, or --all for every feature in the picture, not both')
+    if not a.all and not a.names:
+        raise SystemExit('which feature? give one or more names, or --all for every feature in the picture')
+    if a.all:
+        rows = every_feature_in(a.image, feats, geo, LAYERS if a.layers is None else parse_layers(a.layers))
+        with contextlib.redirect_stdout(sys.stderr if a.json or a.csv else sys.stdout):
+            log(f'{len(rows)} features in the picture')
     for name in a.names:
         hit, others, near = find_matches(feats, name)
         if hit is None:
@@ -296,7 +380,8 @@ def cmd_find(a):
         print(json.dumps(rows, ensure_ascii=False, indent=1))
     elif a.csv:
         w = csv.writer(sys.stdout, lineterminator='\n')
-        cols = ['asked', 'name', 'type', 'lat', 'lon', 'diameter_km', 'x', 'y', 'diameter_px', 'visibility', 'named_after']
+        cols = (['layer'] if a.all else ['asked']) + ['name', 'type', 'lat', 'lon', 'diameter_km', 'x', 'y', 'diameter_px',
+                                                       'visibility', 'named_after']
         w.writerow(cols)
         for r in rows:
             w.writerow([r[c] for c in cols])
@@ -306,13 +391,13 @@ def cmd_find(a):
             print(f"  image x {r['x']:.0f} px, y {r['y']:.0f} px, ≈ {r['diameter_px']:.0f} px across, {r['visibility']}")
             if r['named_after']:
                 print(f"  named after: {r['named_after']}")
-            if r['also']:
+            if r.get('also'):
                 print(f"  also matches: {', '.join(r['also'])}")
     if missing:
         raise SystemExit('\n'.join(missing))
 
 
-EXTENSIONS = {'tiff': ('.tif', '.tiff'), 'png': ('.png',), 'jpg': ('.jpg', '.jpeg')}
+EXTENSIONS = {'tiff': ('.tif', '.tiff'), 'png': ('.png',), 'jpg': ('.jpg', '.jpeg'), 'svg': ('.svg',)}
 
 
 # ---------------------------------------------------------------- export freshness and provenance
@@ -436,12 +521,16 @@ def output_plan(a):
     ext = os.path.splitext(a.output)[1].lower() if a.output else ''
     from_ext = next((k for k, v in EXTENSIONS.items() if ext in v), None)
     if a.output and from_ext is None:
-        raise SystemExit(f'-o {a.output}: unknown extension "{ext}" (use .tif, .png or .jpg)')
+        raise SystemExit(f'-o {a.output}: unknown extension "{ext}" (use .tif, .png, .jpg or .svg)')
     if a.format and from_ext and a.format != from_ext:
         raise SystemExit(f'--format {a.format} contradicts -o {a.output} (a {from_ext} file name); '
                          f'use a {EXTENSIONS[a.format][0]} name or drop --format')
     fmt = a.format or from_ext or ts.get('LUNARATLAS_FORMAT')
     tag = '_' + re.sub(r'[^\w.-]+', '_', a.around).strip('_') if a.around else ''    # "Luna 17 / Lunokhod 1" is one name
+    if getattr(a, 'overlay', False):
+        if fmt == 'jpg' and not a.format and not a.output:
+            fmt = 'png'                                   # a .env default of JPEG: the overlay needs transparency
+        tag += '_overlay'
     out = a.output
     if out is None:
         # a same-stem sibling (moon.tif vs moon.jpg) must not share a default output name (bugs-overview BUG-05's
@@ -517,6 +606,8 @@ def cmd_export(a):
     if a.around is not None and not a.around.strip():          # before locating, downloading, or writing output
         raise SystemExit('--around needs a feature name')      # (bugs-overview BUG-17): a blank one must not
                                                                  # silently export around whatever feature sorts first
+    if getattr(a, 'overlay', False) and (a.format == 'jpg' or (a.output or '').lower().endswith(('.jpg', '.jpeg'))):
+        raise SystemExit('--overlay is transparent: use a PNG or TIFF (a JPEG has no transparency)')
     if a.north_up and a.region:
         raise SystemExit('--north-up shows the whole picture or --around; --region counts pixels of the picture as it was taken')
     fmt, out = output_plan(a)
@@ -626,16 +717,22 @@ def cmd_export(a):
         return families[family]
     over_lines, over_labels, reserved = [], [], []
     if a.drawings and isinstance(edits.get('shapes'), list) and edits['shapes']:
-        sl, st = shapes_overlay(edits['shapes'], geo, vw, fonts_for, a.font_scale)
+        shadows = any(isinstance(sh, dict) and sh.get('shadow') for sh in edits['shapes'])
+        sl, st = shapes_overlay(edits['shapes'], geo, vw, fonts_for, a.font_scale,
+                                sun=subsolar_unit(a.image) if shadows else None)
         over_lines += sl
         over_labels += st
         reserved += [box_of(l) for l in st]
         log(f"{len(edits['shapes'])} of your drawings")
+    title = None
     if a.info:
         from atlas_ephem import capture_time as taken_at, phase_text
         taken = taken_at(a.image)
+        title = clean_title(a.title) if a.title is not None else clean_title(edits.get('title'))
         il, it, box = info_block(geo, vw, fonts, a.font_scale, date=capture_time(a.image), optics=optics_text(a.image),
-                                 sky=phase_text(taken) if taken else None)
+                                 sky=phase_text(taken) if taken else None, title=title)
+        if title:
+            log(f'title: {title}')
         over_lines += il
         over_labels += it
         reserved.append(box)
@@ -646,28 +743,343 @@ def cmd_export(a):
                     hidden=edits.get('hidden', ()), overrides=edits.get('labels'), reserved=reserved,
                     colours=_resolve_colours(a.image))
     log(f'{len(labels)} labels placed' + (f" ({len(edits.get('hidden', []))} hidden in the viewer)" if edits.get('hidden') else ''))
+    mare_lines = mare_outline_lines(feats, labels, geo, vw, a.font_scale) if a.rims else []
 
-    view = raw[y0:y0 + sh, x0:x0 + sw]
-    img = view if (ow, oh) == (sw, sh) else cv2.resize(view, (ow, oh), interpolation=cv2.INTER_AREA)
-    if img.ndim == 2:         # draw() marks up in colour: only the (already cropped and resized) output needs it
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    if fmt == 'jpg':          # 16-bit -> 8-bit keeps your tonality (value / 257)
-        img = cv2.convertScaleAbs(img, alpha=1 / 257.0) if img.dtype == np.uint16 else img
+    def mark_up(img):
+        draw(img, grid_labels, fonts, a.font_scale, lines=grid_lines)
+        draw(img, labels, fonts, a.font_scale, lines=mare_lines)
+        draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
+        return img
+    if fmt == 'svg':          # the markings alone, as vector graphics: nothing is drawn into pixels
+        svg = svg_overlay([(grid_labels, grid_lines), (labels, mare_lines), (over_labels, over_lines)], ow, oh, fonts, a.font_scale)
+        def write_svg(tmp):
+            with open(tmp, 'w', encoding='utf-8') as fh:
+                fh.write(svg)
+        write_atomic(out, write_svg)
+        write_export_manifest(a.image, out, a, fmt)
+        log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB, vector: the markings to lay over the photo)')
+        return
+    if a.overlay:             # the markings alone: drawn over black and over white, the difference is their alpha
+        img = overlay_rgba(mark_up(np.zeros((oh, ow, 3), np.uint16)), mark_up(np.full((oh, ow, 3), 65535, np.uint16)))
     else:
-        img = img.astype(np.uint16) * 257 if img.dtype == np.uint8 else img   # drawn in place: raw is not reused
-    draw(img, grid_labels, fonts, a.font_scale, lines=grid_lines)
-    draw(img, labels, fonts, a.font_scale)
-    draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
-    log('labels drawn' + (' · lat/lon grid' if grid_lines else '') + (' · info block' if a.info else ''))
+        view = raw[y0:y0 + sh, x0:x0 + sw]
+        img = view if (ow, oh) == (sw, sh) else cv2.resize(view, (ow, oh), interpolation=cv2.INTER_AREA)
+        if img.ndim == 2:     # draw() marks up in colour: only the (already cropped and resized) output needs it
+            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+        if fmt == 'jpg':      # 16-bit -> 8-bit keeps your tonality (value / 257)
+            img = cv2.convertScaleAbs(img, alpha=1 / 257.0) if img.dtype == np.uint16 else img
+        else:
+            img = img.astype(np.uint16) * 257 if img.dtype == np.uint8 else img   # drawn in place: raw is not reused
+        mark_up(img)
+    log(('overlay drawn, transparent' if a.overlay else 'labels drawn') + (' · lat/lon grid' if grid_lines else '')
+        + (' · info block' if a.info else ''))
 
     params = {'jpg': [cv2.IMWRITE_JPEG_QUALITY, a.quality], 'png': [cv2.IMWRITE_PNG_COMPRESSION, 3]}.get(fmt, [cv2.IMWRITE_TIFF_COMPRESSION, 1])
+
+    meta = export_metadata(a.image, geo, (x0, y0, sw, sh), scale, [feats[l['feature']] for l in labels],
+                           title if a.info else clean_title(a.title) if a.title is not None else clean_title(edits.get('title')))
 
     def write(tmp):                                  # through a temporary file: an export never appears half written
         if not cv_imwrite(tmp, img, params):
             raise OSError('the image encoder refused it')
+        if not embed_metadata(tmp, meta):            # an unusual file (a BigTIFF) is written without it, never refused
+            log('metadata: not added to this kind of file')
     write_atomic(out, write)
     write_export_manifest(a.image, out, a, fmt)    # published only now: a crash before this leaves no fresh record
     log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB)')
+
+
+def mare_outline_lines(feats, labels, geo, view, font_scale=1.0):
+    """The real outlines (atlas_maria) of the maria, lakes and marshes whose names are in this export, in output px,
+    drawn as the crater rims are (--rims)."""
+    from atlas_maria import load_outlines, project_outlines
+    from atlas_render import STYLE, view_mapper
+    named = {feats[l['feature']]['name'] for l in labels if feats[l['feature']]['cls'] == 'area'}
+    if not named:
+        return []
+    outl = project_outlines(load_outlines(sorted(f['name'] for f in feats if f['cls'] == 'area'), log), geo, named)
+    to_out, _ = view_mapper(view)
+    lines = []
+    for runs in outl.values():
+        for run in runs:
+            p = np.asarray(run, float)
+            lines.append(dict(pts=np.stack(to_out(p[:, 0], p[:, 1]), 1), colour=STYLE['colours']['rim'],
+                              width=max(1.0, font_scale)))
+    if lines:
+        log(f'{len(outl)} mare outlines')
+    return lines
+
+
+def overlay_rgba(on_black, on_white):
+    """The markings alone, as 16-bit BGRA, from the same markings drawn over black and over white: over black a pixel
+    is c·a, over white c·a + (1 - a), so a = 1 - (white - black) and c = black / a. Exact for every shade and soft
+    shadow draw() makes, with no second drawing code to keep in step."""
+    b, w = on_black.astype(np.float64) / 65535, on_white.astype(np.float64) / 65535
+    alpha = np.clip(1 - (w - b).mean(axis=2), 0, 1)
+    colour = np.where(alpha[..., None] > 1e-4, b / np.maximum(alpha[..., None], 1e-4), 0)
+    out = np.dstack([np.clip(colour, 0, 1), alpha]) * 65535 + 0.5
+    return out.astype(np.uint16)
+
+
+def export_metadata(image, geo, box, scale, named, title=None):
+    """What an export says about itself (atlas_meta): the capture time, a description, the names in the picture as
+    keywords (the largest first), and where on the Moon its centre is, at what scale and turned how."""
+    from atlas_ephem import capture_time as taken_at, phase_text
+    x0, y0, sw, sh = box
+    la, lo, ok = geo.to_latlon(x0 + sw / 2, y0 + sh / 2)
+    taken = taken_at(image)
+    desc = 'Lunar features named with LunarAtlas (IAU nomenclature, USGS Gazetteer of Planetary Nomenclature)'
+    if taken:
+        desc += f'; {phase_text(taken)}'
+    seen, names = set(), []
+    for f in sorted(named, key=lambda f: -f['diam']):
+        if f['name'] not in seen:
+            seen.add(f['name']); names.append(f['name'])
+    moon = dict(centreLat=round(float(la), 4) if ok else None, centreLon=round(float(lo), 4) if ok else None,
+                kmPerPixel=round(geo.km_per_px / scale, 5), northAngle=round(float(geo.north_angle), 2),
+                mirrored=bool(geo.mirrored), source=os.path.basename(image))
+    return dict(title=title, description=desc, keywords=['Moon'] + names, tool='LunarAtlas',
+                created=f'{taken:%Y-%m-%dT%H:%M:%S}Z' if taken else None, moon=moon)
+
+
+# ---------------------------------------------------------------- one photo's edits on another
+CARRY = ('names', 'drawings', 'style')          # what copy-edits can carry: hidden/restyled names, drawings, the look
+
+
+def _carry_point(src, dst, x, y):
+    """A source image point in the destination image, through the Moon: (x, y), or None when it is off either disk."""
+    la, lo, ok = src.to_latlon(x, y)
+    if not ok:
+        return None
+    X, Y, z = dst.to_image(la, lo)
+    return (float(X), float(Y)) if float(z) > 0 else None
+
+
+def _local_map(src, dst, x, y, h=4.0):
+    """The 2x2 map from source to destination image px near (x, y) (finite differences), or None."""
+    c, ex, ey = (_carry_point(src, dst, x + dx, y + dy) for dx, dy in ((0, 0), (h, 0), (0, h)))
+    if None in (c, ex, ey):
+        return None
+    return np.array([[ex[0] - c[0], ey[0] - c[0]], [ex[1] - c[1], ey[1] - c[1]]]) / h
+
+
+def carry_shape(s, src, dst):
+    """One drawing of the source photo in the destination photo, on the same place on the Moon; None when any of it
+    falls off the destination's disk. Points are carried exactly; a circle's radius by the local scale; an ellipse or
+    a rectangle that the other photo shows turned or mirrored becomes a closed outline, as for --north-up."""
+    s = dict(s)
+    k = s['kind']
+    P = lambda x, y: _carry_point(src, dst, x, y)                                         # noqa: E731
+    if k == 'circle':
+        c, J = P(s['cx'], s['cy']), _local_map(src, dst, s['cx'], s['cy'])
+        if c is None or J is None:
+            return None
+        s['cx'], s['cy'], s['r'] = c[0], c[1], s['r'] * math.sqrt(abs(np.linalg.det(J)))
+    elif k in ('ellipse', 'rect'):
+        cx, cy = (s['x0'] + s['x1']) / 2, (s['y0'] + s['y1']) / 2
+        J = _local_map(src, dst, cx, cy)
+        if J is None:
+            return None
+        turned = abs(J[0, 1]) + abs(J[1, 0]) > 0.02 * (abs(J[0, 0]) + abs(J[1, 1])) or J[0, 0] < 0 or J[1, 1] < 0
+        if not turned:
+            a, b = P(s['x0'], s['y0']), P(s['x1'], s['y1'])
+            if a is None or b is None:
+                return None
+            s.update(x0=a[0], y0=a[1], x1=b[0], y1=b[1])
+        else:
+            t = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+            rx, ry = abs(s['x1'] - s['x0']) / 2, abs(s['y1'] - s['y0']) / 2
+            src_pts = ([(cx + rx * math.cos(v), cy + ry * math.sin(v)) for v in t] if k == 'ellipse'
+                       else [(s['x0'], s['y0']), (s['x1'], s['y0']), (s['x1'], s['y1']), (s['x0'], s['y1'])])
+            pts = [P(x, y) for x, y in src_pts]
+            if None in pts:
+                return None
+            s = {key: v for key, v in s.items() if key not in ('x0', 'y0', 'x1', 'y1')}
+            s.update(kind='outline', pts=[list(p) for p in pts], closed=True)
+    elif k in ('arrow',):
+        a, b = P(s['x0'], s['y0']), P(s['x1'], s['y1'])
+        if a is None or b is None:
+            return None
+        s.update(x0=a[0], y0=a[1], x1=b[0], y1=b[1])
+    elif k in ('text', 'pin'):
+        a = P(s['x'], s['y'])
+        if a is None:
+            return None
+        s['x'], s['y'] = a
+    elif k == 'outline':
+        pts = [P(x, y) for x, y in s['pts']]
+        if None in pts:
+            return None
+        s['pts'] = [list(p) for p in pts]
+    elif k == 'measure':
+        a, b = P(s['a']['x'], s['a']['y']), P(s['b']['x'], s['b']['y'])
+        if a is None or b is None:
+            return None
+        s['a'], s['b'] = dict(x=a[0], y=a[1]), dict(x=b[0], y=b[1])
+    return s
+
+
+def carry_edits(src_image, dst_image, what=CARRY, replace=False):
+    """The source photo's edits made to fit the destination photo, merged into its own (or replacing them):
+    names hidden or restyled (a moved name's offset turned and scaled as the other photo shows it), drawings on the
+    same places on the Moon, and the look (layers, colours, font, night side, title). Returns (edits, report)."""
+    src_geo, src_side = load_geo(src_image)
+    dst_geo, dst_side = load_geo(dst_image)
+    for img, g, d in ((src_image, src_geo, src_side), (dst_image, dst_geo, dst_side)):
+        if g is None:
+            raise SystemExit(f'{os.path.basename(img)} is not positioned yet: locate it first'
+                             + (f" ({d['problem']})" if isinstance(d, dict) and d.get('problem') else ''))
+    from atlas_view import clean_edits
+    src = clean_edits((src_side or {}).get('edits'))
+    out = {} if replace else clean_edits((dst_side or {}).get('edits'))
+    out.setdefault('shapes', []); out.setdefault('hidden', []); out.setdefault('labels', {}); out.setdefault('style', {})
+    report = []
+    if 'names' in what:
+        out['hidden'] = sorted(set(out['hidden']) | set(src['hidden']))
+        feats = {f['name']: f for f in project(load_features(lambda *a: None, sites=True), src_geo)}
+        for name, ov in src['labels'].items():
+            ov = dict(ov)
+            if 'dx' in ov and name in feats:                 # the offset, as the other photo shows that direction
+                J = _local_map(src_geo, dst_geo, feats[name]['x'], feats[name]['y'])
+                if J is None:
+                    ov.pop('dx'); ov.pop('dy')
+                else:
+                    ov['dx'], ov['dy'] = (float(v) for v in J @ [ov['dx'], ov['dy']])
+            out['labels'][name] = ov
+        report.append(f"{len(src['hidden'])} hidden names, {len(src['labels'])} restyled names")
+    if 'drawings' in what:
+        moved = [c for c in (carry_shape(sh, src_geo, dst_geo) for sh in src['shapes']) if c is not None]
+        out['shapes'] = out['shapes'] + moved
+        lost = len(src['shapes']) - len(moved)
+        report.append(f"{len(moved)} drawings" + (f' ({lost} not on this photo\'s disk, left out)' if lost else ''))
+    if 'style' in what:
+        out['style'] = dict(out['style'], **src['style'])
+        if src.get('title'):
+            out['title'] = src['title']
+        report.append('the look' + (' and the title' if src.get('title') else ''))
+    return out, report
+
+
+def save_carried(dst_image, edits):
+    """Write carried edits into the destination's sidecar, as the viewer writes its own; not when they are what it
+    already has, so a batch run again leaves a current export current (--skip-existing)."""
+    import threading
+    from atlas_view import clean_edits, write_edits
+    old = (load_geo(dst_image)[1] or {}).get('edits')
+    same = lambda e: {k: v for k, v in clean_edits(e).items() if k != 'saved'}         # noqa: E731
+    if isinstance(old, dict) and same(old) == same(edits):
+        return False
+    write_edits(dst_image, edits, threading.Lock())
+    return True
+
+
+def cmd_copy_edits(a):
+    what = CARRY if a.what == 'all' else tuple(w.strip() for w in a.what.split(','))
+    bad = set(what) - set(CARRY)
+    if bad:
+        raise SystemExit(f"--what: unknown {', '.join(sorted(bad))} (use all, or a comma list of {','.join(CARRY)})")
+    for dst in a.to:
+        if os.path.abspath(dst) == os.path.abspath(a.source):
+            continue
+        edits, report = carry_edits(a.source, dst, what, a.replace)
+        save_carried(dst, edits)
+        log(f"{os.path.basename(dst)}: {'replaced with' if a.replace else 'added'} {', '.join(report)}")
+
+
+def align_limit(geo):
+    """The landmarks must agree within this (px rms) to be saved without --force: 1 % of the disk radius, at least 5 px."""
+    return max(5.0, 0.01 * geo.radius_px)
+
+
+def parse_landmarks(texts, feats):
+    """'NAME@X,Y' each -> [(feature, x, y)]; a name must be one feature (exact, or the only one starting so)."""
+    out = []
+    for t in texts:
+        if '@' not in t:
+            raise SystemExit(f'{t}: give a landmark as NAME@X,Y (a feature name, then its x,y in the photo in px)')
+        name, xy = t.rsplit('@', 1)
+        try:
+            x, y = (float(v) for v in xy.split(','))
+        except ValueError:
+            raise SystemExit(f'{t}: the place must be X,Y in pixels') from None
+        hit, others, near = find_matches(feats, name)
+        if hit is None:
+            raise SystemExit(f'no feature named "{name}"' + (f'; did you mean {", ".join(near)}?' if near else ''))
+        if others and hit['name'].lower() != name.strip().lower():
+            raise SystemExit(f'"{name}" is more than one feature ({hit["name"]}, {", ".join(o["name"] for o in others[:4])}): '
+                             'give the whole name')
+        out.append((hit, x, y))
+    return out
+
+
+def align_photo(image, landmarks, when=None):
+    """fit_landmarks for (feature, x, y) landmarks, seen from the sub-observer point at the capture time when there is
+    one: (Geometry, residuals px, rms px, the capture time used)."""
+    from atlas_ephem import capture_time as taken_at, ephemeris
+    from atlas_geo import fit_landmarks
+    t = when or taken_at(image)
+    sub = ephemeris(t) if t else None
+    try:
+        geo, res, rms = fit_landmarks([(x, y) for _, x, y in landmarks], [(f['lat'], f['lon']) for f, _, _ in landmarks],
+                                      sub['sub_obs_lat'] if sub else None, sub['sub_obs_lon'] if sub else None)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    return geo, res, rms, t
+
+
+def save_aligned(image, geo, landmarks, res, rms, when=None):
+    """The fit by hand as the photo's positioning, marked so: the viewer, info and exports say it was set by hand."""
+    from atlas_paths import image_size
+    width, height = image_size(image)                # the header only
+    marks = [dict(name=f['name'], x=round(x, 1), y=round(y, 1), residual_px=round(float(r), 2))
+             for (f, x, y), r in zip(landmarks, res)]
+    q = dict(manual=True, landmarks=marks, matches=len(marks), rms_px=round(rms, 2), cv_rms_px=round(rms, 2),
+             correction_degree=0, seconds=0.0, limb_radius_px=round(geo.radius_px, 1))
+    if when is not None:
+        q['capture_utc'] = f'{when:%Y-%m-%d %H:%M:%S}'
+    line = f'positioned by hand from {len(marks)} landmarks, {rms:.1f} px rms ({rms * geo.km_per_px:.1f} km)'
+    return save_geo(image, geo, q, width, height, quality_gate=dict(ok=True, manual=True, line=line))
+
+
+def cmd_align(a):
+    """Position a photo the automatic search refuses, from landmarks: NAME@X,Y for three or more features."""
+    feats = load_features(log, sites=True)
+    marks = parse_landmarks(a.landmarks, feats)
+    geo, res, rms, t = align_photo(a.image, marks, when_of(a))
+    log(f"seen from {geo.lat0:+.2f}° {geo.lon0:+.2f}° ({'the capture time' if t else 'searched: no capture time'}), "
+        f"north {geo.north_angle:.1f}° from up, {'mirrored' if geo.mirrored else 'not mirrored'}, disk {2 * geo.radius_px:.0f} px across")
+    for (f, x, y), r in zip(marks, res):
+        print(f"  {f['name']:<28} x {x:8.1f}  y {y:8.1f}   off by {r:6.2f} px ({r * geo.km_per_px:.2f} km)")
+    print(f'  rms {rms:.2f} px ({rms * geo.km_per_px:.2f} km)')
+    if not a.save:
+        print('  not saved: check the numbers, then run it again with --save')
+        return
+    limit = align_limit(geo)
+    if rms > limit and not a.force:
+        raise SystemExit(f'not saved: the landmarks disagree by {rms:.1f} px rms (more than {limit:.1f} px); check the '
+                         'names and places, or --force to save it anyway')
+    log(f'saved {os.path.basename(save_aligned(a.image, geo, marks, res, rms, t))}: positioned by hand')
+
+
+def cmd_data(a):
+    """The reference data on this computer, and what can be done about it (atlas_data)."""
+    import atlas_data as ad
+    from atlas_paths import DATA
+    if a.refresh_names:
+        before, after = ad.refresh_names(log)
+        log(f'IAU names: {before or "none"} before, {after} now')
+    for key in a.remove or []:
+        log(f'{key}: {ad.human(ad.remove(key))} freed (it comes back when it is needed)')
+    rows = ad.datasets()
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return
+    width = max(len(r['name']) for r in rows)
+    for r in rows:
+        state = ad.human(r['bytes']) if r['present'] else 'not downloaded yet'
+        print(f"{r['name']:<{width}}  {state:>18}  {r['version'] or ''}")
+        print(f"{'':<{width}}  {'':>18}  used for {r['use']}" + ('  [removable]' if r['removable'] else ''))
+    print(f"\n{ad.human(sum(r['bytes'] for r in rows))} in all; data in {DATA}")
 
 
 def batch_images(folder, recursive=False):
@@ -683,19 +1095,36 @@ def batch_images(folder, recursive=False):
     return out
 
 
+def write_results(path, images, results, current=None, done=False):
+    """batch --results: the progress as JSON, rewritten after every photo (the app's queue reads it)."""
+    if not path:
+        return
+    rows = [dict(path=img, name=r[0], status=r[1], detail=r[2], seconds=round(r[3], 1)) for img, r in zip(images, results)]
+    write_json_atomic(path, dict(total=len(images), done=done, current=current, results=rows,
+                                 pending=[os.path.basename(p) for p in images[len(results) + (current is not None):]]))
+
+
 def cmd_batch(a):
-    """Locate and export every photo of a folder, one after the other. A photo that cannot be done (damaged, refused by
-    the quality gate, not found) is reported and the others carry on; the exit status is 1 if any of them failed."""
-    if not os.path.isdir(a.folder):
-        raise SystemExit(f'{a.folder} is not a folder')
-    images = batch_images(a.folder, a.recursive)
+    """Locate and export every photo of a folder (or the photos given), one after the other. A photo that cannot be
+    done (damaged, refused by the quality gate, not found) is reported and the others carry on; the exit status is 1
+    if any of them failed."""
+    paths = a.folder if isinstance(a.folder, list) else [a.folder]
+    for p in paths:
+        if not os.path.isdir(p) and not (os.path.isfile(p) and os.path.splitext(p)[1].lower() in IMAGE_EXT):
+            raise SystemExit(f'{p} is neither a folder nor a TIFF, PNG, JPEG or FITS image')
+    if a.edits_from and load_geo(a.edits_from)[0] is None:
+        raise SystemExit(f'--edits-from {a.edits_from}: that photo is not positioned yet; locate it first')
+    images = [img for p in paths for img in (batch_images(p, a.recursive) if os.path.isdir(p) else [p])]
     if not images:
-        raise SystemExit(f'no images (tif, png, jpg) in {a.folder}')
+        raise SystemExit(f'no images (tif, png, jpg, fits) in {" ".join(paths)}')
+    base = paths[0] if len(paths) == 1 and os.path.isdir(paths[0]) else None
     results, t_all = [], time.perf_counter()
+    results_file = getattr(a, 'results', None)
     for i, image in enumerate(images, 1):
         t0 = time.perf_counter()
-        name = os.path.relpath(image, a.folder)
+        name = os.path.relpath(image, base) if base else os.path.basename(image)
         log(f'[{i}/{len(images)}] {name}')
+        write_results(results_file, images, results, current=name)
         one = copy.copy(a)                            # cmd_export fills in a.font from the photo's own edits
         one.image, one.output = image, None
         try:
@@ -706,9 +1135,14 @@ def cmd_batch(a):
                 if a.skip_existing and load_geo(image)[0] is not None:
                     results.append((name, 'skipped', 'already positioned', 0.0))
                     continue
-                geometry(image, force=a.force)
+                geometry(image, force=a.force, when=when_of(one))
                 results.append((name, 'located', '', time.perf_counter() - t0))
             else:
+                if a.edits_from and os.path.abspath(image) != os.path.abspath(a.edits_from):
+                    geometry(image, force=a.force, when=when_of(one))  # positioned first: the edits are carried through it
+                    carried, report = carry_edits(a.edits_from, image, CARRY, replace=True)
+                    if save_carried(image, carried):
+                        log(f"  edits from {os.path.basename(a.edits_from)}: {', '.join(report)}")
                 fmt, out = output_plan(one)
                 # bugs-overview BUG-11: a published manifest, not an mtime guess -- a saved drawing, a changed
                 # font/night/scale/region, or a changed source signature all correctly invalidate it, and a
@@ -726,6 +1160,7 @@ def cmd_batch(a):
         except Exception as e:                        # noqa: BLE001  (an odd file must not end the batch)
             results.append((name, 'failed', f'{e.__class__.__name__}: {e}'[:160], time.perf_counter() - t0))
             log(f'  {results[-1][2]}')
+    write_results(results_file, images, results, done=True)
     width = max(len(r[0]) for r in results)
     print(f'\n{"image":<{width}}  {"result":<9} {"seconds":>7}  detail')
     for name, status, detail, secs in results:
@@ -760,12 +1195,20 @@ class SettingsHelp(argparse.ArgumentDefaultsHelpFormatter):
         return action.help if action.default is None else super()._get_help_string(action)
 
 
+def add_exif_time(s):
+    s.add_argument('--time-from-exif', action='store_true',
+                   help='a photo whose name has no capture time: take it from its EXIF (with its own offset, or --exif-tz)')
+    s.add_argument('--exif-tz', metavar='TZ', help='with --time-from-exif: the timezone the camera clock was set to, '
+                                                    'UTC or an offset such as +02:00 (the EXIF offset tag wins)')
+
+
 def add_export_options(s, output=True):
     """The options that shape an export: shared by export and batch."""
     if output:
         s.add_argument('-o', '--output', help='output file (default IMAGE_atlas[_NAME].EXT)')
-    s.add_argument('--format', choices=['tiff', 'png', 'jpg'],
-                   help=f"tiff/png are 16-bit (default: from -o, else {ts.get('LUNARATLAS_FORMAT')})")
+    s.add_argument('--format', choices=['tiff', 'png', 'jpg', 'svg'],
+                   help=f"tiff/png are 16-bit; svg is the markings alone, as vector graphics "
+                        f"(default: from -o, else {ts.get('LUNARATLAS_FORMAT')})")
     s.add_argument('--scale', type=float, help='output scale, at most 1 (never upscaled)')
     s.add_argument('--max-size', type=int, default=ts.get('LUNARATLAS_MAX_SIZE') or None, help='longest output side in px (never upscaled)')
     s.add_argument('--region', help='x,y,w,h in source px')
@@ -784,9 +1227,14 @@ def add_export_options(s, output=True):
     s.add_argument('--grid', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_GRID'), help='lat/lon grid')
     s.add_argument('--drawings', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_DRAWINGS'), help="the drawings and measurements made in the viewer")
     s.add_argument('--info', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_INFO'), help='info block (date, optics, scale bar, north arrow)')
+    s.add_argument('--title', help='a title at the top of the info block (default: the one set in the viewer\'s export dialog; '
+                                   '"" for none)')
     s.add_argument('--quality', type=int, default=ts.get('LUNARATLAS_JPEG_QUALITY', 92, int), help='JPEG quality')
     s.add_argument('--force', action='store_true', help='annotate even if the quality gate refuses the image')
     s.add_argument('--overwrite', action='store_true', help='with -o: replace the file if it already exists (the default name is always replaced)')
+    s.add_argument('--overlay', action='store_true', help='only the names, drawings, grid and info block, on a transparent '
+                                                        'background (PNG or TIFF, 16-bit with alpha): the same size as '
+                                                        'the export, to lay over the photo in an editor')
     s.add_argument('--north-up', action='store_true', help='turn the picture so lunar north is up and east right (never mirrored); with the whole picture or --around')
     s.add_argument('--fit', action='store_true', help='with --around: size the view from the feature\'s own diameter (--size gives the shape)')
 
@@ -807,6 +1255,7 @@ def main(argv=None):
     s.add_argument('image')
     s.add_argument('--force', action='store_true', help='locate and annotate even if the quality gate refuses the image')
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM (UTC) for a close-up whose name has none')
+    add_exif_time(s)
     s.add_argument('--setup', metavar='ID', help='a close-up: the setup it was taken with (an id from the equipment)')
     s.add_argument('--any-scale', action='store_true', help='a close-up: search every scale, not the known optics')
     s.add_argument('--ask-equipment', action='store_true', help=argparse.SUPPRESS)      # the app: stop and ask
@@ -814,8 +1263,11 @@ def main(argv=None):
     s = sub.add_parser('info', help='show the saved positioning')
     s.add_argument('image'); s.set_defaults(fn=cmd_info)
     s = sub.add_parser('find', help='where is a named feature in the image')
-    s.add_argument('image'); s.add_argument('names', nargs='+', metavar='NAME', help='one or more feature names')
+    s.add_argument('image'); s.add_argument('names', nargs='*', metavar='NAME', help='one or more feature names')
+    s.add_argument('--all', action='store_true', help='every feature whose centre is in the picture (with --csv or --json: a table of them)')
+    s.add_argument('--layers', metavar='LIST', help=f"with --all: which features, a comma list of {','.join(LAYERS)} (default all)")
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
+    add_exif_time(s)
     out = s.add_mutually_exclusive_group()
     out.add_argument('--json', action='store_true', help='the answers as JSON')
     out.add_argument('--csv', action='store_true', help='the answers as CSV, one row per name')
@@ -826,6 +1278,7 @@ def main(argv=None):
     s.add_argument('--open', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_VIEW_OPEN'), help='open the browser')
     s.add_argument('--force', action='store_true', help='view even if the quality gate refuses the image')
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
+    add_exif_time(s)
     s.set_defaults(fn=cmd_view)
     s = sub.add_parser('app', help='browser launcher: pick an image, locate it, view and export it',
                        formatter_class=SettingsHelp)
@@ -843,13 +1296,39 @@ def main(argv=None):
     s.add_argument('image')
     add_export_options(s)
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
+    add_exif_time(s)
     s.set_defaults(fn=cmd_export)
-    s = sub.add_parser('batch', help='locate and export every photo in a folder',
+    s = sub.add_parser('align', help='position a photo by hand, from three or more landmarks you name and place')
+    s.add_argument('image')
+    s.add_argument('landmarks', nargs='+', metavar='NAME@X,Y', help='a feature name and its x,y in the photo, e.g. "Tycho@812,1430"')
+    s.add_argument('--save', action='store_true', help='keep the fit as the photo\'s positioning (marked: set by hand)')
+    s.add_argument('--force', action='store_true', help='with --save: keep it even if the landmarks disagree more than 1 %% of the radius')
+    s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM (UTC) for a file whose name has none')
+    add_exif_time(s)
+    s.set_defaults(fn=cmd_align)
+    s = sub.add_parser('data', help='the reference data on this computer: what, how big, which version; refresh or remove it')
+    s.add_argument('--refresh-names', action='store_true', help='fetch the IAU list of names again (USGS updates it)')
+    s.add_argument('--remove', action='append', choices=['lola64', 'maria', 'cache'],
+                   help='remove optional data to free space (it comes back when it is needed); may be given twice')
+    s.add_argument('--json', action='store_true', help='the list as JSON')
+    s.set_defaults(fn=cmd_data)
+    s = sub.add_parser('copy-edits', help="one photo's edits on others: hidden and restyled names, drawings, the look")
+    s.add_argument('source', help='the photo whose edits to copy')
+    s.add_argument('to', nargs='+', metavar='PHOTO', help='the photos to copy them to (each positioned already)')
+    s.add_argument('--what', default='all', help=f"all (default), or a comma list of {','.join(CARRY)}")
+    s.add_argument('--replace', action='store_true', help="replace each photo's own edits instead of adding to them")
+    s.set_defaults(fn=cmd_copy_edits)
+    s = sub.add_parser('batch', help='locate and export every photo in a folder, or the photos given',
                        formatter_class=SettingsHelp)
-    s.add_argument('folder')
+    s.add_argument('folder', nargs='+', metavar='FOLDER_OR_PHOTO', help='a folder, or photos, or both')
+    s.add_argument('--results', metavar='FILE', help=argparse.SUPPRESS)          # the app's queue: progress as JSON
     s.add_argument('-r', '--recursive', action='store_true', help='the sub-folders too')
     s.add_argument('--skip-existing', action='store_true', help='leave a photo alone whose export is still current (same photo, edits and options); with --locate-only, one that is already positioned')
     s.add_argument('--locate-only', action='store_true', help='only position the photos (their .atlas.json), no export')
+    add_exif_time(s)
+    s.add_argument('--edits-from', metavar='PHOTO', help="give every photo this photo's edits (hidden and restyled names, "
+                                                          "drawings on the same places, the look) in place of its own, "
+                                                          "then export it")
     add_export_options(s, output=False)
     s.set_defaults(fn=cmd_batch, time=None)
     a = p.parse_args(argv)

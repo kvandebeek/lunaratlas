@@ -95,6 +95,32 @@ def lola_path(ppd, log=print):
     return p
 
 
+def elevation_profile(a, b, n=256):
+    """Heights along the great circle from a to b (each (lat, lon) in degrees), from the finest LOLA LDEM already on
+    disk (64 px/deg, else 16), bilinear; nothing is downloaded here. Returns dict(km=[distance from a], m=[height
+    above the 1737.4 km sphere], ppd) with n points, or None when no LDEM is there."""
+    for ppd in (64, 16):
+        p = os.path.join(DATA, 'lola', f'ldem_{ppd}.img')
+        if os.path.exists(p) and os.path.getsize(p) == 180 * ppd * 360 * ppd * 2:
+            break
+    else:
+        return None
+    h = np.memmap(p, '<i2', 'r', shape=(180 * ppd, 360 * ppd))          # half-metres; read only where sampled
+    pa, pb = unit(*a), unit(*b)
+    om = math.acos(max(-1.0, min(1.0, float(pa @ pb))))
+    t = np.linspace(0, 1, max(2, int(n)))[:, None]
+    r = pa * (1 - t) + pb * t if om < 1e-9 else (np.sin((1 - t) * om) * pa + np.sin(t * om) * pb) / math.sin(om)
+    lat, lon = np.degrees(np.arcsin(np.clip(r[:, 2], -1, 1))), np.degrees(np.arctan2(r[:, 1], r[:, 0]))
+    mx, my = (lon % 360) * ppd - 0.5, (90 - lat) * ppd - 0.5
+    x0, y0 = np.floor(mx).astype(int), np.floor(my).astype(int)
+    fx, fy = mx - x0, my - y0
+    W, H = 360 * ppd, 180 * ppd
+    at = lambda yy, xx: h[np.clip(yy, 0, H - 1), xx % W].astype(np.float64) * 0.5                     # noqa: E731
+    z = (at(y0, x0) * (1 - fx) * (1 - fy) + at(y0, x0 + 1) * fx * (1 - fy)
+         + at(y0 + 1, x0) * (1 - fx) * fy + at(y0 + 1, x0 + 1) * fx * fy)
+    return dict(km=[round(float(v), 3) for v in t[:, 0] * om * R_MOON], m=[round(float(v), 1) for v in z], ppd=ppd)
+
+
 class Relief:
     """LOLA LDEM (16 or 64 px/deg) slopes, sampled in any view: Lommel-Seeliger shading × LROC albedo."""
 

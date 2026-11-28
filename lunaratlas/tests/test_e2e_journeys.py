@@ -14,6 +14,7 @@ temporary directory. The browser checks live in tests/viewer_selftest.js and are
 """
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -27,6 +28,7 @@ import cv2
 import numpy as np
 
 import atlas_geo as ag
+import atlas_render as ar
 from atlas_paths import cv_imread, cv_imwrite
 
 
@@ -401,13 +403,13 @@ class BrowserJourneys(Journey):
         super().setUp()
         self.img, self.geo = S.moon_image(self.tmp)
 
-    def drive(self, group, budget=None, patience=30):
-        """Run one journey group and return the PASS lines it wrote into <pre id="selftest">."""
+    def drive(self, group, budget=None, patience=30, img=None):
+        """Run one journey group and return the PASS lines it wrote into <pre id="selftest">. img: another photo."""
         # Chrome's own --virtual-time-budget, in simulated ms: real work gated behind it (image decode, the
         # gazetteer fetch, label layout) still costs real CPU time, so a loaded CI runner can run out of this
         # budget before that work is done even though the self-test's own polling loop still had time left
         budget = int(40000 * S.PERF) if budget is None else budget
-        v = S.Viewer(self.img, self.home)
+        v = S.Viewer(img or self.img, self.home)
         self.addCleanup(v.close)
         # in real time through Node (S.run_selftest); --dump-dom's virtual time stalled groups partway on CI runners
         url = f'{v.url}/selftest?group={group}&t={v.token}'
@@ -454,6 +456,116 @@ class BrowserJourneys(Journey):
         self.assertTrue(any('Extra large' in l for l in lines), '\n'.join(lines))
         self.assertEqual(S.sidecar(self.img).get('edits', {}).get('labels', {}), {},
                          'the sizes journey must leave the sidecar as it found it')
+
+    def test_a_colour_of_your_own_for_a_name_a_layer_and_a_drawing(self):
+        lines = self.drive('colours')
+        self.assertGreaterEqual(len(lines), 11, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('labels', {}), {},
+                         'the colours journey must leave the names as it found them')
+
+    def test_hidden_names_are_counted_listed_and_brought_back(self):
+        lines = self.drive('hidden')
+        self.assertGreaterEqual(len(lines), 11, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('hidden', []), [],
+                         'the hidden journey must leave nothing hidden')
+
+    def test_a_name_can_say_something_else(self):
+        lines = self.drive('retext')
+        self.assertGreaterEqual(len(lines), 7, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('labels', {}), {},
+                         'the retext journey must leave the names as it found them')
+
+    def test_a_drawing_is_duplicated_copied_and_pasted(self):
+        lines = self.drive('duplicate')
+        self.assertGreaterEqual(len(lines), 7, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
+                         'the duplicate journey must leave no drawings behind')
+
+    def test_the_arrow_keys_nudge_a_drawing(self):
+        lines = self.drive('nudge')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+
+    def test_several_drawings_are_picked_and_handled_together(self):
+        lines = self.drive('shapepicks')
+        self.assertGreaterEqual(len(lines), 11, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
+                         'the shapepicks journey must leave no drawings behind')
+
+    def test_a_drawing_can_be_filled_and_made_fainter(self):
+        lines = self.drive('fill')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+
+    def test_a_pin_marks_a_spot(self):
+        lines = self.drive('pin')
+        self.assertGreaterEqual(len(lines), 6, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
+                         'the pin journey must leave no drawings behind')
+
+    def test_a_drawing_says_its_size_on_the_moon_as_the_export_does(self):
+        lines = self.drive('kmsize')
+        self.assertGreaterEqual(len(lines), 7, '\n'.join(lines))
+        seen = json.loads(next(l for l in lines if 'viewer size ' in l).split('viewer size ', 1)[1])
+        self.assertEqual(seen['text'], ar.shape_size(seen['shape'], self.geo), 'the viewer and the export measure alike')
+
+    def test_a_shadow_measurement_gives_a_height_as_the_export_does(self):
+        img, geo = S.moon_image(self.tmp, name='2026-09-25-2100_0-Moon.tif')      # a capture time: the Sun is known
+        lines = self.drive('shadow', img=img)
+        self.assertGreaterEqual(len(lines), 4, '\n'.join(lines))
+        seen = json.loads(next(l for l in lines if 'viewer height ' in l).split('viewer height ', 1)[1])
+        a, b = seen['shape']['a'], seen['shape']['b']
+        h, L, _ = ar.shadow_height(geo, (a['x'], a['y']), (b['x'], b['y']), ar.subsolar_unit(img))
+        self.assertEqual(seen['text'], f'≈ {ar.fmt_height(h)} high · shadow {ar.fmt_km(L)}', 'the viewer and the export agree')
+
+    def test_without_a_capture_time_a_shadow_cannot_be_measured(self):
+        lines = self.drive('noshadow')
+        self.assertTrue(any('needs the capture time' in l for l in lines), '\n'.join(lines))
+
+    @S.needs_relief
+    def test_a_measurement_shows_its_elevation_profile(self):
+        lines = self.drive('profile')
+        self.assertGreaterEqual(len(lines), 3, '\n'.join(lines))
+
+    def test_the_profile_route_checks_what_it_is_given(self):
+        v = S.Viewer(self.img, self.home)
+        self.addCleanup(v.close)
+        for bad in ('', 'a=1,2', 'a=1,2&b=x,3', 'a=1,2,3&b=1,2', 'a=nan,2&b=1,2', 'a=91,0&b=0,0'):
+            code, body, _ = v.request('/profile?' + bad)
+            self.assertEqual(code, 400, (bad, body))
+        code, body, _ = v.request('/profile?a=9.6,-21&b=9.6,-19')
+        if S.HAVE_RELIEF16:
+            self.assertEqual(code, 200, body)
+            self.assertEqual(len(body['km']), len(body['m']))
+            self.assertAlmostEqual(body['km'][-1], 2 * math.pi * ag.R_MOON / 360 * 2 * math.cos(math.radians(9.6)), delta=0.5)
+            self.assertLess(min(body['m']), -2000, 'the floor of Copernicus lies kilometres down')
+        else:
+            self.assertEqual(code, 404)
+        code, _, _ = v.request('/profile?a=9.6,-21&b=9.6,-19', auth=False)
+        self.assertNotEqual(code, 200, 'only this run\'s own page may ask')
+
+    def test_the_export_title_is_typed_in_the_dialog_and_kept(self):
+        lines = self.drive('title')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+        self.assertNotIn('title', S.sidecar(self.img).get('edits', {}))
+
+    def test_a_selected_mare_shows_its_real_outline(self):
+        import atlas_maria as am
+        if not os.path.exists(am.ZIP) and not os.path.exists(am.CACHE):
+            self.skipTest('the LROC mare map is not in lunaratlas/data')
+        lines = self.drive('mare')
+        self.assertGreaterEqual(len(lines), 3, '\n'.join(lines))
+
+    def test_the_export_preview_shows_the_info_block_and_the_turn(self):
+        lines = self.drive('preview')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+
+    def test_the_status_bar_says_how_the_photo_was_positioned(self):
+        lines = self.drive('fitchip')
+        self.assertGreaterEqual(len(lines), 3, '\n'.join(lines))
+
+    def test_the_names_and_drawings_with_the_keyboard_alone(self):
+        lines = self.drive('keyboard')
+        self.assertGreaterEqual(len(lines), 9, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [])
 
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):

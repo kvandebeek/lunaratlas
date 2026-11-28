@@ -248,6 +248,136 @@ class Commands(S.TempDir, unittest.TestCase):
         code, out = S.run_main('find', self.img, 'Hertzsprung')                  # far side
         self.assertIn('on the far side', out)
 
+    def test_find_all_lists_every_feature_in_the_picture(self):
+        import csv as _csv, io as _io
+        code, out = S.run_main('find', self.img, '--all', '--csv')
+        self.assertIsNone(code)
+        rows = list(_csv.DictReader(_io.StringIO(out)))
+        self.assertGreater(len(rows), 500)
+        names = [r['name'] for r in rows]
+        self.assertIn('Copernicus', names)
+        self.assertNotIn('Hertzsprung', names, 'nothing from the far side')
+        self.assertEqual(rows[0]['layer'], 'area', 'maria first, as the names are ranked')
+        self.assertTrue(all(0 <= float(r['x']) < 1100 and 0 <= float(r['y']) < 1000 for r in rows), 'all inside the picture')
+        self.assertEqual(len(names), len(set(names)))
+        code, out = S.run_main('find', self.img, '--all', '--json', '--layers', 'landing')
+        data = json.loads(out)
+        self.assertTrue(data and {r['layer'] for r in data} == {'landing'})
+        self.assertIn('not both', str(S.run_main('find', self.img, 'Tycho', '--all')[0]))
+        self.assertIn('--all', str(S.run_main('find', self.img)[0]))
+
+    def test_exports_carry_their_metadata(self):
+        """An XMP packet in every format (and an ImageDescription in a TIFF): capture time, keywords, where on the Moon."""
+        import struct
+        import atlas_meta as am
+        from PIL import Image
+        for fmt in ('jpg', 'png', 'tiff'):
+            out = os.path.join(self.tmp, f'm.{fmt}')
+            self.export('-o', out, '--format', fmt, '--overwrite', '--title', 'My Moon')
+            im = cv2.imread(out, cv2.IMREAD_UNCHANGED)
+            self.assertEqual(im.shape, (1000, 1100, 3), f'{fmt}: the picture still reads')
+            x = am.read_xmp(out)
+            self.assertIsNotNone(x, fmt)
+            for want in ('<rdf:li>Moon</rdf:li>', '<rdf:li>Copernicus</rdf:li>', 'My Moon', 'CreatorTool>LunarAtlas<',
+                         '<lunaratlas:kmPerPixel>', '<lunaratlas:centreLat>'):
+                self.assertIn(want, x, fmt)
+            if fmt == 'jpg':
+                self.assertIn('Copernicus', Image.open(out).info.get('xmp', b'').decode('utf-8'), 'Pillow finds it too')
+            if fmt == 'png':
+                self.assertIn('Copernicus', Image.open(out).info.get('XML:com.adobe.xmp', ''), 'Pillow finds it too')
+            if fmt == 'tiff':
+                with open(out, 'rb') as fh:
+                    data = fh.read()
+                e = '<' if data[:2] == b'II' else '>'
+                ifd = struct.unpack(e + 'I', data[4:8])[0]
+                n = struct.unpack(e + 'H', data[ifd:ifd + 2])[0]
+                tags = [struct.unpack(e + 'H', data[ifd + 2 + 12 * i: ifd + 4 + 12 * i])[0] for i in range(n)]
+                self.assertEqual(tags, sorted(tags), 'IFD entries stay in tag order')
+                self.assertTrue({270, 700, 256, 257} <= set(tags), tags)
+
+    def test_an_overlay_is_the_markings_alone_on_transparency(self):
+        """--overlay: the same picture size, transparent where the photo was; laid over the photo, it is the export."""
+        full, over = os.path.join(self.tmp, 'full.png'), os.path.join(self.tmp, 'over.png')
+        self.export('-o', full, '--format', 'png', '--overwrite')
+        log = self.export('-o', over, '--format', 'png', '--overwrite', '--overlay')
+        self.assertIn('overlay drawn, transparent', log)
+        o = cv2.imread(over, cv2.IMREAD_UNCHANGED)
+        self.assertEqual((o.shape, o.dtype), ((1000, 1100, 4), np.uint16))
+        a = o[..., 3].astype(float) / 65535
+        self.assertGreater((a == 0).mean(), 0.5, 'mostly transparent')
+        self.assertGreater((a > 0.9).sum(), 500, 'and the letters opaque')
+        raw = cv2.imread(self.img, cv2.IMREAD_UNCHANGED).astype(float)
+        raw = raw if raw.ndim == 3 else np.dstack([raw] * 3)
+        raw = raw * 257 if raw.max() <= 255 else raw
+        laid = o[..., :3].astype(float) * a[..., None] + raw * (1 - a[..., None])
+        f = cv2.imread(full, cv2.IMREAD_UNCHANGED).astype(float)
+        self.assertLess(np.abs(laid - f).max(), 300, 'laid over the photo, the overlay gives the export (to rounding)')
+        code, _ = S.run_main('export', self.img, '--overlay', '-o', os.path.join(self.tmp, 'x.jpg'))
+        self.assertIn('transparent', str(code))
+        self.assertTrue(self.export('--overlay', '--format', 'tiff').count('_overlay.tif'), 'its own default name')
+
+    def test_an_svg_holds_the_markings_as_vector_graphics(self):
+        import xml.etree.ElementTree as ET
+        out = os.path.join(self.tmp, 'm.svg')
+        e = dict(shapes=[dict(kind='circle', cx=500, cy=500, r=40, colour='#ff0000', label='Mine & <yours>')])
+        side = S.sidecar(self.img); side['edits'] = e
+        with open(ag.sidecar_path(self.img), 'w') as fh:
+            json.dump(side, fh)
+        log = self.export('-o', out, '--overwrite', '--grid')
+        self.assertIn('vector', log)
+        root = ET.parse(out).getroot()
+        ns = '{http://www.w3.org/2000/svg}'
+        self.assertEqual((root.get('width'), root.get('height')), ('1100', '1000'), 'the size of the export')
+        texts = [t.text for t in root.iter(ns + 'text')]
+        self.assertIn('Copernicus', texts)
+        self.assertIn('Mine & <yours>', texts, 'your label, escaped and read back')
+        self.assertTrue(any(p.get('stroke') == '#ff0000' for p in root.iter(ns + 'polygon')), 'your circle')
+        self.assertTrue(all(t.get('textLength') for t in root.iter(ns + 'text')), 'every text keeps its width')
+        self.assertTrue(av.export_command(self.img, dict(format='svg'))[1].endswith('.svg'))
+
+    def test_metadata_never_spoils_a_file_it_does_not_know(self):
+        import atlas_meta as am
+        p = os.path.join(self.tmp, 'odd.bin')
+        with open(p, 'wb') as fh:
+            fh.write(b'II+\x00' + bytes(100))                  # a BigTIFF header
+        self.assertFalse(am.embed(p, dict(title='x')))
+        with open(p, 'rb') as fh:
+            self.assertEqual(fh.read(), b'II+\x00' + bytes(100))
+        self.assertIn('&lt;b&gt;', am.xmp_packet(dict(title='<b>')).decode(), 'escaped')
+
+    def test_the_data_command(self):
+        import atlas_data as ad
+        import atlas_maria as am
+        code, out = S.run_main('data', '--json')
+        self.assertIsNone(code)
+        rows = json.loads(out)
+        self.assertEqual({r['key'] for r in rows}, {'names', 'albedo', 'lola16', 'lola64', 'maria', 'cache'})
+        folder = os.path.join(self.tmp, 'maria')                   # never the real data: a stand-in folder
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'x.bin'), 'wb') as fh:
+            fh.write(b'x' * 5000)
+        with mock.patch.object(am, 'FOLDER', folder):
+            self.assertEqual(ad.remove('maria'), 5000)
+        self.assertFalse(os.path.exists(folder))
+        with self.assertRaises(ValueError):
+            ad.remove('albedo')
+        with mock.patch('atlas_names._download') as dl, mock.patch('atlas_names.load_features', return_value=[1, 2, 3]), \
+                mock.patch('os.remove'), mock.patch('os.path.exists', return_value=False):
+            self.assertEqual(ad.refresh_names(S.quiet), (3, 3))
+            dl.assert_called_once()
+
+    def test_batch_of_photos_given_one_by_one_with_its_progress_file(self):
+        other = os.path.join(self.tmp, 'empty.png')
+        cv2.imwrite(other, np.zeros((40, 40), np.uint8))
+        res = os.path.join(self.tmp, 'progress.json')
+        code, out = S.run_main('batch', self.img, other, '--format', 'jpg', '--max-size', '300', '--results', res)
+        self.assertEqual(code, 1, 'one of them could not be done')
+        with open(res) as fh:
+            r = json.load(fh)
+        self.assertEqual((r['total'], r['done'], r['current']), (2, True, None))
+        self.assertEqual([(x['name'], x['status']) for x in r['results']], [('moon.tif', 'exported'), ('empty.png', 'failed')])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, 'moon_atlas.jpg')))
+
     def test_export_formats(self):
         for fmt, dtype in (('tiff', np.uint16), ('png', np.uint16), ('jpg', np.uint8)):
             out = os.path.join(self.tmp, f'o.{fmt}')
@@ -365,6 +495,12 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual((empty['shapes'], empty['hidden'], empty['labels'], empty['style']), ([], [], {}, {}))
         self.assertEqual(av.clean_edits(dict(shapes='x', hidden='abc', labels=[1], style=[]))['hidden'], [])
 
+    def test_the_title_is_kept_with_the_edits(self):
+        self.assertEqual(av.clean_edits(dict(title=' A\ntitle ')).get('title'), 'A title')
+        for bad in ('', '   ', 5, ['x']):
+            self.assertNotIn('title', av.clean_edits(dict(title=bad)))
+        self.assertEqual(len(av.clean_edits(dict(title='x' * 999))['title']), 120)
+
     def test_layer_colours_are_kept_with_the_edits(self):
         e = av.clean_edits(dict(style=dict(colours={'area': '#FF967D', 'landing': '#8fd8ec', 'crater': 'red',
                                                     'evil': '#000000'})))
@@ -454,6 +590,15 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--night') + 1], 'dim')
         self.assertEqual(cmd[cmd.index('--font') + 1], 'Source Sans 3')
         self.assertTrue(out.endswith('moon_atlas_region_10_21.jpg'))
+
+    def test_export_command_overlay(self):
+        img = os.path.join(self.tmp, 'moon.tif')
+        cmd, out = av.export_command(img, dict(format='png', overlay=True))
+        self.assertIn('--overlay', cmd)
+        self.assertTrue(out.endswith('moon_atlas_overlay.png'), 'its own name: it never replaces the full export')
+        with self.assertRaises(ValueError):
+            av.export_command(img, dict(format='jpg', overlay=True))
+        self.assertNotIn('--overlay', av.export_command(img, dict(format='png'))[0])
 
     def test_export_command_feature_and_defaults(self):
         img = os.path.join(self.tmp, 'moon.tif')

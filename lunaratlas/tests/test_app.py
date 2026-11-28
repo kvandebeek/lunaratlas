@@ -11,9 +11,10 @@ import unittest
 from unittest import mock
 
 import _support as S
+import atlas_names as an
 import cv2
 import numpy as np
-from atlas_geo import sidecar_path
+from atlas_geo import load_geo, sidecar_path
 from atlas_app import App, already_running, copy_name, taken, thumbnail
 import atlas_view as av
 from atlas_view import start_server
@@ -549,6 +550,68 @@ class Launcher(S.TempDir):
         self.assertEqual(self.call('GET', '/app/thumb?path=/etc/passwd')[0], 404)
         for p in ('/theme.css', '/friendly.js', '/exif.js', '/lunaratlas.svg', '/fonts.css'):
             self.assertEqual(self.call('GET', p)[0], 200, p)
+
+    def test_placing_a_photo_by_hand(self):
+        """Place it by hand: the page's data, a fit that shows its errors, and keeping it opens the viewer."""
+        r = self.upload('hand.tif')[1]                         # no capture time: the libration is searched (synthetic Moon)
+        path = r['path']
+        code, info = self.call('GET', '/app/align/info?path=' + path)
+        self.assertEqual(code, 200, info)
+        self.assertEqual((info['width'], info['height']), (S.DISK['W'], S.DISK['H']))
+        self.assertIn('Tycho', [n for n, _ in info['names']])
+        geo = S.truth_geometry()
+        feats = {f['name']: f for f in an.load_features(S.quiet, sites=False)}
+        marks = []
+        for n in ('Copernicus', 'Tycho', 'Plato', 'Langrenus', 'Ptolemaeus'):
+            x, y, _ = geo.to_image(feats[n]['lat'], feats[n]['lon'])
+            marks.append(dict(name=n, x=float(x) + 0.7, y=float(y) - 0.5))
+        code, fit = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=marks)).encode())
+        self.assertEqual(code, 200, fit)
+        self.assertTrue(fit['ok'] and fit['rms'] < 2, fit)
+        self.assertEqual(len(fit['residuals']), 5)
+        names = {c['name'] for c in fit['overlay']}
+        self.assertTrue({'Clavius', 'Mare Imbrium'} <= names and len(names) <= 120, 'the big craters and maria, where the fit puts them')
+        self.assertFalse(os.path.exists(sidecar_path(path)), 'nothing kept before Use this fit')
+        bad = marks[:4] + [dict(name='Langrenus', x=5, y=5)]
+        code, j = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=bad, save=True)).encode())
+        self.assertEqual(code, 409, 'landmarks that disagree are not kept without force')
+        code, j = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=marks, save=True)).encode())
+        self.assertEqual(code, 200, j)
+        self.assertTrue(j['saved'])
+        st = self.wait(60)
+        self.assertEqual(st['phase'], 'ready', st)
+        self.assertTrue(load_geo(path)[1]['quality']['manual'])
+        for bad in (dict(path=path, marks=marks[:2]), dict(path=path, marks=[dict(name='Nowhere', x=1, y=1)] * 3),
+                    dict(path='/etc/passwd', marks=marks)):
+            self.assertEqual(self.call('POST', '/app/align', json.dumps(bad).encode())[0], 400, bad)
+        self.assertEqual(self.call('GET', '/align')[0], 200)
+        self.assertEqual(self.call('GET', '/align.js')[0], 200)
+
+    def test_the_update_notice_is_switched_in_settings(self):
+        import atlas_update
+        with mock.patch.object(atlas_update, 'prefs_path', lambda: os.path.join(self.tmp, 'prefs.json')), \
+                mock.patch.object(atlas_update, 'latest', return_value='v9.0.0'), \
+                mock.patch.object(atlas_update, 'app_version', return_value='1.0.2'):
+            self.assertFalse(self.call('GET', '/app/update')[1]['enabled'])
+            code, st = self.call('POST', '/app/update', json.dumps(dict(enabled=True)).encode())
+            self.assertEqual(code, 200)
+            self.assertTrue(st['enabled'] and st['newer'] and st['latest'] == 'v9.0.0', st)
+            self.assertFalse(self.call('POST', '/app/update', json.dumps(dict(enabled=False)).encode())[1]['newer'])
+        self.assertIn(b'Tell me when a new version', self.call('GET', '/settings')[1])
+
+    def test_the_data_on_this_computer(self):
+        """Settings › Data on this computer: what is there, and emptying the cache (refreshing the names is the CLI test)."""
+        code, rows = self.call('GET', '/app/data')
+        self.assertEqual(code, 200)
+        self.assertEqual([r['key'] for r in rows], ['names', 'albedo', 'lola16', 'lola64', 'maria', 'cache'])
+        self.assertTrue(all({'name', 'use', 'present', 'bytes', 'removable'} <= set(r) for r in rows))
+        self.assertFalse(next(r for r in rows if r['key'] == 'albedo')['removable'], 'what every photo needs stays')
+        code, r = self.call('POST', '/app/data', json.dumps(dict(action='remove', key='cache')).encode())
+        self.assertEqual(code, 200, r)
+        self.assertIn('freed', r['message'])
+        for bad in (dict(action='remove', key='albedo'), dict(action='refresh', key='lola16'), dict(action='nuke'), []):
+            self.assertEqual(self.call('POST', '/app/data', json.dumps(bad).encode())[0], 400, bad)
+        self.assertIn(b'Data on this computer', self.call('GET', '/settings')[1])
 
     def test_cancel_stops_a_locate(self):
         r = self.upload('moon.tif')[1]

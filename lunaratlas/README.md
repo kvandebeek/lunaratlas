@@ -4,21 +4,26 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 
 | File | What it does |
 |---|---|
-| `lunaratlas.py` | The CLI: `locate`, `export`, `batch`, `info`, `find`, `view`, `app`. |
+| `lunaratlas.py` | The CLI: `locate`, `export`, `batch`, `copy-edits`, `data`, `info`, `find`, `view`, `app`. |
 | `atlas_geo.py` | Positioning of full disks: limb fit, orientation candidates verified by terrain matching, perspective sphere model with a smooth correction, and sidecar I/O. |
 | `atlas_closeup.py` | Close-ups without a limb: optics, the lit LOLA relief reference, and the blind search. |
 | `atlas_equipment.py`, `viewer/settings.html`, `viewer/cameras.json` | The equipment and observing site (`equipment.json`), the Settings page and the camera list. |
 | `atlas_ephem.py` | Ephemeris (Meeus) from the SharpCap UTC time: libration, subsolar point, Earth–Moon distance. |
-| `atlas_quality.py` | The quality gate's measures and verdict; limits in `data/quality_thresholds.json`. |
+| `atlas_quality.py` | The quality gate's measures and verdict; the calibrated limits ship as `quality_thresholds.json` beside it (a `data/quality_thresholds.json` of your own wins). |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. The count is of the current download: USGS updates the list. |
+| `atlas_data.py` | The reference data on this computer (`data`, Settings › Data on this computer): sizes and versions, fetching the names again, removing optional data, emptying the cache. |
+| `atlas_update.py` | The opt-in update notice (Settings): at most once a day `api.github.com/…/releases/latest`, compared with `version.txt` (written into the app by the packaging spec); `prefs.json` in the data folder. |
+| `atlas_fits.py` | FITS input without astropy: the primary HDU, mono or three planes, 8/16/32-bit or float, BSCALE/BZERO, rows top-down (ROWORDER, else bottom-up), DATE-OBS as the capture time; `atlas_paths.cv_imread` hands `.fit/.fits/.fts` to it. |
+| `atlas_maria.py` | The maria's real outlines: the LROC global mare map (Nelson et al. 2014), read without a GIS library, matched to the gazetteer, cached as `data/maria/outlines.json`. |
+| `atlas_meta.py` | The XMP metadata written into every export. |
 | `atlas_render.py` | Label layout and drawing, lat/lon grid, the viewer's drawings, and the info block. |
 | `atlas_view.py`, `viewer/` | `view`: the local browser viewer and editor. |
 | `atlas_app.py`, `viewer/app.html` | `app`: the browser launcher (pick a photo, locate, view, export), also what the packaged app runs. |
 | `atlas_paths.py` | Data, cache and settings folders per platform, from a checkout or from the packaged app. |
-| `data/` | Downloaded once: IAU list, LROC WAC 643 nm albedo, LOLA elevation (16 px/deg, ≈ 33 MB; 64 px/deg, ≈ 530 MB, close-ups only; `lola/`), fonts. In the packaged app: the user's application-data folder; `LUNARATLAS_DATA` overrides it. |
+| `data/` | Downloaded once (a fixed product, with its sha256, resumes an interrupted download from `.NAME.resume` with an HTTP Range request; the checksum decides at the end): IAU list, LROC WAC 643 nm albedo, LOLA elevation (16 px/deg, ≈ 33 MB; 64 px/deg, ≈ 530 MB, close-ups only; `lola/`), fonts. In the packaged app: the user's application-data folder; `LUNARATLAS_DATA` overrides it. |
 | `experiments/quality/` | Quality survey, labelling page, `calibrate.py`, and `baseline.py` (a regression test, exit 1 on a regression). |
 | `tests/viewer_selftest.js` | Editor self-test (open `/selftest` on a running viewer; `?group=NAME` runs one journey). |
-| `tests/` | The test suite, stdlib `unittest` and nothing else: `python3 -m unittest discover -s lunaratlas/tests -t lunaratlas/tests`. |
+| `tests/` | The test suite, stdlib `unittest` and nothing else: `python3 -m unittest discover -s lunaratlas/tests -t lunaratlas/tests`. On GitHub, `quick.yml` runs on every push and pull request (Ubuntu, no Moon maps: `_LUNARATLAS_NO_DOWNLOAD=1` makes every download refuse and the tests that need the maps skip, plus syntax and `.env.example` checks); `test.yml` (three systems, the maps, headless Chrome) runs on Mondays and `browsers.yml` on Wednesdays, and both by hand. |
 
 ## Typical use
 
@@ -48,13 +53,13 @@ Before locating, the image is measured:
 - colour boost (chroma);
 - red/blue fringes at the limb relative to its width.
 
-The limits were calibrated on 80 labelled images (`calibrate.py`). They refuse every rejected image that can be located (6 of 9) and none of the 71 accepted ones. A refused image is not annotated. Use `--force` on `locate`, `export` or `view` to override. `find` always works. `info` shows the verdict, which is also stored in the sidecar.
+The limits were calibrated on 80 labelled images (`calibrate.py`) and ship with the code as `lunaratlas/quality_thresholds.json` (bundled by the packaging spec); `calibrate.py --write` puts a new calibration in `data/`, which is read first, and only when neither file can be read do the lenient `PROVISIONAL` limits apply. They refuse every rejected image that can be located (6 of 9) and none of the 71 accepted ones. A refused image is not annotated. Use `--force` on `locate`, `export` or `view` to override. `find` always works. `info` shows the verdict, which is also stored in the sidecar.
 
 ## Close-ups without a limb
 
 The equipment (telescopes, barlows, cameras with their binnings) and the observing site live in `equipment.json` in the user's data folder (`LUNARATLAS_EQUIPMENT` names another file). The app writes it: the short form at the first close-up, and the Settings page. The CLI reads it too. Nothing is assumed when it is missing: no equipment means every scale is searched, and no site means a geocentric ephemeris (the parallax moves the libration by at most 1°). The old `.env` keys (`LUNARATLAS_TELESCOPE`, `_FOCAL_MM`, `_EXTENDERS`, `_CAMERAS`, `_BINNINGS`, `_OBSERVER_*`) are no longer read, and a warning says where they went.
 
-A close-up needs its capture time, taken from the SharpCap name `YYYY-MM-DD-HHMM_T-…` in UTC. A file that has been renamed can be given its time with `--time YYYY-MM-DDTHH:MM` (UTC) on `locate` (or on `export`, `view` and `find`, which locate a photo that has no positioning yet): the time is kept in the sidecar and used by every later step, the name's own time still comes first. For a mosaic, the middle of its panels' times from `mosaic_layout.json` is used. From the time, the ephemeris gives the lighting and the libration. The scale comes from the setup it was taken with: `--setup ID` (an id from the equipment, as `t1/b1/c1/1`: telescope, barlow or `native`, camera, binning), else the folder's `lunaratlas_optics.json`. A known setup is searched at ±15 %, because a barlow's real factor depends on its distance to the camera. With neither, or `--any-scale`, every scale is searched: each of the user's setups plus 0.1–2″/px, merged where they are within 5 % of each other and filled in where they are more than 10 % apart, because a place whose scale is 10 % off is lost. The setup that fits is then recognised and saved for the folder. When a frame is not found at the given scale (for example one taken binned, or with another barlow, on the same night), every scale is tried before it is refused, and the folder's file is left as it is. `--ask-equipment` (what the app passes) stops a close-up with no equipment at all, so the page can ask what took it instead of searching blind.
+A close-up needs its capture time, taken from the SharpCap name `YYYY-MM-DD-HHMM_T-…` in UTC. A file whose camera wrote EXIF can take it with `--time-from-exif` (`exif_time`: DateTimeOriginal with OffsetTimeOriginal; without an offset tag `--exif-tz UTC|±HH:MM` is required, never guessed; also on `batch`). A file that has been renamed can be given its time with `--time YYYY-MM-DDTHH:MM` (UTC) on `locate` (or on `export`, `view` and `find`, which locate a photo that has no positioning yet): the time is kept in the sidecar and used by every later step, the name's own time still comes first. For a mosaic, the middle of its panels' times from `mosaic_layout.json` is used. From the time, the ephemeris gives the lighting and the libration. The scale comes from the setup it was taken with: `--setup ID` (an id from the equipment, as `t1/b1/c1/1`: telescope, barlow or `native`, camera, binning), else the folder's `lunaratlas_optics.json`. A known setup is searched at ±15 %, because a barlow's real factor depends on its distance to the camera. With neither, or `--any-scale`, every scale is searched: each of the user's setups plus 0.1–2″/px, merged where they are within 5 % of each other and filled in where they are more than 10 % apart, because a place whose scale is 10 % off is lost. The setup that fits is then recognised and saved for the folder. When a frame is not found at the given scale (for example one taken binned, or with another barlow, on the same night), every scale is tried before it is refused, and the folder's file is left as it is. `--ask-equipment` (what the app passes) stops a close-up with no equipment at all, so the page can ask what took it instead of searching blind.
 
 The search works in four steps:
 1. The image is reduced to 4.8 km/px and turned in 4° steps, mirrored and not.
@@ -76,19 +81,22 @@ Command-line options override `.env`; environment variables of the same name ove
 ## Export
 
 ```sh
---format tiff|png|jpg    --scale S | --max-size N    --region x,y,w,h | --around NAME --size WxH
+--format tiff|png|jpg|svg    --scale S | --max-size N    --region x,y,w,h | --around NAME --size WxH
 --min-size PX (24)       --font FAMILY               --font-scale F    --night hide|dim|show
 --layers area,crater,lettered,relief,landing|none    --no-rims  --no-lettered  --no-landing
 --no-grid  --no-drawings  --no-info                  --quality Q (JPEG)  --force
+--overlay  (markings only, 16-bit BGRA PNG/TIFF)
 --north-up               --around NAME --fit         --time YYYY-MM-DDTHH:MM (UTC, if it must be located)
 --overwrite  (with -o: replace a file that is already there; the default name is always replaced)
 ```
 
 `--north-up` turns the picture (and the drawings and moved names with it) so lunar north is up and east is right, never mirrored. Turning by other than a right angle makes the canvas larger; its corners are black. It works on the whole picture or with `--around`; `--region` counts pixels of the picture as it was taken and is refused with it. The viewer's export dialog has the same choice.
 
+`--format svg` writes the markings as vector graphics instead (`atlas_render.svg_overlay`, from the same label and line lists: text keeps its width with `textLength`, the soft shadow is an SVG filter). `--overlay` writes only the markings, transparent elsewhere: they are drawn once over black and once over white, and `overlay_rgba` recovers each pixel's alpha and colour from the difference, so the overlay is exactly what the export draws (laid over the photo it gives the export, to rounding). The viewer's dialog has the same choice.
+
 `--fit` with `--around` sizes the view from the feature's diameter in the gazetteer (2.2 times it, at least 600 px); `--size` then gives only the shape. A feature without a diameter (a landing site) uses `--size` as it is.
 
-Files are written through a temporary file: an export that is stopped never leaves a half-written picture.
+Files are written through a temporary file: an export that is stopped never leaves a half-written picture. Each export carries an XMP packet (`atlas_meta.py`: APP1 in a JPEG, iTXt in a PNG, tag 700 plus ImageDescription in a classic TIFF): capture time, title, description, the placed names as `dc:subject` keywords (largest first, at most 400), and `lunaratlas:` fields for the centre's lat/lon, km per output px, north angle and mirroring. A BigTIFF is written without it.
 
 ### Several photos: `batch`
 
@@ -96,11 +104,17 @@ Files are written through a temporary file: an export that is stopped never leav
 python3 lunaratlas.py batch FOLDER [-r] [--skip-existing] [--locate-only] [export options except -o and --time]
 ```
 
-Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is still current: `OUTPUT.export.json` beside each export records a fingerprint of the photo, its sidecar (edits included) and the effective options, and the export file's own signature; with `--locate-only`, photos already positioned. Each photo uses its own viewer edits.
+Locates (when needed) and exports every TIFF, PNG, JPEG and FITS in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is still current: `OUTPUT.export.json` beside each export records a fingerprint of the photo, its sidecar (edits included) and the effective options, and the export file's own signature; with `--locate-only`, photos already positioned. Each photo uses its own viewer edits.
+
+`batch --edits-from PHOTO` gives every photo that photo's edits in place of its own before it is exported (written only when they differ, so `--skip-existing` still skips a current export).
+
+### One photo's edits on others: `copy-edits`
+
+`copy-edits SOURCE PHOTO… [--what names,drawings,style] [--replace]` carries the source's edits through the Moon (`carry_edits`): every drawing point goes source px → lat/lon → destination px, a circle's radius by the local scale, an ellipse or rectangle that the destination shows turned or mirrored becomes a closed outline; a moved name's offset goes through the local 2×2 map. Drawings off the destination's disk are left out and counted.
 
 ### Finding features: `find`
 
-`find IMAGE NAME [NAME …]` answers for each name: the exact name first, else names that start with what you typed (the others that fit are listed: `Copernicus` also lists `Copernicus A`, `B`, …), and a misspelt name gets suggestions. `--json` or `--csv` print the answers as data (progress messages go to stderr then); the exit status is 1 if any name was not found.
+`find IMAGE NAME [NAME …]` answers for each name: the exact name first, else names that start with what you typed (the others that fit are listed: `Copernicus` also lists `Copernicus A`, `B`, …), and a misspelt name gets suggestions. `--json` or `--csv` print the answers as data (progress messages go to stderr then); the exit status is 1 if any name was not found. `find IMAGE --all [--layers LIST]` lists every feature whose centre is in the picture instead (maria first, then by size), with a `layer` column in place of `asked`.
 
 ### The sky at the capture time
 
@@ -112,7 +126,7 @@ Exports include:
 - the lat/lon grid, labelled along the equator and the central meridian;
 - the drawings and measurements made in the viewer;
 - names hidden, moved or restyled in the viewer;
-- an info block with the capture time, the optics, a scale bar and N/E arrows.
+- an info block with an optional title (`--title`, else `edits.title` from the export dialog), the capture time, the optics, a scale bar and N/E arrows.
 
 On close-ups, night-side names are hidden by the Sun's elevation at the capture time.
 
@@ -123,15 +137,24 @@ A local server on 127.0.0.1 opens the page in the browser.
 - **Tiles** are cached in `~/Library/Caches/LunarAtlas` (Windows `%LOCALAPPDATA%\LunarAtlas\Cache`, Linux
   `~/.cache/lunaratlas`) and rebuilt when the image changes.
 - **Only this machine, and only its own page:** requests with a foreign `Host` (DNS rebinding), another site's `Origin` or `Sec-Fetch-Site` (a script or image include, a frame), or without this run's token are refused; only GET and POST are answered. The token is made at every start; the address the browser is sent to carries it once and it is then kept in an HttpOnly, SameSite=Strict cookie (`lunaratlas.py view --no-open` prints that address, `--open` sends the browser to it and prints none). `LUNARATLAS_TOKEN` sets a token instead (for scripts and tests). Pages get a strict Content-Security-Policy (no inline script, no framing), the page data is JSON that the page fetches (`/data.json`; it does not name your account), and request bodies, uploads and drawings have size limits.
-- **Names** appear by zoom level: craters from 24 px across, one label colour. Crater outlines show for the selected crater only; a switch shows them all.
+- **Names** appear by zoom level: craters from 24 px across, one label colour. Outlines show for the selected feature only (a crater's rim, a mare's real outline from `atlas_maria`); a switch shows them all, and exports draw them with `--rims`.
 - **Search and info:** search, an info card, and a lat/lon grid (G).
-- **Measuring:** km along the great circle.
-- **Your own drawings:** circles, ellipses, rectangles, outlines, arrows and text.
-- **Several names at once:** hold Alt (⌥ on a Mac) and click names to add them to a selection or take them out
-  again, or Alt-drag a box around an area. Delete (or the Hide button) hides them all in one undo step; Esc clears.
-- **Editing:** drag drawings and their square handles; drag a name to move it, and recolour or resize it in its card; undo and redo with ⌘Z and ⇧⌘Z.
+- **Keyboard:** N/⇧N step through the placed names (card open), ]/[ through the drawings (editor open), Enter with a drawing tool places one at the view's centre, ? lists every key; `#srstatus` (a polite live region) says what was selected; the canvas is focusable with a description.
+- **How it was positioned:** a status-bar chip from data.json `quality` (matches and rms, or `manual` with its landmarks), explained on a click.
+- **Measuring:** km along the great circle. A measurement's editor draws its elevation profile (`GET /profile?a=LAT,LON&b=LAT,LON` → `atlas_closeup.elevation_profile`, the finest LOLA LDEM on disk, memory-mapped, never downloaded there). Circles, ellipses, rectangles and outlines say their size on the Moon (`atlas_render.shape_size`, `viewer.js sizeText`: diameter, width × height, length, and the area of a closed shape, from the drawing as drawn); `showSize` draws it in the viewer and the export. An open outline (Closed unticked) is a path. A measurement marked `shadow` gives the height that casts it (`atlas_render.shadow_height`: h = L tan e − L²/2R, e the Sun's elevation at the end nearer the Sun, from the capture time; the page gets the subsolar point as `sun`).
+- **Your own drawings:** circles, ellipses, rectangles, outlines, arrows, text and pins (`P`: a ring and a dot, label above).
+- **Several names and drawings at once:** hold Alt (⌥ on a Mac) and click names or drawings to add them to a selection or take them out
+  again, or Alt-drag a box around an area. Delete hides the names and deletes the drawings in one undo step; Esc clears. Picked drawings
+  move together (drag, arrow keys) and can be recoloured or duplicated (⌘D) from the bar.
+- **Fill and opacity:** closed drawings can be filled (their colour at `FILL_ALPHA` = 25 %), any drawing made fainter (`opacity`, 10–100 %); the export draws both.
+- **Copies:** Duplicate in a drawing's editor (⌘D) puts a copy beside it; ⌘C and ⌘V paste one at the pointer.
+- **Nudging:** the arrow keys move the open drawing by a screen pixel (Shift: ten), in one undo step with the rest of the edit.
+- **Hidden names:** the Layers panel counts them; its list shows one or all of them again, or flies to one (its card then offers Show label).
+- **Editing:** drag drawings and their square handles; drag a name to move it, and recolour, resize or retext it in its card (`edits.labels[NAME].text`, one line, at most 120 characters); undo and redo with ⌘Z and ⇧⌘Z.
+- **Colours:** every colour row (a name's card, a layer, a drawing) ends with the system colour picker (`<input type="color">`); colours already used in the photo are offered as swatches. Only `#rrggbb` is saved: `atlas_render.clean_hex` drops anything else from a shared sidecar.
 - **Fonts:** IBM Plex Sans, Source Sans 3 and Roboto, bundled with the app (lunaratlas/fonts, SIL Open Font License): nothing is downloaded. `--font` still accepts any Google Fonts family, downloaded once.
 - **Saving:** edits are stored in `IMAGE.atlas.json` under `edits`, a moment after each change. Saves go one after the other, are numbered (a late one never replaces a newer one), and are sent again when the page is left, reloaded or closed, or "Other image" is used. Export first saves; if the drawings cannot be saved it does not start and says why.
+- **Export preview:** drawn by the viewer's own code at the export's scale, with the info block (`infoLayout`/`drawInfo`, a port of `info_block` fed by data.json `info`) and, with North up, the flat preview turned by `north_up_matrix`'s port onto the larger canvas.
 - **Export:** the Export button runs the real export, with progress and a button that shows the result in
   the desktop file manager (Finder, Explorer, or whatever `xdg-open` picks).
 
@@ -147,6 +170,7 @@ image", goes back.
 - **Capture time:** when the name has no SharpCap/WinJUPOS time, the page asks for it (local time; optional for full
   disks, needed for close-ups) and puts it in front of the copy's name, so every later step finds it.
 - **Refused photos:** a quality-gate refusal shows its reasons and an "Annotate anyway" button (`--force`).
+- **Place it by hand** (`/align`, `viewer/align.js`): when a photo is not found, the page offers to place it from landmarks: clicks on a picture of at most `ALIGN_SIDE` px, names from the gazetteer, `POST /app/align` fits (`lunaratlas.align_photo`) and returns the residuals and the big craters and maria where the fit puts them; with `save` (refused beyond 1 % of the radius unless `force`) it is kept as positioned by hand and opened.
 - **Equipment:** the first close-up with no equipment known stops and asks what took it: telescope (name, focal
   length), barlow and camera (searched by model or sensor in `viewer/cameras.json`, or a name and pixel size). Full
   disks never ask. Later photos get a "Taken with" choice, set to the last setup; "Not sure" searches every scale.
@@ -157,10 +181,15 @@ image", goes back.
   own (WebKit on macOS, Edge WebView2 on Windows) and closing it stops the launcher, including a locate or export
   that is still running. Without it (or with `--no-window`) the browser is used; `--idle-exit SECONDS` then stops the
   launcher that long after its last page was closed (the pages ping it every 20 s).
+- **Several photos:** dropping or choosing more than one makes a queue: each is uploaded as above (with its EXIF time when the name has none), then `POST /app/batch` runs `lunaratlas.py batch PHOTO… --results FILE` (the CLI's own engine); `GET /app/batch` reads that JSON progress file, `POST /app/batch/cancel` stops it. A single locate or open waits while a queue runs.
 - **One at a time:** a second start brings the running window forward (or opens a browser page on it). It finds the first one through a file only you can read (`running.json` in the data folder) and checks, with a proof that needs the token, that what answers on the port is that launcher.
   "Quit LunarAtlas" on the page stops it.
 
 The packaged app (see [`packaging/`](../packaging/README.md)) is this launcher with Python and the libraries built in.
+
+## Positioning by hand (`align`)
+
+`align IMAGE NAME@X,Y …` (and the app's Place it by hand) fits `atlas_geo.fit_landmarks`: the landmarks' lat/lon are projected from the sub-observer point (the capture time's, else a 1° then 0.1° search within ±8° from four landmarks; with three, (0, 0)) and matched to their image px by a similarity, with and without a mirror (complex least squares). It prints each landmark's residual; `--save` keeps it only within 1 % of the radius (`--force`), with `quality.manual`, the landmarks and the rms in the sidecar and a gate line that says "positioned by hand".
 
 ## How positioning works (full disks)
 

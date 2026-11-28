@@ -95,3 +95,10 @@ read correctly.
 The same `.env` also carries settings for the companion tools (`lunar_finish`, `mosaic_builder`,
 `panel_classifier`); only the `LUNARATLAS_*` keys above concern this project. All 53 settings across the
 tools are declared once, in `tool_settings.py`.
+
+## Updates (Settings page)
+
+**Tell me when a new version of LunarAtlas is out** is off until you tick it. When it is on, the app asks
+GitHub once a day which release is the latest — a plain request for the public release list, with nothing about
+you or your photos in it — and the start page says so when there is a newer one. A copy run from the source code
+has no version to compare and never shows the notice.

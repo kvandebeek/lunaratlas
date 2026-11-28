@@ -14,8 +14,9 @@ the page and start it again.
 ## "The Moon maps could not be downloaded"
 
 The first run needs an internet connection, once, for about 145 MB (plus 530 MB at the first close-up).
-Check the connection and try again. A download that was interrupted starts again from the beginning;
-the maps that had already finished are kept.
+Check the connection and try again — an interrupted download of the Moon maps (the albedo mosaic, the
+elevation models, the mare outlines) is resumed where it stopped, not restarted from zero, and is checked
+against its known checksum when it is complete. The list of names, which USGS updates, is fetched whole.
 
 If you are behind a strict proxy or firewall, the maps and names come from NASA and USGS hosts only
 (plus GitHub, if you asked for a font that is not bundled); see [Files and folders](Files-and-folders).
@@ -31,6 +32,13 @@ In order of likelihood:
    image may simply have nothing to match.
 4. **A very thin crescent with no timestamp.** These are genuinely hard; see [Limits](Limits).
 5. **It is not a photo of the Moon.** It happens.
+
+If you can recognise a few features in it yourself, press **Place it by hand**. Click a crater or mare you
+know, type its name (the list offers every IAU name), and do the same for two or three more, spread over the
+photo. LunarAtlas fits the Moon to them and shows, for each landmark, how far it is from where the fit puts it,
+with the big craters and maria drawn where the fit expects them. If they sit on their features, **Use this
+fit**: the photo opens with all its names, marked as placed by hand. Without a capture time, give four
+landmarks or more.
 
 ## The photo was refused by the quality check
 

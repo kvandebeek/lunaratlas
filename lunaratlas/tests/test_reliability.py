@@ -105,6 +105,63 @@ class Downloads(S.TempDir, unittest.TestCase):
             self.assertEqual(fh.read(), b'old')
         self.assertEqual(os.listdir(self.tmp), ['file.bin'], 'no temporary file left behind')
 
+    def test_a_cut_download_of_a_fixed_product_continues_where_it_stopped(self):
+        import hashlib
+        data = bytes(range(256)) * 20_000                          # 5.1 MB
+        good = hashlib.sha256(data).hexdigest()
+        url = 'https://pds.lroc.im-ldi.com/f'
+        with mock.patch.object(urllib.request, 'urlopen', return_value=FakeResponse(data, fail_after=2 << 20)):
+            with self.assertRaises(SystemExit) as cm:
+                ag.download(url, self.dest(), lambda p: True, sha256=good)
+        self.assertIn('continues where this one stopped', str(cm.exception))
+        part = os.path.join(self.tmp, '.file.bin.resume')
+        have = os.path.getsize(part)
+        self.assertGreaterEqual(have, 2 << 20, 'what arrived is kept')
+        asked = []
+
+        def rest(req, timeout=60):
+            asked.append(req.get_header('Range'))
+            r = FakeResponse(data[have:])
+            r.status, r.headers = 206, {'Content-Range': f'bytes {have}-{len(data) - 1}/{len(data)}'}
+            return r
+        with mock.patch.object(urllib.request, 'urlopen', side_effect=rest):
+            ag.download(url, self.dest(), lambda p: True, sha256=good)
+        self.assertEqual(asked, [f'bytes={have}-'], 'only the rest is asked for')
+        with open(self.dest(), 'rb') as fh:
+            self.assertEqual(fh.read(), data)
+        self.assertEqual(os.listdir(self.tmp), ['file.bin'], 'and the partial file is gone')
+
+    def test_a_server_that_sends_it_all_again_starts_over(self):
+        import hashlib
+        data = b'y' * 3_000_000
+        with open(os.path.join(self.tmp, '.file.bin.resume'), 'wb') as fh:
+            fh.write(b'junk' * 1000)
+        with mock.patch.object(urllib.request, 'urlopen', return_value=FakeResponse(data)):    # a 200, not a 206
+            ag.download('https://pds.lroc.im-ldi.com/f', self.dest(), lambda p: True, sha256=hashlib.sha256(data).hexdigest())
+        with open(self.dest(), 'rb') as fh:
+            self.assertEqual(fh.read(), data)
+
+    def test_a_wrong_partial_file_never_survives_the_checksum(self):
+        with open(os.path.join(self.tmp, '.file.bin.resume'), 'wb') as fh:
+            fh.write(b'x' * 100)
+        with mock.patch.object(urllib.request, 'urlopen', return_value=FakeResponse(b'z' * 1000)):
+            with self.assertRaises(SystemExit):
+                ag.download('https://pds.lroc.im-ldi.com/f', self.dest(), lambda p: True, sha256='0' * 64)
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    @unittest.skipIf(os.name == 'nt', 'symbolic links need privileges on Windows')
+    def test_a_link_at_the_partial_name_is_never_written_through(self):
+        import hashlib
+        target = os.path.join(self.tmp, 'precious.txt')
+        with open(target, 'w') as fh:
+            fh.write('keep me')
+        os.symlink(target, os.path.join(self.tmp, '.file.bin.resume'))
+        data = b'w' * 1000
+        with mock.patch.object(urllib.request, 'urlopen', return_value=FakeResponse(data)):
+            ag.download('https://pds.lroc.im-ldi.com/f', self.dest(), lambda p: True, sha256=hashlib.sha256(data).hexdigest())
+        with open(target) as fh:
+            self.assertEqual(fh.read(), 'keep me')
+
     def test_the_tests_never_reach_the_network(self):
         with self.assertRaises(OSError):
             urllib.request.urlopen('https://api.github.com/', timeout=1)
@@ -331,9 +388,21 @@ class DamagedCaches(S.TempDir, unittest.TestCase):
         dl.assert_called_once()
         self.assertEqual(len(feats), 4)
 
+    def test_the_calibrated_thresholds_ship_with_the_code(self):
+        """A fresh profile (no data/quality_thresholds.json) gets the calibration, not the provisional limits:
+        chroma and fringe_rel are rules only there."""
+        with mock.patch.object(aq, 'THRESHOLDS_FILE', os.path.join(self.tmp, 'none.json')):
+            t = aq.thresholds()
+        self.assertNotEqual(t['version'], 'provisional')
+        self.assertEqual(t.get('labelled'), 80)
+        self.assertIsNotNone(t['chroma'])
+        self.assertIsNotNone(t['fringe_rel'])
+        spec = open(os.path.join(S.PKG, '..', 'packaging', 'lunaratlas.spec'), encoding='utf-8').read()
+        self.assertIn('quality_thresholds.json', spec, 'and the packaged app carries it')
+
     def test_quality_thresholds_file(self):
         p = os.path.join(self.tmp, 'thresholds.json')
-        with mock.patch.object(aq, 'THRESHOLDS_FILE', p):
+        with mock.patch.object(aq, 'THRESHOLDS_FILE', p), mock.patch.object(aq, 'SHIPPED_THRESHOLDS', p + '.none'):
             self.assertEqual(aq.thresholds(), aq.PROVISIONAL)                  # missing
             for text in ('{"edge_width_px": 1', '[1]', ''):
                 with open(p, 'w') as fh:
@@ -519,3 +588,50 @@ class ConcurrentEdits(S.TempDir, unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UpdateNotice(S.TempDir):
+    """The update notice asks GitHub only when it was asked for, with a version to compare, at most once a day."""
+
+    def setUp(self):
+        super().setUp()
+        import atlas_update as au
+        self.au = au
+        p = mock.patch.object(au, 'prefs_path', lambda: os.path.join(self.tmp, 'prefs.json'))
+        p.start(); self.addCleanup(p.stop)
+        self.asked = []
+
+    def fetch(self, tag):
+        def f(url, timeout=60, headers=None):
+            self.asked.append((url, headers))
+            return io.BytesIO(json.dumps(dict(tag_name=tag)).encode())
+        return f
+
+    def test_off_unless_asked_for(self):
+        with mock.patch.object(self.au, 'app_version', return_value='1.0.2'):
+            st = self.au.status(fetch=self.fetch('v9.9.9'))
+        self.assertEqual((st['enabled'], st['newer']), (False, False))
+        self.assertEqual(self.asked, [], 'nothing asked of GitHub')
+
+    def test_a_newer_release_once_a_day(self):
+        self.au.set_enabled(True)
+        with mock.patch.object(self.au, 'app_version', return_value='1.0.2'):
+            st = self.au.status(now=1000.0, fetch=self.fetch('v1.1.0-Plato'))
+            self.assertTrue(st['newer'])
+            self.assertEqual(st['latest'], 'v1.1.0-Plato')
+            self.au.status(now=1000.0 + 3600, fetch=self.fetch('v1.2.0'))
+            self.assertEqual(len(self.asked), 1, 'not again within the day')
+            self.assertEqual(self.asked[0][1]['User-Agent'], 'LunarAtlas', 'nothing about the user in the request')
+            self.assertFalse(self.au.status(now=1000.0 + 2 * 86400, fetch=self.fetch('v1.0.2'))['newer'], 'the same: no notice')
+        with mock.patch.object(self.au, 'app_version', return_value=None):
+            self.assertFalse(self.au.status(now=10 ** 9, fetch=self.fetch('v9.0.0'))['newer'], 'from source: nothing to compare')
+
+    def test_offline_or_odd_answers_show_nothing(self):
+        self.au.set_enabled(True)
+        def broken(*a, **k):
+            raise OSError('offline')
+        with mock.patch.object(self.au, 'app_version', return_value='1.0.2'):
+            self.assertFalse(self.au.status(fetch=broken)['newer'])
+        self.assertEqual(self.au.version_tuple('soon'), None)
+        self.assertEqual(self.au.version_tuple('v1.0.10'), (1, 0, 10))
+

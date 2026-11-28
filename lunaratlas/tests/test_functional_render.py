@@ -106,6 +106,186 @@ class Primitives(unittest.TestCase):
         self.assertEqual(ar.geodesic_px(g, (0, 0), (560, 490)), (None, None))
 
 
+class MareOutlines(unittest.TestCase):
+    """The maria's real outlines (atlas_maria): the shapefile read without a GIS library, names matched to the gazetteer."""
+
+    @staticmethod
+    def shapefile(rings):
+        """A minimal polygon .shp: one record, the rings given as lists of (lon, lat)."""
+        import struct
+        pts = [p for r in rings for p in r]
+        parts, at = [], 0
+        for r in rings:
+            parts.append(at); at += len(r)
+        rec = struct.pack('<I4d2I', 5, 0, 0, 0, 0, len(rings), len(pts)) + struct.pack(f'<{len(parts)}I', *parts) \
+            + b''.join(struct.pack('<2d', *p) for p in pts)
+        body = struct.pack('>2I', 1, len(rec) // 2) + rec
+        head = struct.pack('>7I', 9994, 0, 0, 0, 0, 0, (100 + len(body)) // 2) + struct.pack('<2I4d4d', 1000, 5, *([0.0] * 8))
+        return head + body
+
+    def test_reading_a_polygon(self):
+        import atlas_maria as am
+        sq = [(-20.0, 30.0), (-10.0, 30.0), (-10.0, 40.0), (-20.0, 40.0), (-20.0, 30.0)]
+        (rings,) = am.read_polygons(self.shapefile([sq]))
+        self.assertEqual(rings[0].tolist(), [list(p) for p in sq])
+
+    def test_names(self):
+        import atlas_maria as am
+        self.assertEqual(am.base_name('Mare Orientale - south'), 'Mare Orientale')
+        self.assertEqual(am.base_name('Lacus Temporis South'), 'Lacus Temporis')
+        self.assertEqual(am.base_name('Lacus Somniorium'), 'Lacus Somniorum', 'a slip in the file, put right')
+        self.assertEqual(am.plain('Chrétien'), am.plain('Chrtien'.replace('Chrt', 'Chret')))
+
+    def test_simplify_keeps_the_shape(self):
+        import atlas_maria as am
+        t = np.linspace(0, 2 * np.pi, 2000)
+        ring = np.stack([10 * np.cos(t), 10 * np.sin(t)], 1)
+        s = am.simplify(ring, 0.05)
+        self.assertLess(len(s), 200)
+        self.assertTrue(np.allclose(s[0], s[-1]), 'still closed')
+        self.assertLess(np.abs(np.hypot(*s.T) - 10).max(), 0.06)
+
+    def test_the_real_map_where_it_is_on_disk(self):
+        import atlas_maria as am
+        if not os.path.exists(am.ZIP):
+            self.skipTest('the LROC mare map is not in lunaratlas/data')
+        with open(am.ZIP, 'rb') as fh:
+            out = am.build(fh.read(), ['Mare Imbrium', 'Lacus Somniorum', 'Mare Cognitum', 'Sinus Iridum', 'Grimaldi'])
+        self.assertTrue({'Mare Imbrium', 'Lacus Somniorum', 'Mare Cognitum'} <= set(out))
+        self.assertNotIn('Grimaldi', out, 'a flooded crater floor is not a mare')
+        lat = np.array([p[0] for r in out['Mare Imbrium'] for p in r]); lon = np.array([p[1] for r in out['Mare Imbrium'] for p in r])
+        self.assertTrue(20 < lat.mean() < 45 and -35 < lon.mean() < 0, 'round where Mare Imbrium is')
+
+
+class ShapeSizes(unittest.TestCase):
+    """What a drawing measures on the Moon, along the surface (viewer.js sizeText computes the same)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        cls.tmp = tempfile.mkdtemp(prefix='lunaratlas_test_')
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
+        cls.img, cls.geo = S.moon_image(cls.tmp)
+        cls.c, cls.k = cls.geo.t, cls.geo.km_per_px
+
+    def km(self, text):
+        return [float(v.replace(' ', '')) for v in __import__('re').findall(r'\d[\d ]*\.?\d*', text)]
+
+    def test_a_circle_near_the_middle(self):
+        (cx, cy), k = self.c, self.k
+        t = ar.shape_size(dict(kind='circle', cx=cx, cy=cy, r=50), self.geo)
+        self.assertRegex(t, r'^[\d ]+ km across · [\d ]+ km²$')
+        d, a = self.km(t)
+        self.assertAlmostEqual(d / (100 * k), 1, delta=0.01)
+        self.assertAlmostEqual(a / (math.pi * 2500 * k * k), 1, delta=0.02)
+
+    def test_a_rectangle_and_an_outline(self):
+        (cx, cy), k = self.c, self.k
+        w, h, a = self.km(ar.shape_size(dict(kind='rect', x0=cx - 40, y0=cy - 20, x1=cx + 40, y1=cy + 20), self.geo))
+        self.assertAlmostEqual(w / (80 * k), 1, delta=0.01)
+        self.assertAlmostEqual(h / (40 * k), 1, delta=0.01)
+        tri = [[cx, cy], [cx + 100, cy], [cx + 100, cy + 50]]
+        (length,) = self.km(ar.shape_size(dict(kind='outline', pts=tri), self.geo))
+        self.assertAlmostEqual(length / (150 * k), 1, delta=0.01, msg='open: a path, its length only')
+        around, area = self.km(ar.shape_size(dict(kind='outline', pts=tri, closed=True), self.geo))
+        self.assertAlmostEqual(around / ((150 + math.hypot(100, 50)) * k), 1, delta=0.01)
+        self.assertAlmostEqual(area / (2500 * k * k), 1, delta=0.02)
+        concave = [[cx, cy], [cx + 100, cy], [cx + 100, cy + 100], [cx + 50, cy + 20], [cx, cy + 100]]
+        self.assertAlmostEqual(self.km(ar.shape_size(dict(kind='outline', pts=concave, closed=True), self.geo))[1]
+                               / (6000 * k * k), 1, delta=0.03, msg='a concave outline: its real area, by the shoelace')
+
+    def test_a_shadow_gives_the_height_that_casts_it(self):
+        (cx, cy), k = self.c, self.k
+        top_px, tip_px = (cx, cy), (cx + 30, cy)                 # a 30 px shadow, east of the peak
+        la, lo, _ = self.geo.to_latlon(*top_px)
+        lb, lob, _ = self.geo.to_latlon(*tip_px)
+        top, tip = ar._unit(float(la), float(lo)), ar._unit(float(lb), float(lob))
+        away = top - tip - (top - tip) @ top * top               # along the surface, from the tip towards the top
+        away /= np.linalg.norm(away)
+        e = math.radians(3.0)
+        sun = math.cos(e) * away + math.sin(e) * top             # the Sun 3° up at the top, beyond it from the shadow
+        h, L, elev = ar.shadow_height(self.geo, top_px, tip_px, sun)
+        self.assertAlmostEqual(elev, 3.0, places=6)
+        self.assertAlmostEqual(L / (30 * k), 1, delta=0.01)
+        self.assertAlmostEqual(h, (L * math.tan(e) - L * L / (2 * ar.R_MOON)) * 1000, places=6)
+        self.assertEqual(ar.shadow_height(self.geo, tip_px, top_px, sun)[:2], (h, L), 'either way round')
+        self.assertIsNone(ar.shadow_height(self.geo, top_px, tip_px, -top), 'both ends in the dark: no height')
+        self.assertIsNone(ar.shadow_height(self.geo, top_px, tip_px, None), 'no capture time: no height')
+        self.assertEqual(ar.fmt_height(1846.0), '1 850 m')
+        self.assertEqual(ar.fmt_height(87.4), '87 m')
+
+    @S.needs_font
+    def test_the_export_writes_the_height_of_a_shadow(self):
+        img, geo = S.moon_image(self.tmp, name='2026-09-25-2100_0-Moon.tif')
+        (cx, cy) = geo.t
+        fonts = ar.Fonts('Roboto', S.quiet)
+        m = dict(kind='measure', a=dict(x=cx - 20, y=cy), b=dict(x=cx + 20, y=cy), shadow=True)
+        view = (0, 0, 1.0, int(2 * cx), int(2 * cy))
+        text = lambda sun: ar.shapes_overlay([m], geo, view, lambda f: fonts, sun=sun)[1][0]['text']   # noqa: E731
+        self.assertRegex(text(ar.subsolar_unit(img)), r'^≈ [\d ]+ m high · shadow [\d.]+ km$')
+        self.assertRegex(text(None), r'^[\d.]+ km$', 'no Sun: the plain distance, as before')
+
+    def test_off_the_disk_or_no_size(self):
+        self.assertIsNone(ar.shape_size(dict(kind='circle', cx=0, cy=0, r=10), self.geo))
+        self.assertIsNone(ar.shape_size(dict(kind='arrow', x0=0, y0=0, x1=1, y1=1), self.geo))
+        self.assertIsNone(ar.shape_size(dict(kind='circle', cx=1, cy=1, r=1), None))
+
+    @S.needs_font
+    def test_the_export_draws_it_only_when_asked(self):
+        (cx, cy) = self.c
+        fonts = ar.Fonts('Roboto', S.quiet)
+        sh = dict(kind='circle', cx=cx, cy=cy, r=50, label='Basin')
+        view = (0, 0, 1.0, int(2 * cx), int(2 * cy))
+        texts = lambda s: [l['text'] for l in ar.shapes_overlay([s], self.geo, view, lambda f: fonts)[1]]   # noqa: E731
+        self.assertEqual(texts(sh), ['Basin'])
+        self.assertEqual(texts(dict(sh, showSize=True)), ['Basin', ar.shape_size(sh, self.geo)])
+        self.assertNotIn('showSize', ar.clean_shape(dict(kind='arrow', x0=0, y0=0, x1=1, y1=1, showSize=True)))
+
+
+@S.needs_font
+class FilledAndFaint(unittest.TestCase):
+    """A drawing can be filled (its colour at a quarter inside) and made fainter as a whole, in the export as in the viewer."""
+
+    def render(self, **style):
+        img = np.zeros((200, 200, 3), np.uint16)
+        fonts = ar.Fonts('Roboto', S.quiet)
+        shape = dict(kind='circle', cx=100, cy=100, r=60, colour='#ff0000', size=2, **style)
+        lines, labels = ar.shapes_overlay([shape], None, (0, 0, 1.0, 200, 200), lambda f: fonts)
+        ar.draw(img, labels, fonts, lines=lines)
+        return img[..., 2].astype(float)                 # red, BGR
+
+    def test_fill_and_opacity(self):
+        plain, filled = self.render(), self.render(fill=True)
+        self.assertEqual(plain[100, 100], 0, 'not filled: the middle stays dark')
+        self.assertAlmostEqual(filled[100, 100] / 65535, ar.FILL_ALPHA, delta=0.02)
+        rim = plain[100, 40:44].max()
+        self.assertGreater(rim, 60000, 'the line itself is full red')
+        faint = self.render(opacity=0.5, fill=True)
+        self.assertAlmostEqual(faint[100, 40:44].max() / rim, 0.5, delta=0.03)
+        self.assertAlmostEqual(faint[100, 100] / 65535, 0.5 * ar.FILL_ALPHA, delta=0.02)
+
+    def test_a_pin(self):
+        img = np.zeros((200, 200, 3), np.uint16)
+        fonts = ar.Fonts('Roboto', S.quiet)
+        pin = ar.clean_shape(dict(kind='pin', x=100, y=120, colour='#00ff00', label='Here', junk=1))
+        self.assertEqual(set(pin), {'kind', 'x', 'y', 'colour', 'label'})
+        lines, labels = ar.shapes_overlay([pin], None, (0, 0, 1.0, 200, 200), lambda f: fonts)
+        ar.draw(img, labels, fonts, lines=lines)
+        g = img[..., 1]
+        self.assertGreater(g[120, 100], 60000, 'the dot, at the spot')
+        self.assertGreater(g[120, 100 + ar.PIN_R], 30000, 'the ring around it')
+        self.assertEqual([l['text'] for l in labels], ['Here'])
+        self.assertLess(labels[0]['y'], 120 - ar.PIN_R, 'its label above it')
+        turned = ar.transform_edits(dict(shapes=[pin]), np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([10.0, 20.0]))
+        self.assertEqual((turned['shapes'][0]['x'], turned['shapes'][0]['y']), (130.0, -80.0))
+
+    def test_clean(self):
+        c = ar.clean_shape(dict(kind='rect', x0=0, y0=0, x1=4, y1=2, fill=1, opacity=0.02))
+        self.assertEqual((c['fill'], c['opacity']), (True, 0.1))
+        self.assertNotIn('opacity', ar.clean_shape(dict(kind='rect', x0=0, y0=0, x1=4, y1=2, opacity=1.5)))
+        self.assertNotIn('fill', ar.clean_shape(dict(kind='arrow', x0=0, y0=0, x1=4, y1=2, fill=True)), 'an arrow has no inside')
+
+
 class CleanShapes(unittest.TestCase):
     def test_every_kind(self):
         ok = [dict(kind='circle', cx=1, cy=2, r=3), dict(kind='ellipse', x0=0, y0=0, x1=5, y1=3),
@@ -118,7 +298,7 @@ class CleanShapes(unittest.TestCase):
             self.assertEqual(c['kind'], s['kind'])
 
     def test_only_known_typed_fields(self):
-        c = ar.clean_shape(dict(kind='circle', cx=1, cy=2, r=3, colour='#fff', size=10, label='x' * 900, font='Inter',
+        c = ar.clean_shape(dict(kind='circle', cx=1, cy=2, r=3, colour='#ffffff', size=10, label='x' * 900, font='Inter',
                                 dash=1, evil='<script>', hover=[1, 2]))
         self.assertEqual(set(c), {'kind', 'cx', 'cy', 'r', 'colour', 'size', 'label', 'font', 'dash'})
         self.assertEqual(c['size'], 3.0)                          # clamped
@@ -134,6 +314,15 @@ class CleanShapes(unittest.TestCase):
                   dict(kind='outline', pts='abc'), dict(kind='measure', a=dict(x=1, y=2)),
                   dict(kind='measure', a=dict(x=1, y=2), b=[3, 4])):
             self.assertIsNone(ar.clean_shape(s), s)
+
+    def test_only_a_plain_hex_colour_is_kept(self):
+        """The page puts a saved colour into a swatch's style: a sidecar from someone else must not get anything else there."""
+        self.assertEqual(ar.clean_hex('#A1b2C3'), '#a1b2c3')
+        for bad in ('#abc', 'red', '#12345g', '#1234567', '#123456;background:url(x)', '" onmouseover="x', None, 5):
+            self.assertIsNone(ar.clean_hex(bad), bad)
+            self.assertNotIn('colour', ar.clean_shape(dict(kind='circle', cx=1, cy=2, r=3, colour=bad)))
+            self.assertIsNone(ar.clean_label_override(dict(colour=bad)))
+        self.assertEqual(ar.clean_label_override(dict(colour='#ABCDEF')), dict(colour='#abcdef'))
 
     def test_label_override(self):
         self.assertEqual(ar.clean_label_override(dict(dx=1, dy=-2.5, colour='#aabbcc', size=0.1, junk=1)),
@@ -201,6 +390,16 @@ class Layout(unittest.TestCase):
         self.assertEqual(cols.pop('Copernicus'), (0, 255, 0))
         self.assertTrue(cols)
         self.assertEqual(set(cols.values()), {(255, 0, 0)})
+
+    def test_a_names_own_text(self):
+        """A name's label can say something else ("Copernicus · 93 km"); a mare's own text is kept as typed."""
+        ov = {'Copernicus': dict(text='  Copernicus ·\n 93 km '), 'Mare Imbrium': dict(text='Sea of Showers')}
+        texts = {self.feats[l['feature']]['name']: l['text'] for l in self.place(overrides=ov)}
+        self.assertEqual(texts['Copernicus'], 'Copernicus · 93 km', 'one line, spaces tidied')
+        self.assertEqual(texts['Mare Imbrium'], 'Sea of Showers', 'not turned into capitals')
+        self.assertEqual(ar.clean_label_override(dict(text='x' * 500))['text'], 'x' * ar.LABEL_TEXT_MAX)
+        for bad in ('', '   ', 5, None, ['a']):
+            self.assertIsNone(ar.clean_label_override(dict(text=bad)), bad)
 
     def test_detail_level(self):
         n = [len(self.place(min_px=m)) for m in (12, 24, 48, 96)]

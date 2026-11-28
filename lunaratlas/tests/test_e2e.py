@@ -144,7 +144,7 @@ class ViewerServer(unittest.TestCase):
         self.assertEqual(self.v.request('/edits', {})[0], 200)            # every test starts without edits
 
     def test_page_and_assets(self):
-        for path, ctype, word in (('/', 'text/html', 'LunarAtlas'), ('/index.html', 'text/html', '<canvas id="map">'),
+        for path, ctype, word in (('/', 'text/html', 'LunarAtlas'), ('/index.html', 'text/html', '<canvas id="map"'),
                                   ('/viewer.js', 'text/javascript', 'window.__atlas'), ('/viewer.css', 'text/css', ':root'),
                                   ('/fonts.css', 'text/css', '@font-face'), ('/selftest', 'text/html', 'selftest.js'),
                                   ('/selftest.js', 'text/javascript', 'PASS')):

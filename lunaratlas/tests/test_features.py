@@ -97,6 +97,58 @@ class TimeFromTheSidecar(S.TempDir):
         self.assertIn('already carries', str(cm.exception))
 
 
+class TimeFromExif(S.TempDir):
+    """--time-from-exif: the camera's clock, read with its own offset or the one given; never a guessed timezone."""
+
+    def jpeg(self, name, when='2026:09:25 23:30:00', offset='+02:00', img=None):
+        from PIL import Image
+        p = os.path.join(self.tmp, name)
+        ex = Image.Exif()
+        sub = {0x9003: when}
+        if offset:
+            sub[0x9011] = offset
+        ex[0x8769] = sub
+        (img or Image.new('L', (16, 16))).save(p, exif=ex, quality=95)
+        return p
+
+    def args(self, image, tz=None):
+        return type('A', (), dict(image=image, time=None, time_from_exif=True, exif_tz=tz))
+
+    def test_with_the_cameras_own_offset(self):
+        p = self.jpeg('closeup.jpg')
+        self.assertEqual(la.exif_time(p), (datetime(2026, 9, 25, 23, 30), '+02:00'))
+        self.assertEqual(la.when_of(self.args(p)), datetime(2026, 9, 25, 21, 30, tzinfo=timezone.utc))
+        self.assertEqual(la.when_of(self.args(p, '-05:00')), datetime(2026, 9, 25, 21, 30, tzinfo=timezone.utc),
+                         "the camera's own offset wins over --exif-tz")
+
+    def test_without_an_offset_the_timezone_must_be_given(self):
+        p = self.jpeg('closeup.jpg', offset=None)
+        with self.assertRaises(SystemExit) as cm:
+            la.when_of(self.args(p))
+        self.assertIn('--exif-tz', str(cm.exception))
+        self.assertEqual(la.when_of(self.args(p, '-05:00')), datetime(2026, 9, 26, 4, 30, tzinfo=timezone.utc))
+        self.assertEqual(la.when_of(self.args(p, 'UTC')), datetime(2026, 9, 25, 23, 30, tzinfo=timezone.utc))
+        for bad in ('CEST', '+25:00', '2'):
+            with self.assertRaises(SystemExit):
+                la.when_of(self.args(p, bad))
+
+    def test_the_name_wins_and_no_exif_is_no_time(self):
+        self.assertIsNone(la.when_of(self.args(self.jpeg('2026-01-02-0304_0-x.jpg'))), 'the name\'s own time comes first')
+        plain = os.path.join(self.tmp, 'plain.png')
+        cv2.imwrite(plain, np.zeros((8, 8), np.uint8))
+        self.assertIsNone(la.when_of(self.args(plain)))
+
+    def test_locate_keeps_it_for_every_later_step(self):
+        from PIL import Image
+        src, _ = S.moon_image(self.tmp, 'm.tif')
+        im = Image.fromarray((cv2.imread(src, cv2.IMREAD_UNCHANGED) // 257).astype(np.uint8))
+        p = self.jpeg('moon.jpg', when='2026:09:25 21:00:00', offset='+00:00', img=im)
+        code, out = S.run_main('locate', p, '--time-from-exif')
+        self.assertIsNone(code, out)
+        self.assertIn('capture time from EXIF', out)
+        self.assertEqual(ae.capture_time(p), datetime(2026, 9, 25, 21, 0, tzinfo=timezone.utc))
+
+
 class FindMatches(unittest.TestCase):
     FEATS = [dict(name=n, cls='crater', type='Crater', lat=0, lon=0, diam=1.0, origin='', link='', x=1, y=2, z=1)
              for n in ('Copernicus', 'Copernicus A', 'Copernicus B', 'Tycho', 'Mare Imbrium', 'Mare Tranquillitatis')]
@@ -199,11 +251,11 @@ class Turning(S.TempDir):
     def test_the_drawings_turn_and_the_ellipse_becomes_an_outline(self):
         M, b = np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([10.0, 20.0])
         edits = dict(shapes=[dict(kind='circle', cx=1, cy=2, r=3), dict(kind='rect', x0=0, y0=0, x1=4, y1=2),
-                             dict(kind='ellipse', x0=0, y0=0, x1=4, y1=2, label='e', colour='#fff'),
+                             dict(kind='ellipse', x0=0, y0=0, x1=4, y1=2, label='e', colour='#ffffff'),
                              dict(kind='arrow', x0=0, y0=0, x1=1, y1=0), dict(kind='text', x=5, y=6, label='t'),
                              dict(kind='outline', pts=[[0, 0], [1, 0], [1, 1]], closed=True),
                              dict(kind='measure', a=dict(x=0, y=0), b=dict(x=2, y=0))],
-                     labels={'Tycho': dict(dx=3, dy=4, colour='#f00'), 'Bad': 'x'}, hidden=['A'], style=dict(fs=1))
+                     labels={'Tycho': dict(dx=3, dy=4, colour='#ff0000'), 'Bad': 'x'}, hidden=['A'], style=dict(fs=1))
         out = ar.transform_edits(edits, M, b)
         by = {s['kind']: s for s in out['shapes']}
         self.assertEqual((by['circle']['cx'], by['circle']['cy'], by['circle']['r']), (12.0, 19.0, 3))
@@ -216,8 +268,8 @@ class Turning(S.TempDir):
         self.assertEqual(rect['pts'], [[10.0, 20.0], [10.0, 16.0], [12.0, 16.0], [12.0, 20.0]])
         self.assertTrue(all(s.get('closed') for s in outlines))
         ell = next(s for s in outlines if s.get('label') == 'e')
-        self.assertEqual((len(ell['pts']), ell['colour']), (96, '#fff'), 'the ellipse keeps its label and colour')
-        self.assertEqual(out['labels'], {'Tycho': dict(dx=4.0, dy=-3.0, colour='#f00')}, 'offsets turn, with no shift')
+        self.assertEqual((len(ell['pts']), ell['colour']), (96, '#ffffff'), 'the ellipse keeps its label and colour')
+        self.assertEqual(out['labels'], {'Tycho': dict(dx=4.0, dy=-3.0, colour='#ff0000')}, 'offsets turn, with no shift')
         self.assertEqual((out['hidden'], out['style']), (['A'], dict(fs=1)))
         self.assertEqual(edits['shapes'][0], dict(kind='circle', cx=1, cy=2, r=3), 'the original is not touched')
 
@@ -235,7 +287,7 @@ class Turning(S.TempDir):
         home_old = ar.label_anchor(f, geo, fonts, min_px=10)
         self.assertIsNotNone(home_old)
         dx, dy = 15.0, -9.0                 # an arbitrary move away from the automatic spot
-        edits = dict(labels={'Tycho': dict(dx=dx, dy=dy, colour='#fff')})
+        edits = dict(labels={'Tycho': dict(dx=dx, dy=dy, colour='#ffffff')})
         for angle in (0.0, 73.0, 180.0):
             with self.subTest(angle=angle):
                 raw = np.zeros((int(S.DISK['H']), int(S.DISK['W']), 3), np.uint8)
@@ -266,7 +318,7 @@ class Turning(S.TempDir):
         """The documented legacy guarantee for data this packet cannot reconstruct exactly: old {dx,dy} data with
         no geometry/font context available still renders, as a plain rotation of the stored offset."""
         M, b = np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([5.0, 7.0])
-        edits = dict(labels={'Tycho': dict(dx=3.0, dy=4.0, colour='#f00')})
+        edits = dict(labels={'Tycho': dict(dx=3.0, dy=4.0, colour='#ff0000')})
         out = ar.transform_edits(edits, M, b)
         self.assertEqual(out['labels']['Tycho']['dx'], 4.0)
         self.assertEqual(out['labels']['Tycho']['dy'], -3.0)
@@ -319,6 +371,26 @@ class Commands(S.TempDir):
         self.assertGreater(len(xs), 100, 'the circle was drawn')
         self.assertLess(abs(xs.mean() - 250), 12)                    # and it is round Copernicus, in the middle of the view
         self.assertLess(abs(ys.mean() - 200), 12)
+
+    def test_mare_outlines_go_with_the_crater_outlines(self):
+        import atlas_maria as am
+        if not os.path.exists(am.ZIP) and not os.path.exists(am.CACHE):
+            self.skipTest('the LROC mare map is not in lunaratlas/data')
+        out = os.path.join(self.tmp, 'r.jpg')
+        self.assertIn('mare outlines', self.export('--max-size', '600', '-o', out, '--overwrite', '--rims'))
+        self.assertNotIn('mare outlines', self.export('--max-size', '600', '-o', out, '--overwrite', '--no-rims'))
+
+    def test_a_title_in_the_info_block(self):
+        with open(ag.sidecar_path(self.img)) as fh:
+            d = json.load(fh)
+        d['edits'] = dict(title='  Moon from\n the garden ')
+        with open(ag.sidecar_path(self.img), 'w') as fh:
+            json.dump(d, fh)
+        out = os.path.join(self.tmp, 't.jpg')
+        self.assertIn('title: Moon from the garden', self.export('--max-size', '400', '-o', out, '--overwrite'))
+        self.assertIn('title: Given', self.export('--max-size', '400', '-o', out, '--overwrite', '--title', 'Given'))
+        self.assertNotIn('title:', self.export('--max-size', '400', '-o', out, '--overwrite', '--title', ''))
+        self.assertNotIn('title:', self.export('--max-size', '400', '-o', out, '--overwrite', '--no-info'))
 
     def test_fit_sizes_the_view_from_the_feature(self):
         f = la.find_feature(la.project(la.load_features(S.quiet, sites=True), self.geo), 'Copernicus')
@@ -439,7 +511,7 @@ class Batch(S.TempDir):
         code, _ = S.run_main('batch', empty)
         self.assertIn('no images', str(code))
         code, _ = S.run_main('batch', os.path.join(self.tmp, 'nothing'))
-        self.assertIn('is not a folder', str(code))
+        self.assertIn('neither a folder nor a TIFF, PNG, JPEG or FITS image', str(code))
 
     def test_the_export_options_of_export_work_here_too(self):
         code, out = S.run_main('batch', self.folder, '--format', 'png', '--max-size', '250', '--around', 'Copernicus', '--size', '400x300')
@@ -505,3 +577,124 @@ class RecentExcludesExports(S.TempDir):
 
 if __name__ == '__main__':
     unittest.main()
+
+class CopyEdits(S.TempDir):
+    """One photo's edits on another: the same places on the Moon, whatever the second photo's turn, size or mirroring."""
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.ga = S.moon_image(self.tmp, 'a.tif')
+        self.b, self.gb = S.moon_image(self.tmp, 'b.tif', theta=-60.0, R=380.0, cx=520.0, mirror=True, lat0=-2.0, lon0=5.0)
+
+    def put(self, img, edits):
+        d = S.sidecar(img); d['edits'] = edits
+        with open(ag.sidecar_path(img), 'w') as fh:
+            json.dump(d, fh)
+
+    def test_drawings_land_on_the_same_places(self):
+        x, y, _ = self.ga.to_image(9.621, -20.079)                   # Copernicus in a
+        X, Y, _ = self.gb.to_image(9.621, -20.079)                   # and in b
+        x, y, X, Y = map(float, (x, y, X, Y))
+        self.put(self.a, dict(shapes=[dict(kind='circle', cx=x, cy=y, r=30.0, colour='#ff0000', label='Cop'),
+                                      dict(kind='rect', x0=x - 20, y0=y - 10, x1=x + 20, y1=y + 10),
+                                      dict(kind='pin', x=x, y=y), dict(kind='measure', a=dict(x=x, y=y), b=dict(x=x + 40, y=y)),
+                                      dict(kind='pin', x=2.0, y=2.0)],                   # off the disk: left out
+                              hidden=['Tycho'], labels={'Kepler': dict(colour='#00ff00', text='K', dx=10.0, dy=0.0)},
+                              style=dict(colours={'area': '#ff967d'}, night='show'), title='Night one'))
+        self.put(self.b, dict(hidden=['Plato']))
+        code, out = S.run_main('copy-edits', self.a, self.b)
+        self.assertIsNone(code, out)
+        e = S.sidecar(self.b)['edits']
+        by = {}
+        for sh in e['shapes']:
+            by.setdefault(sh['kind'], []).append(sh)
+        c = by['circle'][0]
+        self.assertLess(math.hypot(c['cx'] - X, c['cy'] - Y), 0.5, 'the circle is round Copernicus in b too')
+        size = lambda t: float(t.split(' km')[0].replace(' ', ''))                         # noqa: E731
+        self.assertAlmostEqual(size(ar.shape_size(c, self.gb)) / size(ar.shape_size(dict(kind='circle', cx=x, cy=y, r=30.0), self.ga)),
+                               1, delta=0.03, msg='as big on the Moon')
+        self.assertEqual((c['label'], c['colour']), ('Cop', '#ff0000'))
+        self.assertEqual(len(by['outline']), 1, 'b is turned and mirrored: the rectangle becomes an outline')
+        self.assertEqual(len(by['pin']), 1, 'the pin off the disk is left out')
+        m = by['measure'][0]
+        km = lambda g, p, q: ar.geodesic_px(g, p, q)[1]                                     # noqa: E731
+        self.assertAlmostEqual(km(self.gb, (m['a']['x'], m['a']['y']), (m['b']['x'], m['b']['y'])),
+                               km(self.ga, (x, y), (x + 40, y)), delta=0.2, msg='the same distance on the Moon')
+        self.assertEqual(e['hidden'], ['Plato', 'Tycho'], 'added to b\'s own')
+        k = e['labels']['Kepler']
+        self.assertEqual((k['colour'], k['text']), ('#00ff00', 'K'))
+        self.assertAlmostEqual(math.hypot(k['dx'], k['dy']), 10 * 380 / 450, delta=0.5, msg='the move, at b\'s scale')
+        self.assertEqual((e['style']['colours'], e['style']['night'], e['title']), ({'area': '#ff967d'}, 'show', 'Night one'))
+        self.assertIn('4 drawings (1 not on this photo', out)
+
+    def test_only_some_and_replacing(self):
+        self.put(self.a, dict(hidden=['Tycho'], shapes=[dict(kind='pin', x=560.0, y=490.0)]))
+        self.put(self.b, dict(hidden=['Plato'], shapes=[dict(kind='pin', x=500.0, y=500.0)]))
+        S.run_main('copy-edits', self.a, self.b, '--what', 'names')
+        e = S.sidecar(self.b)['edits']
+        self.assertEqual((e['hidden'], len(e['shapes'])), (['Plato', 'Tycho'], 1), 'names only: the drawings stay b\'s')
+        S.run_main('copy-edits', self.a, self.b, '--replace')
+        e = S.sidecar(self.b)['edits']
+        self.assertEqual((e['hidden'], len(e['shapes'])), (['Tycho'], 1), '--replace: a\'s edits only')
+        self.assertIn('unknown', str(S.run_main('copy-edits', self.a, self.b, '--what', 'colour')[0]))
+
+    def test_batch_gives_every_photo_the_same_edits_and_stays_current(self):
+        self.put(self.a, dict(hidden=['Copernicus']))
+        out = S.run_main('batch', self.tmp, '--edits-from', self.a, '--max-size', '300', '--format', 'jpg')[1]
+        self.assertEqual(S.sidecar(self.b)['edits']['hidden'], ['Copernicus'])
+        self.assertIn('edits from a.tif', out)
+        again = S.run_main('batch', self.tmp, '--edits-from', self.a, '--max-size', '300', '--format', 'jpg', '--skip-existing')[1]
+        self.assertEqual(again.count('is already current'), 2, again)
+
+
+class AlignByHand(S.TempDir):
+    """A photo the automatic search refuses, placed from landmarks a person names and points at."""
+
+    MARKS = ['Copernicus', 'Tycho', 'Plato', 'Ptolemaeus', 'Aristoteles', 'Langrenus']
+
+    def setUp(self):
+        super().setUp()
+        self.img, self.truth = S.moon_image(self.tmp, 'hand.tif', theta=-75.0, mirror=True)
+        os.remove(ag.sidecar_path(self.img))                       # not positioned: as if the search had refused it
+        feats = {f['name']: f for f in la.load_features(S.quiet, sites=False)}
+        rng = np.random.default_rng(3)
+        self.args = []
+        for n in self.MARKS:
+            x, y, _ = self.truth.to_image(feats[n]['lat'], feats[n]['lon'])
+            dx, dy = rng.normal(0, 1.0, 2)                         # a click is a pixel or so off
+            self.args.append(f'{n}@{float(x) + dx:.1f},{float(y) + dy:.1f}')
+
+    def test_a_fit_is_shown_first_and_kept_only_when_asked(self):
+        code, out = S.run_main('align', self.img, *self.args)
+        self.assertIsNone(code, out)
+        self.assertIn('not saved', out)
+        self.assertFalse(os.path.exists(ag.sidecar_path(self.img)))
+        code, out = S.run_main('align', self.img, *self.args, '--save')
+        self.assertIsNone(code, out)
+        geo, side = ag.load_geo(self.img)
+        self.assertIsNotNone(geo)
+        self.assertTrue(side['quality']['manual'])
+        self.assertEqual(len(side['quality']['landmarks']), 6)
+        self.assertIn('positioned by hand', side['quality_gate']['line'])
+        self.assertAlmostEqual(geo.radius_px / self.truth.radius_px, 1, delta=0.01)
+        self.assertEqual(geo.mirrored, self.truth.mirrored)
+        x, y, _ = geo.to_image(-43.31, -11.22)                     # Tycho, where the photo has it
+        X, Y, _ = self.truth.to_image(-43.31, -11.22)
+        self.assertLess(math.hypot(float(x - X), float(y - Y)), 3)
+        self.assertIn('positioned by hand', S.run_main('info', self.img)[1])
+        self.assertIn('labels placed', S.run_main('export', self.img, '--max-size', '300', '--format', 'jpg')[1],
+                      'and it exports like any other photo')
+
+    def test_landmarks_that_disagree_are_not_kept(self):
+        bad = self.args[:5] + ['Langrenus@10,10']                  # one landmark put in the wrong place
+        code, _ = S.run_main('align', self.img, *bad, '--save')
+        self.assertIn('disagree', str(code))
+        self.assertFalse(os.path.exists(ag.sidecar_path(self.img)))
+        self.assertIsNone(S.run_main('align', self.img, *bad, '--save', '--force')[0], '--force keeps it all the same')
+
+    def test_what_is_refused(self):
+        self.assertIn('NAME@X,Y', str(S.run_main('align', self.img, 'Tycho')[0]))
+        self.assertIn('no feature named', str(S.run_main('align', self.img, *self.args[:2], 'Nowhere@1,2')[0]))
+        self.assertIn('at least 3', str(S.run_main('align', self.img, *self.args[:2])[0]))
+        self.assertIn('far side', str(S.run_main('align', self.img, *self.args[:3], 'Hertzsprung@5,5')[0]))
+

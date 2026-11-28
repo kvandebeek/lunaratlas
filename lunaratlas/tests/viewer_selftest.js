@@ -273,6 +273,455 @@
         ok(T.edits.shapes.length === n0, 'undo removes the measurement again');
       } finally { P.stroke = stroke0; }
     },
+
+    // a colour of your own: the last swatch of each colour row opens the system picker, for one name, a whole
+    // layer and a drawing; a colour once used is offered again, and one undo puts a name's colour back
+    async colours() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300);
+      key('v'); T.render();
+      const pickIn = (root, c, final = true) => {
+        const inp = root.querySelector('.own input'); inp.value = c;
+        inp.dispatchEvent(new Event('input', { bubbles: true })); if (final) inp.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const p = T.placed.find((q) => q.f.c === 'crater' && !T.edits.labels[q.f.n] && q.x > 150 && q.x < innerWidth - 450 && q.y > 150 && q.y < innerHeight - 150);
+      ok(!!p, 'a crater name to recolour');
+      if (!p) return;
+      const name = p.f.n, undo0 = T.edits.labels[name];
+      await click(p.x, p.y);
+      const card = document.getElementById('info');
+      ok(!!card.querySelector('.own input[type=color]'), `${name}'s card ends its colours with your own`);
+      pickIn(card, '#a1b2c3', false); T.render();
+      ok((T.placed.find((q) => q.f.n === name) || {}).colour === '#a1b2c3', 'the name follows the picker while it moves');
+      pickIn(card, '#123abc'); await wait(60); T.render();
+      ok(T.edits.labels[name] && T.edits.labels[name].colour === '#123abc', 'closing the picker keeps the colour with the photo');
+      ok(!!document.querySelector('#info .colours button[data-c="#123abc"]'), 'and the card offers it as a swatch from then on');
+      key('z', { metaKey: true }); await wait(300); T.render();
+      ok(!T.edits.labels[name] || T.edits.labels[name].colour === (undo0 || {}).colour, 'one undo puts the colour back, however long the picker was open');
+      document.getElementById('infoClose').click(); await wait(60);
+
+      const dot = document.querySelector('[data-colour="crater"]');
+      dot.click(); await wait(60);
+      const row = document.getElementById('layerCol');
+      ok(!!row && !!row.querySelector('.own input'), 'a layer\'s colour row has your own colour too');
+      pickIn(row, '#00ff99'); await wait(60); T.render();
+      const craters = T.placed.filter((q) => q.f.c === 'crater' && !T.edits.labels[q.f.n]);
+      ok(craters.length > 0 && craters.every((q) => q.colour === '#00ff99'), `every crater name takes it (${craters.length})`);
+      row.querySelector('button').click(); await wait(60); T.render();          // the first swatch: the default again
+      ok(T.placed.filter((q) => q.f.c === 'crater').every((q) => q.colour !== '#00ff99'), 'the first swatch puts the layer back');
+      dot.click(); await wait(60);
+
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 120, cy = innerHeight / 2;
+      key('c'); await drag(cx, cy, cx + 50, cy); await wait(60);
+      const ed = document.getElementById('annot');
+      ok(T.edits.shapes.length === n0 + 1 && !ed.hidden && !!ed.querySelector('.own input'), 'a new circle\'s editor offers your own colour');
+      if (T.edits.shapes.length === n0 + 1) {
+        pickIn(ed, '#fedcba'); await wait(60);
+        ok(T.edits.shapes[n0].colour === '#fedcba', 'the circle takes it');
+        document.getElementById('aDel').click(); await wait(300);
+      }
+      ok(T.edits.shapes.length === n0, 'and is deleted again');
+      key('v');
+    },
+
+    // names you hid: the Layers panel counts them and lists them, and brings one or all of them back
+    async hidden() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300);
+      key('v'); T.render();
+      const row = document.getElementById('hiddenRow'), list = document.getElementById('hiddenList');
+      ok(row.hidden, 'nothing hidden: no hidden-names row');
+      const two = T.placed.filter((q) => q.f.c === 'crater' && q.x > 150 && q.x < innerWidth - 450 && q.y > 150 && q.y < innerHeight - 150).slice(0, 2);
+      ok(two.length === 2, 'two crater names to hide');
+      if (two.length < 2) return;
+      for (const name of two.map((q) => q.f.n)) {
+        T.render();                               // a hidden neighbour frees room: a label may move to a better spot
+        const q = T.placed.find((p) => p.f.n === name);
+        if (q) await click(q.x, q.y);
+        const btn = document.getElementById('infoHide');
+        ok(!!q && !document.getElementById('info').hidden && !!btn, `a click on ${name} opens its card`);
+        if (q && btn) btn.click();
+        await wait(60);
+      }
+      T.render();
+      ok(!row.hidden && document.getElementById('n-hidden').textContent === '2', 'the panel counts 2 hidden names');
+      document.getElementById('hiddenOpen').click(); await wait(60);
+      const shows = [...list.querySelectorAll('.show[data-n]')].map((b) => b.dataset.n);
+      ok(!list.hidden && two.every((q) => shows.includes(q.f.n)), `the list names them (${shows.join(', ')})`);
+      list.querySelector(`.show[data-n="${CSS.escape(two[0].f.n)}"]`).click(); await wait(60); T.render();
+      ok(!T.hidden.has(two[0].f.n) && T.placed.some((q) => q.f.n === two[0].f.n), `Show brings ${two[0].f.n} back`);
+      ok(document.getElementById('n-hidden').textContent === '1', 'and the count follows');
+      T.hidden.add(two[0].f.n); document.getElementById('hiddenOpen').click(); document.getElementById('hiddenOpen').click(); await wait(60);
+      document.getElementById('hiddenAll').click(); await wait(60); T.render();
+      ok(T.hidden.size === 0 && row.hidden, 'Show all brings every one back, and the row goes away');
+      key('z', { metaKey: true }); await wait(100);
+      ok(T.hidden.size === 2, 'one undo hides both again');
+      list.querySelector('.go').click(); await wait(900);
+      ok(!document.getElementById('info').hidden && /Show label/.test(document.getElementById('infoHide').textContent),
+         'a hidden name in the list opens its card, with Show label');
+      document.getElementById('infoHide').click(); await wait(60);
+      document.getElementById('hiddenAll').click(); await wait(300);
+      ok(T.hidden.size === 0, 'and the journey leaves nothing hidden');
+      document.getElementById('infoClose') && document.getElementById('infoClose').click();
+    },
+
+    // a name's own text: typed in its card, or the diameter added in one click; one undo per edit
+    async retext() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300);
+      key('v'); T.render();
+      const p = T.placed.find((q) => q.f.c === 'crater' && q.f.d > 0 && q.x > 150 && q.x < innerWidth - 450 && q.y > 150 && q.y < innerHeight - 150);
+      ok(!!p, 'a crater with a diameter');
+      if (!p) return;
+      const name = p.f.n;
+      await click(p.x, p.y);
+      const inp = document.getElementById('lText');
+      ok(!!inp && inp.placeholder === name, `${name}'s card has a text field, its name as the placeholder`);
+      inp.focus(); inp.value = 'My'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.value = 'My crater'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true })); T.render();
+      ok((T.placed.find((q) => q.f.n === name) || {}).text === 'My crater', 'the label says what was typed');
+      ok(T.edits.labels[name] && T.edits.labels[name].text === 'My crater', 'and it is kept with the photo');
+      key('z', { metaKey: true }); await wait(300); T.render();
+      ok(!T.edits.labels[name] && (T.placed.find((q) => q.f.n === name) || {}).text === name, 'one undo for all the typing');
+      await click(T.placed.find((q) => q.f.n === name).x, T.placed.find((q) => q.f.n === name).y);
+      document.getElementById('lDiam').click(); await wait(60); T.render();
+      const t = (T.placed.find((q) => q.f.n === name) || {}).text || '';
+      ok(t.startsWith(name + ' · ') && / km$/.test(t), `one click adds the diameter ("${t}")`);
+      document.getElementById('lName').click(); await wait(60); T.render();
+      ok(!T.edits.labels[name], 'and "The IAU name" puts it back');
+      document.getElementById('infoClose').click(); await wait(300);
+    },
+
+    // a drawing copied: Duplicate (button or ⌘D) puts a copy beside it, ⌘C then ⌘V puts one at the pointer
+    async duplicate() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 150, cy = innerHeight / 2;
+      key('c'); await drag(cx, cy, cx + 40, cy); await wait(60);
+      ok(T.edits.shapes.length === n0 + 1, 'a circle to copy');
+      const s0 = T.edits.shapes[n0];
+      document.getElementById('aLabel').value = s0.label = 'copy me'; s0.colour = '#fedcba';
+      document.getElementById('aDup').click(); await wait(60);
+      const s1 = T.edits.shapes[n0 + 1];
+      ok(!!s1 && s1.r === s0.r && s1.label === 'copy me' && s1.colour === '#fedcba', 'Duplicate makes the same circle, with its label and colour');
+      ok(!!s1 && s1.cx > s0.cx && s1.cy > s0.cy, 'beside the original, not on top of it');
+      ok(!document.getElementById('annot').hidden, 'and opens the copy to edit');
+      key('d', { metaKey: true }); await wait(60);
+      ok(T.edits.shapes.length === n0 + 3, '⌘D duplicates too');
+      key('c', { metaKey: true }); await wait(60);
+      ev('pointermove', cx - 80, cy + 120); await wait(30);
+      key('v', { metaKey: true }); await wait(60);
+      const s3 = T.edits.shapes[n0 + 3], [ix, iy] = [T.view.x + (cx - 80 - innerWidth / 2) / T.view.s, T.view.y + (cy + 120 - innerHeight / 2) / T.view.s];
+      ok(!!s3 && Math.hypot(s3.cx - ix, s3.cy - iy) < 2, '⌘C then ⌘V pastes it where the pointer is');
+      for (let i = 0; i < 4; i++) { key('Escape'); key('z', { metaKey: true }); await wait(40); }
+      await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes the copies and the circle away again');
+    },
+
+    // the arrow keys move the open drawing: one screen pixel, ten with Shift, all of it one undo step
+    async nudge() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 150, cy = innerHeight / 2;
+      key('r'); await drag(cx, cy, cx + 60, cy + 40); await wait(60);
+      const s = T.edits.shapes[n0];
+      ok(!!s, 'a rectangle to move');
+      if (!s) return;
+      document.getElementById('aLabel').blur();
+      const x0 = s.x0, y0 = s.y0, px = 1 / T.view.s;
+      key('ArrowRight'); key('ArrowRight'); key('ArrowDown', { shiftKey: true }); await wait(30);
+      ok(Math.abs(s.x0 - x0 - 2 * px) < 1e-6 && Math.abs(s.y0 - y0 - 10 * px) < 1e-6, 'two to the right, ten down with Shift');
+      key('ArrowLeft'); key('ArrowUp'); await wait(30);
+      ok(Math.abs(s.x0 - x0 - px) < 1e-6 && Math.abs(s.y0 - y0 - 9 * px) < 1e-6, 'and back by one each way');
+      key('Escape'); await wait(30);
+      const x1 = s.x0, y1 = s.y0;
+      key('v'); const [ex, ey] = [(s.x0 - T.view.x) * T.view.s + innerWidth / 2, ((s.y0 + s.y1) / 2 - T.view.y) * T.view.s + innerHeight / 2];
+      await click(ex, ey);                       // a click on its left edge opens it again
+      ok(!document.getElementById('annot').hidden, 'a click on the rectangle opens it again');
+      key('ArrowRight', { shiftKey: true }); key('ArrowRight', { shiftKey: true }); await wait(30);
+      key('Escape'); await wait(30);
+      ok(Math.abs(s.x0 - x1 - 20 * px) < 1e-6, 'nudged 20 px');
+      key('z', { metaKey: true }); await wait(60);
+      const t = T.edits.shapes[n0];
+      ok(!!t && Math.abs(t.x0 - x1) < 1e-6 && Math.abs(t.y0 - y1) < 1e-6, 'one undo puts back both nudges');
+      key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'and the next takes the rectangle away');
+      key('v');
+    },
+
+    // several drawings at once: Alt-click or Alt-drag picks them; they move, recolour, copy and go together
+    async shapepicks() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cy = innerHeight / 2, xs = [innerWidth / 2 - 260, innerWidth / 2 - 140];
+      for (const x of xs) { key('c'); await drag(x, cy, x + 30, cy); await wait(40); key('Escape'); await wait(30); }
+      key('v');
+      ok(T.edits.shapes.length === n0 + 2, 'two circles to pick');
+      const [a, b] = T.edits.shapes.slice(n0), alt = { altKey: true };
+      const altClick = async (x, y) => { ev('pointerdown', x, y, alt); ev('pointerup', x, y, alt); await wait(60); T.render(); };
+      await altClick(xs[0] + 30, cy); await altClick(xs[1] + 30, cy);    // on each circle's rim
+      const bar = document.getElementById('picks');
+      ok(T.shapePicks.size === 2 && !bar.hidden && /2 drawings/.test(bar.textContent), `Alt-click on their outlines picks both ("${bar.querySelector('.what').textContent}")`);
+      const ax = a.cx, bx = b.cx;
+      await drag(xs[0] + 30, cy, xs[0] + 30, cy + 50);
+      ok(Math.abs(a.cy - b.cy) < 1e-6 && a.cy > cy && Math.abs(a.cx - ax) < 2 && Math.abs(b.cx - bx) < 2, 'dragging one moves both');
+      const ay = a.cy;
+      key('ArrowUp', { shiftKey: true }); key('ArrowUp', { shiftKey: true }); await wait(30);
+      ok(Math.abs(a.cy - (ay - 20 / T.view.s)) < 1e-6 && Math.abs(b.cy - a.cy) < 1e-6, 'the arrow keys move both');
+      const inp = bar.querySelector('.own input'); inp.value = '#0a0b0c';
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); await wait(40);
+      ok(a.colour === '#0a0b0c' && b.colour === '#0a0b0c', 'one colour for both');
+      key('d', { metaKey: true }); await wait(60);
+      ok(T.edits.shapes.length === n0 + 4 && T.shapePicks.size === 2 && !T.shapePicks.has(a), '⌘D copies both, and picks the copies');
+      key('Delete'); await wait(60);
+      ok(T.edits.shapes.length === n0 + 2 && T.shapePicks.size === 0 && bar.hidden, 'Delete deletes the picked copies, in one step');
+      key('z', { metaKey: true }); await wait(60);
+      ok(T.edits.shapes.length === n0 + 4, 'one undo brings both copies back');
+      ev('pointerdown', 5, 5, alt);
+      for (let i = 1; i <= 6; i++) { ev('pointermove', 5 + (innerWidth - 10) * i / 6, 5 + (innerHeight - 10) * i / 6, alt); await wait(20); }
+      ev('pointerup', innerWidth - 5, innerHeight - 5, alt); await wait(60);
+      ok(T.shapePicks.size === n0 + 4, `an Alt-drag over everything picks every drawing (${T.shapePicks.size})`);
+      document.getElementById('pDel').click(); await wait(60);
+      ok(T.edits.shapes.length === 0 && T.picks.size > 0, 'Delete drawings leaves the picked names picked');
+      key('Escape'); await wait(400);
+      ok(T.edits.shapes.length === 0 && T.picks.size === 0, 'and the journey leaves no drawings behind');
+    },
+
+    // a closed drawing can be filled, and any drawing made fainter
+    async fill() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 150, cy = innerHeight / 2;
+      key('e'); await drag(cx, cy, cx + 80, cy + 50); await wait(60);
+      const s = T.edits.shapes[n0], fillBox = document.getElementById('aFill'), op = document.getElementById('aOp');
+      ok(!!s && !!fillBox && !!op, 'an ellipse\'s editor offers Filled and Opacity');
+      if (!s || !fillBox || !op) return;
+      const fills = [], P = CanvasRenderingContext2D.prototype, fill0 = P.fill;
+      P.fill = function () { fills.push({ style: String(this.fillStyle), a: this.globalAlpha }); return fill0.apply(this, arguments); };
+      try {
+        fillBox.checked = true; fillBox.dispatchEvent(new Event('change', { bubbles: true }));
+        op.value = '0.5'; op.dispatchEvent(new Event('input', { bubbles: true }));
+        fills.length = 0; T.render();
+        ok(s.fill === true && s.opacity === 0.5, 'the ellipse keeps both');
+        ok(fills.some((f) => f.style === s.colour && Math.abs(f.a - 0.125) < 1e-6), `its inside is painted at a quarter of half (${fills.map((f) => f.a).join(', ')})`);
+      } finally { P.fill = fill0; }
+      key('a'); await drag(cx, cy + 120, cx + 80, cy + 150); await wait(60);
+      ok(!document.getElementById('aFill') && !!document.getElementById('aOp'), 'an arrow has Opacity but nothing to fill');
+      key('Escape'); key('z', { metaKey: true }); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes both away');
+      key('v');
+    },
+
+    // a pin marks a spot with a click; it keeps its place with no label, takes a name from nearby, and moves
+    async pin() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, x = innerWidth / 2 - 150, y = innerHeight / 2;
+      key('p'); await click(x, y);
+      const s = T.edits.shapes[n0];
+      ok(!!s && s.kind === 'pin' && !document.getElementById('annot').hidden, 'P, then a click, places a pin and opens it');
+      if (!s) return;
+      const chip = document.querySelector('#annot .chip');
+      ok(!!chip, 'the names nearby are offered as its label');
+      if (chip) chip.click();
+      key('Escape'); await wait(60);
+      ok(T.edits.shapes[n0] === s && s.label === (chip ? chip.dataset.n : ''), `it keeps its label (${s.label})`);
+      key('v'); const x0 = s.x;
+      await drag(x, y, x + 40, y); await wait(60);
+      ok(Math.abs(s.x - x0 - 40 / T.view.s) < 1, 'dragging the pin moves it');
+      key('p'); await click(x, y + 80); key('Escape'); await wait(60);
+      ok(T.edits.shapes.length === n0 + 2 && T.edits.shapes[n0 + 1].kind === 'pin', 'a pin with no label is kept, unlike an empty text');
+      for (let i = 0; i < 4; i++) { key('z', { metaKey: true }); await wait(40); }
+      await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes both pins away');
+      key('v');
+    },
+
+    // what a drawing measures on the Moon: in its editor, on the picture when asked; an open outline is a path
+    async kmsize() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry, sx = (x) => (x - T.view.x) * T.view.s + innerWidth / 2, sy = (y) => (y - T.view.y) * T.view.s + innerHeight / 2;
+      const cx = sx(G.t[0]), cy = sy(G.t[1]), r = 40;
+      key('c'); await drag(cx, cy, cx + r, cy); await wait(60);
+      const c = T.edits.shapes[n0], v = document.getElementById('aSizeV');
+      ok(!!c && !!v && / km across · [\d ]+ km²$/.test(v.textContent), `a circle's editor says its size ("${v ? v.textContent : 'none'}")`);
+      if (!c) return;
+      const want = 2 * c.r * window.ATLAS.km_per_px, got = parseFloat(v.textContent.replace(/ (?=\d)/g, ''));
+      ok(Math.abs(got / want - 1) < 0.02, `about twice its radius in km near the middle (${got} for ${want.toFixed(1)})`);
+      ok(true, 'viewer size ' + JSON.stringify({ shape: { kind: 'circle', cx: c.cx, cy: c.cy, r: c.r }, text: T.sizeText(c) }));
+      const texts = [], P = CanvasRenderingContext2D.prototype, ft0 = P.fillText;
+      P.fillText = function (t) { texts.push(String(t)); return ft0.apply(this, arguments); };
+      try {
+        const box = document.getElementById('aShowSize'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+        texts.length = 0; T.render();
+        ok(c.showSize === true && texts.includes(T.sizeText(c)), 'Show it on the picture draws the size under the circle');
+      } finally { P.fillText = ft0; }
+      key('Escape'); await wait(30);
+      key('o'); await click(cx + 80, cy); await click(cx + 160, cy); await click(cx + 160, cy + 60); key('Enter'); await wait(60);
+      const o = T.edits.shapes[n0 + 1];
+      ok(!!o && o.closed && /km around · [\d ]+ km²$/.test(document.getElementById('aSizeV').textContent), 'a closed outline: around, and its area');
+      const cl = document.getElementById('aClosed'); cl.checked = false; cl.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+      ok(o && !o.closed && /^[\d .]+ km long$/.test(document.getElementById('aSizeV').textContent), `Closed off: a path, its length ("${document.getElementById('aSizeV').textContent}")`);
+      key('Escape'); key('z', { metaKey: true }); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes both away');
+      key('v');
+    },
+
+    // a measurement marked as a shadow gives the height that casts it (the photo has a capture time)
+    async shadow() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry;
+      const cx = (G.t[0] - T.view.x) * T.view.s + innerWidth / 2, cy = (G.t[1] - T.view.y) * T.view.s + innerHeight / 2;
+      ok(!!window.ATLAS.sun, 'the page knows where the Sun was');
+      key('m'); await click(cx - 30, cy); await click(cx + 30, cy); key('v'); await wait(60);
+      const m = T.edits.shapes[n0];
+      await click(cx, cy); await wait(60);                      // on the line: opens it
+      const box = document.getElementById('aShadow');
+      ok(!!m && !!box && !box.disabled, 'its editor offers "It is a shadow"');
+      if (!m || !box) return;
+      box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); await wait(30); T.render();
+      const t = document.getElementById('aMeasV').textContent, hs = T.shadowHeight(m);
+      ok(m.shadow === true && !!hs && /^≈ [\d ]+ m high · shadow /.test(t), `it says the height ("${t}", Sun ${hs ? hs.elev.toFixed(1) : '?'}°)`);
+      ok(true, 'viewer height ' + JSON.stringify({ shape: { kind: 'measure', a: m.a, b: m.b }, text: t }));
+      key('Escape'); key('z', { metaKey: true }); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes it away');
+    },
+
+    // heights along a measurement, from the LOLA elevation model on this computer
+    async profile() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry;
+      const cx = (G.t[0] - T.view.x) * T.view.s + innerWidth / 2, cy = (G.t[1] - T.view.y) * T.view.s + innerHeight / 2;
+      key('m'); await click(cx - 60, cy); await click(cx + 60, cy); key('v'); await wait(60);
+      await click(cx, cy); await wait(60);
+      const btn = document.getElementById('aProf');
+      ok(!!btn, 'a measurement\'s editor offers its elevation profile');
+      if (btn) btn.click();
+      for (let i = 0; i < 50 && !document.querySelector('#aProfV svg'); i++) await wait(100);
+      const v = document.getElementById('aProfV');
+      ok(!!v && !!v.querySelector('svg polyline') && /from lowest to highest/.test(v.textContent), `the chart is drawn ("${v ? v.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) : ''}")`);
+      key('Escape'); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes it away');
+    },
+
+    // the export's title: typed in the export dialog, kept with the photo, greyed out without the info block
+    async title() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      document.getElementById('exportBtn').click(); await wait(100);
+      const t = document.getElementById('xTitle'), info = document.getElementById('xInfo');
+      ok(!!t, 'the export dialog has a title field');
+      if (!t) return;
+      t.value = '  Moon  from the garden '; t.dispatchEvent(new Event('input', { bubbles: true })); await wait(500);
+      ok(T.edits.title === 'Moon from the garden', `it is kept with the photo ("${T.edits.title}")`);
+      const saved = await fetch('/edits').then((r) => r.json());
+      ok(saved.title === 'Moon from the garden', 'and saved in the sidecar, for the command line too');
+      info.checked = false; info.dispatchEvent(new Event('change', { bubbles: true }));
+      ok(t.disabled, 'no info block: no title to give');
+      info.checked = true; info.dispatchEvent(new Event('change', { bubbles: true }));
+      t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); await wait(500);
+      ok(!('title' in T.edits) && !('title' in await fetch('/edits').then((r) => r.json())), 'emptied, it is gone again');
+      key('Escape'); await wait(60);
+    },
+
+    // a mare's real outline: clicking its name draws it (from the LROC mare map), not a small circle
+    async mare() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300); key('v'); T.render();
+      const outl = window.ATLAS.outlines || {};
+      ok(Object.keys(outl).length > 5, `the page has the maria's outlines (${Object.keys(outl).length})`);
+      const p = T.placed.find((q) => q.f.c === 'area' && outl[q.f.n] && q.x > 150 && q.x < innerWidth - 450 && q.y > 120 && q.y < innerHeight - 150);
+      ok(!!p, 'a mare name with an outline to click');
+      if (!p) return;
+      let n = 0; const P = CanvasRenderingContext2D.prototype, lt0 = P.lineTo;
+      P.lineTo = function () { n++; return lt0.apply(this, arguments); };
+      try {
+        T.render(); const before = n;
+        await click(p.x, p.y); n = 0; T.render();
+        const pts = outl[p.f.n].reduce((a, r) => a + r.length, 0);
+        ok(n - before >= pts - outl[p.f.n].length - 2, `${p.f.n} selected: its outline is drawn (${pts} points)`);
+      } finally { P.lineTo = lt0; }
+      document.getElementById('infoClose').click(); await wait(60);
+    },
+
+    // the export preview shows the info block, and the turn of North up with its larger canvas
+    async preview() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const texts = [], P = CanvasRenderingContext2D.prototype, ft0 = P.fillText;
+      P.fillText = function (t) { texts.push(String(t)); return ft0.apply(this, arguments); };
+      try {
+        document.getElementById('exportBtn').click(); await wait(300);
+        const cv = document.getElementById('xPrev'), info = document.getElementById('xInfo'), north = document.getElementById('xNorth');
+        info.checked = true; info.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        ok(texts.some((t) => / km\/px$/.test(t)) && texts.includes('N') && texts.includes('E'), 'with the info block on, the preview draws it: scale, N and E');
+        const w0 = cv.width, h0 = cv.height;
+        texts.length = 0;
+        north.checked = true; north.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        const cap = cv.parentNode.querySelector('span').textContent;
+        ok(/turned/.test(cap), `North up: the preview says it is turned ("${cap}")`);
+        ok(cv.width !== w0 || cv.height !== h0, `and its shape follows the turn (${w0}×${h0} then ${cv.width}×${cv.height})`);
+        ok(texts.some((t) => / km\/px$/.test(t)), 'the info block is drawn on the turned picture too');
+        north.checked = false; north.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        ok(cv.width === w0 && cv.height === h0, 'unticked, it is back as it was');
+      } finally { P.fillText = ft0; }
+      key('Escape'); await wait(60);
+    },
+
+    // how the photo was positioned: a chip with the matches and their rms, details on a click
+    async fitchip() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const chip = document.getElementById('fitchip'), q = window.ATLAS.quality || {};
+      ok(!chip.hidden && chip.textContent.includes(String(q.matches)), `the status bar says how it was positioned ("${chip.textContent.trim()}")`);
+      chip.click(); await wait(60);
+      const pop = document.getElementById('fitPop');
+      ok(!pop.hidden && /patches of terrain|placed from landmarks/.test(pop.textContent), 'a click explains it');
+      key('Escape'); await wait(60);
+      ok(pop.hidden, 'Escape closes it');
+    },
+
+    // the keyboard alone: names and drawings on the canvas, drawing without a pointer, the list of keys
+    async keyboard() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      key('v'); T.render();
+      const sr = document.getElementById('srstatus');
+      key('n'); await wait(60);
+      const card = document.getElementById('info'), first = card.querySelector('h2') && card.querySelector('h2').textContent;
+      ok(!card.hidden && !!first && sr.textContent.startsWith(first), `N opens the card of a name on screen, and says it ("${sr.textContent}")`);
+      key('n'); await wait(60);
+      const second = card.querySelector('h2').textContent;
+      ok(second !== first, `N again: the next one (${second})`);
+      key('N', { shiftKey: true }); await wait(60);
+      ok(card.querySelector('h2').textContent === first, 'Shift+N: back to the first');
+      key('Escape'); await wait(30);
+      const n0 = T.edits.shapes.length;
+      key('c'); key('Enter'); await wait(60);
+      const s = T.edits.shapes[n0];
+      ok(!!s && s.kind === 'circle' && Math.abs(s.cx - T.view.x) < 1 && !document.getElementById('annot').hidden,
+         'C then Enter: a circle in the middle of the view, open to edit');
+      document.getElementById('aLabel').blur(); key('ArrowRight', { shiftKey: true }); await wait(30);
+      ok(s && s.cx > T.view.x + 5 / T.view.s, 'the arrow keys move it');
+      key('Escape'); key('v'); await wait(30);
+      key(']'); await wait(60);
+      ok(!document.getElementById('annot').hidden && /Circle/.test(sr.textContent), `] opens the drawing ("${sr.textContent}")`);
+      key('Escape'); await wait(30);
+      key('?'); await wait(60);
+      const keys = document.getElementById('keys');
+      ok(!keys.hidden && /Next \/ previous name/.test(keys.textContent), '? lists the keys');
+      keys.querySelector('.dialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(30);
+      ok(keys.hidden, 'and Escape closes the list');
+      for (let i = 0; i < 3 && T.edits.shapes.length > n0; i++) { key('z', { metaKey: true }); await wait(60); }
+      await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes the circle away');
+    },
+
+    // no capture time: the shadow choice is there, but says why it cannot be used
+    async noshadow() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry;
+      const cx = (G.t[0] - T.view.x) * T.view.s + innerWidth / 2, cy = (G.t[1] - T.view.y) * T.view.s + innerHeight / 2;
+      key('m'); await click(cx - 30, cy); await click(cx + 30, cy); key('v'); await wait(60);
+      await click(cx, cy); await wait(60);
+      const box = document.getElementById('aShadow');
+      ok(!!box && box.disabled, 'with no capture time the shadow choice is greyed out');
+      ok(/needs the capture time/i.test(document.getElementById('annot').textContent), 'and it says it needs the capture time');
+      key('Escape'); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes it away');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

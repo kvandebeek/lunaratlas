@@ -257,12 +257,16 @@ def light_levels(raw, geo, feats, xy):
     return lit_level(small.astype(np.float32), geo.resized(sx, sy), xy, radii)
 
 
+def clean_hex(c):
+    """'#rrggbb' (lower case), or None for anything else. Every colour the viewer saves (a layer's, a name's, a
+    drawing's) passes through here: the sidecar is shared, and the page puts a saved colour into a swatch's style,
+    so nothing but a plain hex colour may come back out of it."""
+    return c.lower() if isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c) else None
+
+
 def hex_rgba(c, alpha=255):
-    c = (c or '#ffffff').lstrip('#')
-    try:
-        return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (alpha,)
-    except ValueError:
-        return (255, 255, 255, alpha)
+    c = (clean_hex(c if not isinstance(c, str) or c.startswith('#') else '#' + c) or '#ffffff')[1:]
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (alpha,)
 
 
 def view_mapper(view):
@@ -332,6 +336,7 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
             alpha = NIGHT_DIM
         k = math.log2(max(Dpx, 1e-3) / min_px + 1)
         track, italic, txt = 0.0, False, f['name']
+        own = ov.get('text')                             # the user's own text for this name, as they typed it
         if cls == 'area':
             if Dpx < min_px * 0.3:
                 continue
@@ -352,6 +357,8 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
             if Dpx < min_px * 1.5:
                 continue
             size, wt, col, italic, track = np.clip(11 + 2.5 * k, 12, 20), 430, C['relief'], True, 0.02
+        if own:
+            txt = own
         size = max(8, int(round(size * font_scale * float(ov.get('size') or 1))))
         if LAYER_OF.get(cls, 'relief') in colours:
             col = hex_rgba(colours[LAYER_OF.get(cls, 'relief')], col[3])
@@ -519,6 +526,63 @@ def draw(out_img, labels, fonts, font_scale=1.0, tile=2048, white=None, lines=()
 
 
 # ---------------------------------------------------------------- overlays: grid, the user's drawings, info block
+def svg_overlay(layers, W, H, fonts, font_scale=1.0):
+    """The markings as an SVG of W x H output px, from what draw() would draw: layers is a list of (labels, lines)
+    in drawing order. Text stays text (the font named, its width pinned with textLength so a substitute font keeps
+    the layout), with the same soft shadow as a filter. Returns the document as a str."""
+    from xml.sax.saxutils import escape, quoteattr
+
+    def paint(c, kind):
+        return f'{kind}="#{c[0]:02x}{c[1]:02x}{c[2]:02x}"' + (f' {kind}-opacity="{c[3] / 255:.3f}"' if len(c) > 3 and c[3] < 255 else '')
+
+    def pts(p):
+        return ' '.join(f'{float(x):.2f},{float(y):.2f}' for x, y in p)
+    sig = STYLE['shadow_sigma'] * font_scale
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">',
+           '<!-- LunarAtlas: names and markings, to lay over the photo of the same size -->',
+           f'<defs><filter id="shade" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur in="SourceAlpha" '
+           f'stdDeviation="{sig:.2f}"/><feComponentTransfer><feFuncA type="linear" slope="{STYLE["shadow_opacity"]}"/>'
+           '</feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>']
+    rim, leader = STYLE['colours']['rim'], STYLE['colours']['leader']
+    for labels, lines in layers:
+        g = ['<g fill="none" stroke-linejoin="round" stroke-linecap="round">']
+        for ln in lines:
+            p = np.asarray(ln['pts'], float)
+            if len(p) < 2 and not ln.get('fill'):
+                continue
+            attrs = [paint(ln['fill'], 'fill')] if ln.get('fill') else []
+            if ln.get('colour') and ln.get('width', 1) > 0:
+                attrs += [paint(ln['colour'], 'stroke'), f'stroke-width="{max(1.0, float(ln.get("width", 1))):.2f}"']
+                if ln.get('dash'):
+                    attrs.append(f'stroke-dasharray="{ln["dash"][0]:.1f} {ln["dash"][1]:.1f}"')
+            tag = 'polygon' if ln.get('closed') or ln.get('fill') else 'polyline'
+            g.append(f'<{tag} points="{pts(p)}" {" ".join(attrs)}/>')
+        for l in labels:
+            a8 = l['colour'][3] / 255 if len(l['colour']) > 3 else 1
+            if 'rim' in l:
+                g.append(f'<polygon points="{pts(l["rim"])}" {paint(rim[:3] + (int(rim[3] * a8),), "stroke")} '
+                         f'stroke-width="{max(1.0, font_scale):.2f}"/>')
+            if 'leader' in l:
+                p = pts(l['leader'])
+                g.append(f'<polyline points="{p}" stroke="#000" stroke-opacity="{0.45 * a8:.3f}" stroke-width="{3 * font_scale:.2f}"/>')
+                g.append(f'<polyline points="{p}" {paint(leader[:3] + (int(leader[3] * a8),), "stroke")} '
+                         f'stroke-width="{1.3 * font_scale:.2f}" stroke-dasharray="{4 * font_scale:.1f} {3 * font_scale:.1f}"/>')
+            if 'marker' in l:
+                mx, my, r = l['marker']
+                g.append(f'<circle cx="{mx:.2f}" cy="{my:.2f}" r="{r:.2f}" {paint(l["colour"], "stroke")} stroke-width="{1.4 * font_scale:.2f}"/>')
+        g.append('</g><g filter="url(#shade)">')
+        for l in labels:
+            fam = getattr(l.get('fonts', fonts), 'family', DEFAULT_FONT)
+            x, y = l['x'] - l['w'] / 2, l['y'] + l['h'] / 2
+            g.append(f'<text x="{x:.2f}" y="{y:.2f}" font-family={quoteattr(fam + ", sans-serif")} font-size="{l["size"]}" '
+                     f'font-weight="{l["weight"]}"' + (' font-style="italic"' if l.get('italic') else '')
+                     + f' textLength="{l["w"]:.2f}" lengthAdjust="spacing" {paint(l["colour"], "fill")}>{escape(l["text"])}</text>')
+        g.append('</g>')
+        out += g
+    out.append('</svg>')
+    return '\n'.join(out)
+
+
 def text_label(fonts, text, x, y, size, colour, weight=500, italic=False, track=0.0, anchor='centre'):
     """A free text in output px, drawn like the names (soft shadow, no outline). anchor 'left' puts x at its start."""
     font = fonts.get(weight, size, italic)
@@ -600,8 +664,122 @@ def fmt_km(km):
     return f'{km:.0f} km' if km >= 100 else f'{km:.1f} km' if km >= 10 else f'{km:.2f} km'
 
 
+def fmt_num(v):
+    """A length or an area without its unit, as fmt_km rounds it; thousands apart with a space (viewer.js fmtNum)."""
+    return f'{v:,.0f}'.replace(',', ' ') if v >= 100 else f'{v:.1f}' if v >= 10 else f'{v:.2f}'
+
+
+def subsolar_unit(image):
+    """Unit vector of the subsolar point at the photo's capture time, or None without a time."""
+    from atlas_ephem import capture_time as taken_at, ephemeris
+    t = taken_at(image)
+    if t is None:
+        return None
+    e = ephemeris(t)
+    return _unit(e['sub_sun_lat'], e['sub_sun_lon'])
+
+
+def shadow_height(geo, a, b, sun):
+    """The height that casts a shadow from image point a to b (either way round: the end nearer the Sun is the top),
+    from the shadow's length L along the surface and the Sun's elevation e at the top, at the capture time:
+    h = L tan e - L^2 / 2R, the second term for the surface curving away under a long shadow. Returns (metres, L km,
+    e degrees), or None: no Sun, an end off the disk, or the top not sunlit."""
+    if sun is None or geo is None:
+        return None
+    u = _units(geo, np.array([a, b], float))
+    if u is None:
+        return None
+    sun = np.asarray(sun, float)
+    top, tip = (u[0], u[1]) if float(u[0] @ sun) >= float(u[1] @ sun) else (u[1], u[0])
+    e = math.asin(max(-1.0, min(1.0, float(top @ sun))))
+    if e <= 0:
+        return None
+    L = math.acos(max(-1.0, min(1.0, float(top @ tip)))) * R_MOON
+    return max(0.0, (L * math.tan(e) - L * L / (2 * R_MOON)) * 1000), L, math.degrees(e)
+
+
+def fmt_height(m):
+    """'1 850 m', to the nearest 10 m (viewer.js fmtHeight): a shadow measurement is good to tens of metres at best."""
+    return f'{round(m / 10) * 10 if m >= 100 else round(m):,}'.replace(',', ' ') + ' m'
+
+
+SIZED = ('circle', 'ellipse', 'rect', 'outline')        # the drawings that have a size in km (viewer.js sizeText)
+
+
+def _trace(s):
+    """A drawing's outline as dense image points (as drawn: straight in the image), and whether it is closed."""
+    k = s['kind']
+    if k == 'circle':
+        t = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+        return np.stack([s['cx'] + s['r'] * np.cos(t), s['cy'] + s['r'] * np.sin(t)], 1), True
+    if k == 'ellipse':
+        t = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+        cx, cy, rx, ry = (s['x0'] + s['x1']) / 2, (s['y0'] + s['y1']) / 2, abs(s['x1'] - s['x0']) / 2, abs(s['y1'] - s['y0']) / 2
+        return np.stack([cx + rx * np.cos(t), cy + ry * np.sin(t)], 1), True
+    corners = ([[s['x0'], s['y0']], [s['x1'], s['y0']], [s['x1'], s['y1']], [s['x0'], s['y1']]] if k == 'rect'
+               else [list(p) for p in s['pts']])
+    closed = k == 'rect' or bool(s.get('closed'))
+    ring = corners + corners[:1] if closed else corners
+    out = []
+    for a, b in zip(ring[:-1], ring[1:]):                # each straight edge in steps of a few px, at most 64
+        n = int(min(64, max(1, math.hypot(b[0] - a[0], b[1] - a[1]) / 4)))
+        out += [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n] for i in range(n)]
+    if not closed:
+        out.append(ring[-1])
+    return np.array(out, float), closed
+
+
+def _units(geo, pts):
+    """Unit vectors of image points, or None when any of them is off the disk."""
+    lat, lon, ok = geo.to_latlon(pts[:, 0], pts[:, 1])
+    if not np.all(ok):
+        return None
+    return _unit(np.atleast_1d(lat), np.atleast_1d(lon)).T
+
+
+def _sphere_area(u):
+    """Area (km²) of the spherical polygon through unit vectors u: the fan of triangles from its first corner
+    (Van Oosterom & Strackee), with signs, so a concave outline is measured right."""
+    a, total = u[0], 0.0
+    for b, c in zip(u[1:-1], u[2:]):
+        num = float(a @ np.cross(b, c))
+        den = 1.0 + float(a @ b) + float(b @ c) + float(c @ a)
+        total += 2 * math.atan2(num, den)
+    return abs(total) * R_MOON ** 2
+
+
+def shape_size(s, geo):
+    """What a drawing measures on the Moon, as a short text: a circle's diameter, an ellipse's or a rectangle's width
+    and height, an outline's length; with the area inside when it is closed. Measured along the surface, from the
+    drawing as it is drawn. None for a drawing without a size, or one partly off the disk."""
+    if geo is None or s.get('kind') not in SIZED:
+        return None
+    pts, closed = _trace(s)
+    u = _units(geo, pts)
+    if u is None or len(u) < 2:
+        return None
+    gc = lambda p, q: math.acos(max(-1.0, min(1.0, float(p @ q)))) * R_MOON           # noqa: E731
+    area = f' · {fmt_num(_sphere_area(u))} km²' if closed and len(u) >= 3 else ''
+    k = s['kind']
+    if k == 'circle':
+        c = _units(geo, np.array([[s['cx'], s['cy']]]))
+        if c is None:
+            return None
+        return f'{fmt_num(2 * float(np.mean([gc(c[0], q) for q in u])))} km across' + area
+    if k in ('ellipse', 'rect'):
+        cx, cy = (s['x0'] + s['x1']) / 2, (s['y0'] + s['y1']) / 2
+        e = _units(geo, np.array([[s['x0'], cy], [s['x1'], cy], [cx, s['y0']], [cx, s['y1']]], float))
+        if e is None:
+            return None
+        return f'{fmt_num(gc(e[0], e[1]))} × {fmt_num(gc(e[2], e[3]))} km' + area
+    ring = np.vstack([u, u[:1]]) if closed else u
+    length = sum(gc(p, q) for p, q in zip(ring[:-1], ring[1:]))
+    return f'{fmt_num(length)} km {"around" if closed else "long"}' + area
+
+
 SHAPE_GEOMETRY = dict(circle=('cx', 'cy', 'r'), ellipse=('x0', 'y0', 'x1', 'y1'), rect=('x0', 'y0', 'x1', 'y1'),
-                      arrow=('x0', 'y0', 'x1', 'y1'), text=('x', 'y'), outline=(), measure=())
+                      arrow=('x0', 'y0', 'x1', 'y1'), text=('x', 'y'), pin=('x', 'y'), outline=(), measure=())
+PIN_R = 6                                         # a pin: a ring of this radius (px, times its size) and a dot (as the viewer)
 
 
 def _num(v):
@@ -654,8 +832,8 @@ def clean_shape(s):
         out['a'], out['b'] = _point(s.get('a')), _point(s.get('b'))
         if out['a'] is None or out['b'] is None:
             return None
-    if isinstance(s.get('colour'), str):
-        out['colour'] = s['colour'][:32]
+    if colour := clean_hex(s.get('colour')):
+        out['colour'] = colour
     if (size := _num(s.get('size'))) is not None:
         out['size'] = min(3.0, max(0.5, size))
     if isinstance(s.get('label'), str):
@@ -664,9 +842,19 @@ def clean_shape(s):
         out['font'] = s['font'][:100]
     if s.get('dash'):
         out['dash'] = True
+    if s.get('fill') and kind in FILLABLE:
+        out['fill'] = True
+    if s.get('showSize') and kind in SIZED:
+        out['showSize'] = True
+    if s.get('shadow') and kind == 'measure':
+        out['shadow'] = True
+    if (op := _num(s.get('opacity'))) is not None and op < 1:
+        out['opacity'] = max(0.1, op)
     return out
 
 
+FILLABLE = ('circle', 'ellipse', 'rect', 'outline')     # an outline only when closed
+FILL_ALPHA = 0.25                                       # a filled shape: its colour at a quarter, under the line (as the viewer)
 MAX_SHAPES, MAX_POINTS = 5000, 200_000          # drawings, and the points of all the outlines together
 
 
@@ -734,7 +922,7 @@ def transform_edits(edits, M, b, anchors=None):
         elif k == 'arrow':
             s['x0'], s['y0'] = P(s['x0'], s['y0'])
             s['x1'], s['y1'] = P(s['x1'], s['y1'])
-        elif k == 'text':
+        elif k in ('text', 'pin'):
             s['x'], s['y'] = P(s['x'], s['y'])
         elif k == 'outline':
             s['pts'] = [P(x, y) for x, y in s['pts']]
@@ -768,33 +956,45 @@ def clean_colours(v):
     else in a shared sidecar is dropped."""
     if not isinstance(v, dict):
         return {}
-    return {k: c.lower() for k, c in v.items()
-            if k in LAYERS and isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c)}
+    return {k: c for k, given in v.items() if k in LAYERS and (c := clean_hex(given))}
+
+
+def clean_title(v):
+    """The export's title from the viewer (edits.title) or --title: one line, at most LABEL_TEXT_MAX characters, or None."""
+    return (' '.join(v.split())[:LABEL_TEXT_MAX] or None) if isinstance(v, str) else None
+
+
+LABEL_TEXT_MAX = 120                            # a name's own text: one line, as long as a long caption
 
 
 def clean_label_override(v):
-    """A name's placement / style override from the viewer ({dx, dy, colour, size}), correctly typed, or None."""
+    """A name's placement / style override from the viewer ({dx, dy, colour, size, text}), correctly typed, or None.
+    text: what the label says instead of the gazetteer name (one line, at most LABEL_TEXT_MAX characters)."""
     if not isinstance(v, dict):
         return None
     out = {}
     dx, dy = _num(v.get('dx')), _num(v.get('dy'))
     if dx is not None and dy is not None:
         out['dx'], out['dy'] = dx, dy
-    if isinstance(v.get('colour'), str) and v['colour']:
-        out['colour'] = v['colour'][:32]
+    if colour := clean_hex(v.get('colour')):
+        out['colour'] = colour
     if (size := _num(v.get('size'))) is not None:
         out['size'] = min(3.0, max(0.5, size))
+    if isinstance(v.get('text'), str) and (text := ' '.join(v['text'].split())[:LABEL_TEXT_MAX]):
+        out['text'] = text
     return out or None
 
 
-def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
+def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0, sun=None):
     """The viewer's drawings (image px, as saved in the sidecar's edits) in output px. fonts_for(family) -> Fonts.
-    Kinds: circle, ellipse, rect, outline, arrow, text, measure. Returns (lines, labels)."""
+    sun: the subsolar unit vector at the capture time, for a measurement marked as a shadow (its height).
+    Kinds: circle, ellipse, rect, outline, arrow, text, pin, measure. Returns (lines, labels)."""
     to_out, scale = view_mapper(view)
     lines, labels = [], []
     for s in clean_shapes(shapes):                       # a damaged or unknown shape in the sidecar is skipped
         kind = s['kind']
-        col = hex_rgba(s.get('colour'), 255)
+        op = s.get('opacity', 1.0)
+        col = hex_rgba(s.get('colour'), int(round(255 * op)))
         size = s.get('size', 1.0)
         width = max(1.0, 1.6 * size * font_scale)
         dash = (7 * font_scale, 5 * font_scale) if s.get('dash') else None
@@ -822,6 +1022,18 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                         b - h * np.array([math.cos(ang + 0.45), math.sin(ang + 0.45)])]
                 lines.append(dict(pts=np.array([a, b]), colour=col, width=width, dash=dash))
                 lines.append(dict(pts=np.array(head), colour=col, width=width))
+            elif kind == 'pin':
+                X, Y = (float(v) for v in to_out(s['x'], s['y']))
+                t = np.linspace(0, 2 * math.pi, 32, endpoint=False)
+                r, dot = PIN_R * size * font_scale, 2 * size * font_scale
+                ring = np.stack([X + r * np.cos(t), Y + r * np.sin(t)], 1)
+                lines.append(dict(pts=ring, colour=(0, 0, 0, int(round(128 * op))), width=width + 2, closed=True))
+                lines.append(dict(pts=ring, colour=col, width=width, closed=True))
+                lines.append(dict(pts=np.stack([X + dot * np.cos(t), Y + dot * np.sin(t)], 1), colour=col, width=1, closed=True, fill=col))
+                if s.get('label'):
+                    labels.append(text_label(fonts_for(s.get('font')), s['label'], X, Y - r - 11 * size * font_scale,
+                                             max(8, int(round(15 * size * font_scale))), col, weight=520))
+                continue
             elif kind == 'measure':
                 g, km = geodesic_px(geo, (s['a']['x'], s['a']['y']), (s['b']['x'], s['b']['y']))
                 if g is None:
@@ -835,13 +1047,18 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                     lines.append(dict(pts=np.stack([e[0] + r * np.cos(t), e[1] + r * np.sin(t)], 1), colour=mcol,
                                       width=1, closed=True, fill=mcol))
                 mid = P[len(P) // 2]
-                labels.append(text_label(fonts_for(s.get('font')), fmt_km(km), mid[0], mid[1] - 16 * font_scale,
+                hs = shadow_height(geo, (s['a']['x'], s['a']['y']), (s['b']['x'], s['b']['y']), sun) if s.get('shadow') else None
+                text = f'≈ {fmt_height(hs[0])} high · shadow {fmt_km(hs[1])}' if hs else fmt_km(km)
+                labels.append(text_label(fonts_for(s.get('font')), text, mid[0], mid[1] - 16 * font_scale,
                                          max(8, int(round(14 * font_scale))), (255, 255, 255, 250), weight=600))
                 continue
         except (KeyError, TypeError, ValueError):
             continue                                     # a damaged shape in the sidecar is skipped, never fatal
+        size_text = shape_size(s, geo) if s.get('showSize') else None
         if pts is not None:
-            lines.append(dict(pts=pts, colour=col, width=width, dash=dash, closed=kind != 'outline' or bool(s.get('closed'))))
+            closed = kind != 'outline' or bool(s.get('closed'))
+            fill = col[:3] + (int(round(255 * op * FILL_ALPHA)),) if s.get('fill') and closed else None
+            lines.append(dict(pts=pts, colour=col, width=width, dash=dash, closed=closed, fill=fill))
         if s.get('label'):
             if kind == 'text':
                 ax, ay = to_out(s['x'], s['y'])
@@ -854,6 +1071,10 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                 continue
             labels.append(text_label(fonts_for(s.get('font')), s['label'], float(ax), float(ay),
                                      max(8, int(round(15 * size * font_scale))), col, weight=500 if kind == 'text' else 520))
+        if size_text and pts is not None:                # under the shape, and under its label if it has one
+            ax, ay = pts[:, 0].mean(), pts[:, 1].max() + 14 * font_scale + (18 * size * font_scale if s.get('label') else 0)
+            labels.append(text_label(fonts_for(s.get('font')), size_text, float(ax), float(ay),
+                                     max(8, int(round(12.5 * size * font_scale))), col, weight=500))
     return lines, labels
 
 
@@ -869,7 +1090,8 @@ def capture_time(image):
     if s:
         return f'{s[0]} {s[1]} UTC'
     from atlas_ephem import _sidecar_time                      # a time given with --time
-    t = _sidecar_time(image)
+    from atlas_fits import capture_time as fits_time, is_fits
+    t = _sidecar_time(image) or (fits_time(image) if is_fits(image) else None)     # or a FITS header's DATE-OBS
     if t:
         return f'{t:%Y-%m-%d %H:%M} UTC'
     lay = os.path.splitext(image)[0] + '_layout.json'

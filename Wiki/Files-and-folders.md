@@ -44,11 +44,17 @@ exports beside it.
 | IAU nomenclature | ≈ 24 MB |
 | LROC WAC 643 nm albedo mosaic | ≈ 88 MB |
 | LOLA elevation, 16 px/degree | ≈ 33 MB |
+| LROC mare boundaries (`maria/`) | ≈ 9 MB |
 | LOLA elevation, 64 px/degree (close-ups only) | ≈ 530 MB |
-| Fonts, quality thresholds | small |
+| Fonts; your own quality thresholds, if you calibrated them | small |
 
 Also here: `equipment.json` (your telescopes, cameras and observing site), `.env` if you use one, and
 `lunaratlas.log`.
+
+**Settings › Data on this computer** lists all of it with its size and version. There you can fetch the list
+of names again (USGS adds and corrects names now and then), empty the cache, and remove the close-up elevation
+model or the mare outlines to free space; they are downloaded again when they are needed. From the command
+line: `lunaratlas.py data`.
 
 Deleting this folder costs you your equipment settings and means the maps are downloaded again. Nothing
 else is lost.

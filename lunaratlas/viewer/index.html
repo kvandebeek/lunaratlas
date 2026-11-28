@@ -10,7 +10,8 @@
 <link rel="stylesheet" href="/viewer.css">
 </head>
 <body>
-<canvas id="map"></canvas>
+<canvas id="map" tabindex="0" role="application" aria-label="The photo with the names of the Moon. N and Shift+N step through the names, ] and [ through your drawings; press ? for every key." aria-describedby="srstatus"></canvas>
+<div class="sr" id="srstatus" role="status" aria-live="polite"></div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
@@ -23,6 +24,7 @@
     <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-outline" viewBox="0 0 24 24"><path d="M5 8l5-4 8 3 1 8-6 5-8-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="5" cy="8" r="1.6" fill="currentColor"/><circle cx="18" cy="7" r="1.6" fill="currentColor"/><circle cx="13" cy="20" r="1.6" fill="currentColor"/></symbol>
     <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6.5V5h14v1.5M12 5v14M9.5 19h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19L18.5 5.5M11 5h8v8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -61,6 +63,7 @@
   <hr>
   <button data-tool="text" data-tip="Text" data-key="T"><svg width="19" height="19"><use href="#i-text"/></svg></button>
   <button data-tool="arrow" data-tip="Arrow" data-key="A"><svg width="19" height="19"><use href="#i-arrow"/></svg></button>
+  <button data-tool="pin" data-tip="Pin: click to mark a spot" data-key="P"><svg width="19" height="19"><use href="#i-pin"/></svg></button>
   <hr>
   <button id="undoBtn" data-tip="Undo" data-key="⌘Z"><svg width="19" height="19"><use href="#i-undo"/></svg></button>
   <button id="redoBtn" data-tip="Redo" data-key="⇧⌘Z"><svg width="19" height="19"><use href="#i-redo"/></svg></button>
@@ -76,9 +79,11 @@
     <div class="row"><button type="button" class="swatch pick" data-colour="relief" aria-label="Colour of the mountains, rilles and ridges" aria-expanded="false"></button><label for="l-relief">Mountains, rilles, ridges</label><span class="n" id="n-relief"></span><label class="switch"><input type="checkbox" id="l-relief" data-layer="relief" checked><span></span></label></div>
     <div class="row"><button type="button" class="swatch ring pick" data-colour="landing" aria-label="Colour of the landing sites" aria-expanded="false"></button><label for="l-landing">Landing sites</label><span class="n" id="n-landing"></span><label class="switch"><input type="checkbox" id="l-landing" data-layer="landing" checked><span></span></label></div>
     <div class="sep"></div>
-    <div class="row"><span class="swatch ring" style="border-color:var(--rim)"></span><label for="l-rims">All crater outlines</label><label class="switch"><input type="checkbox" id="l-rims" data-layer="rims"><span></span></label></div>
+    <div class="row"><span class="swatch ring" style="border-color:var(--rim)"></span><label for="l-rims">All outlines</label><label class="switch"><input type="checkbox" id="l-rims" data-layer="rims"><span></span></label></div>
     <div class="row"><span class="swatch line" style="border-color:var(--grid)"></span><label for="l-grid">Lat/lon grid</label><kbd>G</kbd><label class="switch"><input type="checkbox" id="l-grid" data-layer="grid"><span></span></label></div>
     <div class="row"><span class="swatch" style="background:var(--accent)"></span><label for="l-mine">My drawings</label><span class="n" id="n-mine">0</span><label class="switch"><input type="checkbox" id="l-mine" data-layer="mine" checked><span></span></label></div>
+    <div class="row hiddenrow" id="hiddenRow" hidden><svg class="eye" width="12" height="12" aria-hidden="true"><use href="#i-eyeoff"/></svg><button type="button" class="linkish" id="hiddenOpen" aria-expanded="false" aria-controls="hiddenList">Hidden names</button><span class="n" id="n-hidden">0</span></div>
+    <div class="hiddenlist" id="hiddenList" hidden></div>
     <div class="sep"></div>
     <div class="sub">Names on the night side</div>
     <div class="seg" id="night" role="group" aria-label="Names on the night side"><button data-v="hide" class="on">Hide</button><button data-v="dim">Dim</button><button data-v="show">Show</button></div>
@@ -95,6 +100,7 @@
   <div class="left">
     <div class="readout" id="readout"><span>Move over the Moon</span></div>
     <button class="qchip" id="gate" hidden aria-haspopup="dialog"><svg width="14" height="14"><use href="#i-warn"/></svg><span></span></button>
+    <button class="fitchip" id="fitchip" hidden aria-haspopup="dialog" aria-expanded="false"><span></span></button>
     <span class="save" id="saveState" role="status" aria-live="polite"></span>
   </div>
   <div class="scalebar" title="Scale at the disk centre"><div class="bar" id="sbar"></div><span id="slabel"></span></div>
@@ -105,10 +111,25 @@
   </div>
 </footer>
 <div class="popover gatepop" id="gatePop" role="dialog" aria-label="Photo quality" hidden></div>
+<div class="popover gatepop" id="fitPop" role="dialog" aria-label="How the photo was positioned" hidden></div>
 
 <div class="popover" id="annot" hidden></div>
 <div class="modal" id="export" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="modal" id="keys" hidden><div class="dialog keys" role="dialog" aria-modal="true" aria-labelledby="keysT" tabindex="-1">
+  <h2 id="keysT">Keys</h2>
+  <div class="cols">
+    <dl><dt>Drag, scroll</dt><dd>Pan, zoom</dd><dt>+ / −</dt><dd>Zoom in / out</dd><dt>F</dt><dd>Fit the photo</dd><dt>1</dt><dd>Actual pixels</dd>
+      <dt>/</dt><dd>Search a name</dd><dt>G</dt><dd>Lat/lon grid</dd><dt>L</dt><dd>All names off and on</dd>
+      <dt>N, ⇧N</dt><dd>Next / previous name on screen, with its card</dd><dt>Esc</dt><dd>Close, deselect</dd></dl>
+    <dl><dt>V M C E R O T A P</dt><dd>Pan, Measure, Circle, Ellipse, Rectangle, Outline, Text, Arrow, Pin</dd>
+      <dt>Enter</dt><dd>With a drawing tool: put one in the middle of the view</dd>
+      <dt>], [</dt><dd>Next / previous drawing, opened to edit</dd><dt>Arrow keys</dt><dd>Move it (⇧: ten times further)</dd>
+      <dt>⌘D, ⌘C, ⌘V</dt><dd>Duplicate, copy, paste</dd><dt>Delete</dt><dd>Delete it, or hide the picked names</dd>
+      <dt>⌘Z, ⇧⌘Z</dt><dd>Undo, redo</dd><dt>?</dt><dd>These keys</dd></dl>
+  </div>
+  <div class="foot"><button class="btn primary" id="keysOk">Close</button></div>
+</div></div>
 
 <script src="/friendly.js"></script>
 <script src="/boot.js"></script>

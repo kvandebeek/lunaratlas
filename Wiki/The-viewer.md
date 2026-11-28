@@ -10,7 +10,9 @@ Four areas:
 - **top bar** — the photo's name, the Moon's phase that night, and the search box;
 - **tool rail**, left — pan, measure, and the drawing tools;
 - **Layers panel**, right — which names appear, how many, and how dense;
-- **status bar**, below — where your cursor is on the Moon, the scale, the zoom, and **Export**.
+- **status bar**, below — where your cursor is on the Moon, the scale, the zoom, and **Export**. A small chip
+  says how the photo was positioned and how closely: *620 matches · 1.55 px* for one LunarAtlas found by its
+  terrain, *Placed by hand · 5 landmarks* for one you placed. Click it for what that means.
 
 ## Moving around
 
@@ -28,7 +30,8 @@ you always know how much Moon one pixel of your photo is worth.
 
 ## Names appear as there is room
 
-LunarAtlas does not draw 6500 names at once. A crater is named when it is at least about 24 pixels across
+Of the 9087 names in the IAU gazetteer, about 6,400 lie on the side of the Moon that faces us, and a full
+disk can show all of those — but LunarAtlas does not draw them all at once. A crater is named when it is at least about 24 pixels across
 on your screen, so zooming in brings in smaller features, and names that would collide give way to the
 more important ones (type first, then size).
 
@@ -52,12 +55,18 @@ results, `Enter` picks one, and `Esc` closes the list.
 
 Clicking a name selects the feature and opens a card with what the gazetteer knows about it: its kind,
 diameter, position, and where that is in your picture, plus who or what it is named after and a link to
-its IAU page when the gazetteer has them. A crater is outlined along its rim; any other feature gets a
-small ring at its centre.
+its IAU page when the gazetteer has them. A crater is outlined along its rim; a mare, lake or marsh along its
+real outline, traced on LROC images (the LROC global mare map, downloaded once, about 9 MB); any other
+feature gets a small ring at its centre.
 
 To pick **several** names at once, hold ⌥ (Alt on Windows and Linux) and click them, or ⌥-drag a box
 around an area. `Delete` or `Backspace` (or the Hide button) hides them all in one step, which you can undo. `Esc`
 clears the selection.
+
+**Getting hidden names back.** Once you have hidden a name, the Layers panel shows a *Hidden names* row with
+how many there are. Click it for the list: **Show** brings one name back, **Show all** brings back every one,
+and clicking a name flies to it and opens its card, where the button now says **Show label**. Searching
+for a hidden name and picking it brings it back too.
 
 ## Measuring
 
@@ -68,6 +77,26 @@ Press `M`, click where you want to start, click where you want to end.
 The distance is the real one along the Moon's curved surface (a great circle), not a flat ruler on your
 photo. Click a saved measurement to adjust or delete it. Measurements are saved with the photo and are
 drawn into exports.
+
+**Elevation profile.** Click a measurement and then **Elevation profile**: a small chart of the ground's height
+along the line, from NASA's LOLA elevation model, with how far it rises from its lowest to its highest point.
+It uses the elevation data LunarAtlas already downloaded (the 64 px/° model after your first close-up, else the
+16 px/° one) and works offline.
+
+**Heights from shadows.** A mountain or a crater rim near the terminator casts a long shadow, and its
+length gives the height. Measure from the peak (or rim) to where its shadow ends, click the measurement, and
+tick **It is a shadow**. The label then reads, for example, *≈ 1 850 m high · shadow 12.3 km*, with the Sun's
+elevation at the peak beside it. LunarAtlas knows where the Sun was from the capture time, so this needs one;
+which end you start from does not matter. It is the classic amateur method: good to a few tens of metres on a
+sharp photo, and best where the Sun is low, under about 10°.
+
+**Sizes of your drawings.** A circle, ellipse, rectangle or outline also says what it measures on the Moon,
+in its editor under *On the Moon*: a circle's diameter, an ellipse's or rectangle's width × height, an
+outline's length, and the area inside any closed shape in km². Like the measurement, these follow the curved
+surface. Tick **Show it on the picture** to draw the figure under the shape, in the viewer and in exports.
+
+**Measuring a path.** Draw an outline (`O`, click the points, `Enter`), then untick **Closed**: it becomes an
+open path and says its length along the surface — a rille, a chain of craters, a wrinkle ridge.
 
 ## Drawing your own things
 
@@ -81,16 +110,36 @@ drawn into exports.
 | `O` | Outline — click points, double-click or press `Enter` to close |
 | `T` | Text |
 | `A` | Arrow |
+| `P` | Pin — click to mark a spot |
+
+A **pin** is the quickest mark: press `P` and click. It is a small ring with a dot, its label above it, and
+unlike an empty text it stays even with no label.
 
 Draw an arrow and a panel opens beside it, offering the names nearby as ready-made labels:
 
 ![Annotating with an arrow](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-annotate.jpg)
 
-Everything you draw can be moved (drag it), reshaped (drag its square handles) and recoloured. Shapes,
-arrows and text can also be resized and given their own font; shapes and arrows can be made dashed.
-A measurement has a colour only. `Delete` or `Backspace` removes the drawing you are editing.
+Everything you draw can be moved (drag it), reshaped (drag its square handles), recoloured and made
+fainter (**Opacity**). Shapes, arrows and text can also be resized and given their own font; shapes and
+arrows can be made dashed. Circles, ellipses, rectangles and closed outlines can also be **Filled**: their
+colour at a quarter of its strength inside, so a region stands out while the ground still shows through.
+Exports draw them the same way. A measurement has a colour only. `Delete` or `Backspace` removes the
+drawing you are editing.
 
 `⌘Z` / `Ctrl+Z` undoes. `⇧⌘Z` / `Ctrl+Shift+Z` redoes, and so do `⌘Y` / `Ctrl+Y`.
+
+**Copies.** With a drawing open, **Duplicate** (or `⌘D` / `Ctrl+D`) puts a copy beside it, label and colour
+included. `⌘C` / `Ctrl+C` copies it, and `⌘V` / `Ctrl+V` pastes the copy where the pointer is, which is the
+quickest way to circle five craters the same way.
+
+**Small moves.** With a drawing open, the arrow keys move it by one screen pixel, or ten with `⇧`. One `⌘Z`
+undoes the whole series of moves.
+
+**Several drawings at once.** The same ⌥-click (Alt on Windows and Linux) that picks names picks drawings:
+click on a drawing's outline or label. ⌥-drag a box to pick every drawing whose middle is inside it, along
+with the names. Picked drawings get a dashed amber trace. Drag one of them, or use the arrow keys, and they
+all move; the bar at the bottom gives them one colour, duplicates them (`⌘D`) or deletes them. `Delete`
+deletes the picked drawings and hides the picked names, in one step you can undo.
 
 ## Moving a name out of the way
 
@@ -99,7 +148,15 @@ stays honest.
 
 ![A moved name keeps a line to its feature](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-moved-name.jpg)
 
-You can also recolour or resize a single name from its card. All of this is kept, and used by the export.
+You can also recolour or resize a single name from its card, and change what it says: type into **Label text**
+(for example a nickname or a note), or click **+ 93 km** to add the crater's diameter to its name.
+**The IAU name** puts the original back; search always finds a feature by its IAU name. All of this is kept,
+and used by the export.
+
+**Your own colours.** Every row of colours — a name's card, a layer, a drawing — ends with a rainbow swatch that
+opens your system's colour picker. A colour you have used once in a photo appears as an ordinary swatch in every
+row from then on, so you can give a second name or an arrow the same colour in one click. One `⌘Z` undoes a
+colour, however long you spent in the picker.
 
 ## The Layers panel
 
@@ -112,7 +169,7 @@ You can also recolour or resize a single name from its card. All of this is kept
 | Lettered craters | The satellite craters: Copernicus A, B, … (follows the Craters switch) |
 | Mountains, rilles, ridges | Montes, Rimae, Dorsa, Rupes, … |
 | Landing sites | Apollo, Luna, Surveyor, Chang'e, … (positions are approximate) |
-| All crater outlines | Normally only the selected crater is outlined; this shows them all |
+| All outlines | Normally only the selected feature is outlined; this shows the rim of every named crater and the outline of every named mare |
 | Lat/lon grid | `G` |
 | My drawings | Everything you drew and measured |
 
@@ -120,7 +177,8 @@ The counts on the right tell you how many of each are in this picture.
 
 **Colour of a whole layer** — click the coloured dot in front of a name layer, for example to make all
 maria, lakes and bays one colour and all landing sites another. Click the same dot again to close the
-colours; the first colour in the row is the default. The choice is kept with the photo and used by the
+colours; the first colour in the row is the default. The last swatch, the rainbow one, opens your system's
+colour picker for any colour you like. The choice is kept with the photo and used by the
 export. A colour given to a single name from its card still wins. To start every photo with your own
 colours, set `LUNARATLAS_COLOURS` in `.env` (see [Settings reference](Settings-reference)).
 
@@ -134,6 +192,18 @@ disk is unlit but you still want to know what is there.
 
 `L` switches all name layers off and on together, which is the quickest way to compare your picture with
 and without annotation.
+
+## With the keyboard alone
+
+Everything on the photo can be reached without a mouse. Press **?** for the full list of keys.
+
+- `N` and `⇧N` step through the names on screen, left to right and row by row, each with its card open: from
+  there you can hide it, recolour it or give it your own text.
+- `]` and `[` step through your drawings, each opened in its editor; the arrow keys move it (`⇧` for ten times
+  as far) and `Delete` deletes it.
+- With a drawing tool chosen, `Enter` puts one in the middle of the view, ready to label and move.
+
+A screen reader hears what was selected: the name, its kind and size, or the drawing and its measurement.
 
 ## Your edits are saved
 

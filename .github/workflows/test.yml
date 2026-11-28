@@ -3,9 +3,12 @@
 # Run by hand with "full" for the slow tests and the 64 px/deg LOLA relief (≈ 530 MB more, as a first close-up does).
 name: Test
 
-# Only ever started by hand (Actions > Test > Run workflow), never by a push: give "tests" to run just those tests (dotted
-# names, space separated, e.g. test_e2e.BrowserSelfTest.test_selftest) on all three systems; leave it empty for the whole suite.
+# Weekly (Monday 03:00 UTC), and by hand (Actions > Test > Run workflow), never by a push: quick.yml checks every push.
+# By hand, give "tests" to run just those tests (dotted names, space separated, e.g. test_e2e.BrowserSelfTest.test_selftest)
+# on all three systems; leave it empty for the whole suite.
 on:
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_dispatch:
     inputs:
       tests:
@@ -75,7 +78,9 @@ jobs:
           from atlas_names import load_features
           from atlas_closeup import lola_path
           Reference()
-          load_features()
+          feats = load_features()
+          from atlas_maria import load_outlines
+          assert load_outlines([f['name'] for f in feats if f['cls'] == 'area']), 'the LROC mare map'
           lola_path(16)
           if os.environ.get('FULL'):
               lola_path(64)

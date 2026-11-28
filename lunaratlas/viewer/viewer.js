@@ -75,13 +75,23 @@
                 night: 'hide', minPx: 24, fs: 1, font: 'IBM Plex Sans', colours: {} };   // colours: layer -> chosen here
   const DEF = A.defaults || {};               // .env: the export dialog's starting choices, the starting colours
   const undo = [], redo = [];
+  let nudgeBefore = null, nudgeT = null;       // a run of arrow presses on picked drawings: one undo step
+  function endNudge() {
+    clearTimeout(nudgeT); nudgeT = null;
+    const b = nudgeBefore; nudgeBefore = null;
+    if (b != null && b !== snap()) { undo.push(b); if (undo.length > 200) undo.shift(); redo.length = 0; }
+  }
   const snap = () => JSON.stringify({ shapes: E.shapes, hidden: [...hiddenSet], labels: E.labels });
+  function pushUndo(before) {                 // an undo point taken earlier (a picker, typing, a run of arrow presses)
+    if (nudgeT) endNudge();                   // a run of arrow presses still open is its own step, before this one
+    undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0;
+  }
   function change(fn) {                       // every edit goes through here: undo point, apply, save
-    undo.push(snap()); if (undo.length > 200) undo.shift(); redo.length = 0;
+    pushUndo(snap());
     fn(); save(); redraw();
   }
-  function restore(json) { const o = JSON.parse(json); E.shapes = o.shapes; E.labels = o.labels; hiddenSet = new Set(o.hidden); save(); redraw(); }
-  function doUndo() { if (!undo.length) { toast('Nothing to undo'); return; } closeEditor(true); redo.push(snap()); restore(undo.pop()); if (selected) select(selected); toast('Undone'); }
+  function restore(json) { const o = JSON.parse(json); E.shapes = o.shapes; E.labels = o.labels; hiddenSet = new Set(o.hidden); shapePicks.clear(); showPicks(); save(); redraw(); }
+  function doUndo() { if (nudgeT) endNudge(); if (!undo.length) { toast('Nothing to undo'); return; } closeEditor(true); redo.push(snap()); restore(undo.pop()); if (selected) select(selected); toast('Undone'); }
   function doRedo() { if (!redo.length) { toast('Nothing to redo'); return; } closeEditor(true); undo.push(snap()); restore(redo.pop()); if (selected) select(selected); toast('Redone'); }
   let saveT = null, dirty = false, inflight = 0, chain = Promise.resolve();
   let rev = Date.now();                       // every save is numbered (later than any earlier page's): the server drops a late one
@@ -143,6 +153,7 @@
   function save() {
     if (sessionGone) return;
     $('#n-mine').textContent = E.shapes.length;
+    showHidden();
     $('#saveState').textContent = 'saving…';
     dirty = true;
     clearTimeout(saveT);
@@ -260,6 +271,7 @@
       const a0 = Math.max(0, Math.floor(x0 / cell)), a1 = Math.min(gw, Math.ceil(x1 / cell));
       for (let b = Math.max(0, Math.floor(y0 / cell)); b < Math.min(gh, Math.ceil(y1 / cell)); b++) occ.fill(1, b * gw + a0, b * gw + a1);
     };
+    for (const r of offscreen ? previewReserved : []) block(...r);                       // the preview's info block, as reserved in the export
     for (const el of offscreen ? [] : document.querySelectorAll('.panel, .popover')) {     // keep names clear of the UI
       if (el.hidden) continue;
       const r = el.getBoundingClientRect(); if (!r.width) continue;
@@ -295,6 +307,7 @@
       else if (f.c === 'lettered' || f.c === 'apollo') { if (D < minPx) continue; size = clamp(10 + 2 * k, 11, 16); w = 420; }
       else if (f.c === 'landing') { if (kmPerScreenPx > 3) continue; size = 13; w = 520; }
       else { if (D < minPx * 1.5) continue; size = clamp(11 + 2.5 * k, 12, 20); w = 430; it = true; track = 0.02; }
+      if (typeof ov.text === 'string' && ov.text.trim()) txt = ov.text;   // your own text for this name, as typed
       size = Math.round(size * fs * (ov.size || 1));
       const font = fontStr(w, size, it);
       ctx.font = font;
@@ -338,6 +351,16 @@
     return out;
   }
 
+  // a mare's real outline (the LROC mare map, atlas_maria), where it has one: image-px runs, cut at the limb
+  const OUTL = A.outlines || {};
+  function drawOutline(f, alpha, width, colour) {
+    const runs = OUTL[f.n]; if (!runs) return false;
+    ctx.strokeStyle = colour || rgba(C.accent, 0.45 * alpha); ctx.lineWidth = width || 1;
+    ctx.beginPath();
+    for (const run of runs) run.forEach(([x, y], i) => { const [sx, sy] = scr(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.stroke();
+    return true;
+  }
   function drawRim(f, alpha, width, colour) {
     const [ex, ey] = scr(f.e[0], f.e[1]);
     ctx.strokeStyle = colour || rgba(C.accent, 0.45 * alpha); ctx.lineWidth = width || 1;
@@ -362,7 +385,7 @@
     let fading = false;
     for (const l of placed) { l.fade = fadeOf(l, now); if (l.fade < 1) fading = true; }
     ctx.save();
-    if (set.rims) for (const l of placed) if (l.f.e && l.D >= 8) drawRim(l.f, l.alpha * l.fade);
+    if (set.rims) for (const l of placed) { if (l.f.e && l.D >= 8) drawRim(l.f, l.alpha * l.fade); else if (l.f.c === 'area') drawOutline(l.f, l.alpha * l.fade); }
     for (const l of placed) if (l.moved && l.f !== (dragLabel && dragLabel.f)) {   // a moved name keeps a thin line to its feature
       const [X, Y] = scr(l.f.x, l.f.y), [x0, y0, x1, y1] = l.box, ex = clamp(X, x0, x1), ey = clamp(Y, y0, y1);
       if (Math.hypot(ex - X, ey - Y) < 6) continue;
@@ -457,7 +480,46 @@
     return pts;
   }
   function fmtKm(km) { return km >= 100 ? km.toFixed(0) + ' km' : km >= 10 ? km.toFixed(1) + ' km' : km.toFixed(2) + ' km'; }
+  // a length or an area without its unit, rounded as fmtKm; thousands apart with a space (atlas_render.fmt_num)
+  const fmtNum = (v) => v >= 100 ? Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : v >= 10 ? v.toFixed(1) : v.toFixed(2);
   function measureKm(m) { const a = toLatLon(m.a.x, m.a.y), b = m.b && toLatLon(m.b.x, m.b.y); return a && b ? { km: gcKm(a.p, b.p), a, b } : null; }
+  // a measurement marked as a shadow: the height that casts it (atlas_render.shadow_height). The end nearer the Sun is
+  // the top; h = L tan e - L² / 2R, L the shadow's length along the surface, e the Sun's elevation at the top.
+  const SUN = A.sun ? (() => { const la = A.sun.lat * rad, lo = A.sun.lon * rad; return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]; })() : null;
+  function shadowHeight(m) {
+    const r = SUN && measureKm(m); if (!r) return null;
+    const [top, tip] = dot(r.a.p, SUN) >= dot(r.b.p, SUN) ? [r.a.p, r.b.p] : [r.b.p, r.a.p];
+    const e = Math.asin(clamp(dot(top, SUN), -1, 1)); if (e <= 0) return null;
+    const L = gcKm(top, tip);
+    return { m: Math.max(0, (L * Math.tan(e) - L * L / (2 * RM)) * 1000), km: L, elev: e / rad };
+  }
+  const fmtHeight = (h) => String(h >= 100 ? Math.round(h / 10) * 10 : Math.round(h)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' m';
+  // heights along a measurement, from the LOLA elevation model on this computer (GET /profile), as a small chart
+  async function showProfile(m) {
+    const out = $('#aProfV'), r = measureKm(m);
+    if (!out || !r) return;
+    out.innerHTML = '<p class="hint">Reading the elevation model…</p>';
+    let j;
+    try {
+      const q = (e) => `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`;
+      const resp = await fetch(`/profile?a=${q(r.a)}&b=${q(r.b)}`);
+      j = await resp.json();
+      if (!resp.ok) throw new Error(j.error || resp.status);
+    } catch (e) { out.innerHTML = `<p class="hint">${esc(String(e.message || e))}</p>`; return; }
+    if (editing !== m) return;
+    const W = 264, H = 96, km = j.km, h = j.m, lo = Math.min(...h), hi = Math.max(...h), span = Math.max(hi - lo, 1), L = km[km.length - 1] || 1;
+    const pts = h.map((v, i) => `${(km[i] / L * W).toFixed(1)},${(H - 4 - (v - lo) / span * (H - 8)).toFixed(1)}`).join(' ');
+    out.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Elevation along the measurement">
+        <polygon points="0,${H} ${pts} ${W},${H}" fill="var(--accent-soft)"/><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>
+      <p class="hint"><b>${fmtHeight(hi - lo)}</b> from lowest to highest · ${fmtKm(L)} · LOLA ${j.ppd} px/°<br>
+        start ${fmtHeight(h[0] - lo)} and end ${fmtHeight(h[h.length - 1] - lo)} above the lowest point</p>`;
+    out.dataset.relief = String(hi - lo);
+    placeEditor();
+  }
+  function measureText(m) {                   // what a measurement's label says, as in the export
+    const hs = m.shadow && shadowHeight(m);
+    return hs ? `≈ ${fmtHeight(hs.m)} high · shadow ${fmtKm(hs.km)}` : fmtKm((measureKm(m) || { km: 0 }).km);
+  }
   function drawMeasure(m, live) {
     if (!m.a || !m.b) return;
     const r = measureKm(m); if (!r) return;
@@ -468,7 +530,9 @@
     ctx.setLineDash([]); ctx.fillStyle = m.colour || C.accent;
     for (const e of [m.a, m.b]) { const [sx, sy] = scr(e.x, e.y); ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill(); }
     const mid = pts[pts.length >> 1], [mx, my] = scr(mid[0], mid[1]);
-    const t1 = fmtKm(r.km), t2 = `${Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y).toFixed(0)} px`;
+    const hs = m.shadow && shadowHeight(m);
+    const t1 = hs ? `≈ ${fmtHeight(hs.m)} high` : fmtKm(r.km);
+    const t2 = hs ? `shadow ${fmtKm(hs.km)} · Sun ${hs.elev.toFixed(1)}° up` : `${Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y).toFixed(0)} px`;
     ctx.font = fontStr(600, 14, false); const w1 = ctx.measureText(t1).width; ctx.font = fontStr(400, 11.5, false); const w2 = ctx.measureText(t2).width;
     const w = Math.max(w1, w2) + 20;
     ctx.fillStyle = rgba(C.bg1, 0.92); roundRect(mx - w / 2, my - 48, w, 40, 8); ctx.fill();
@@ -478,8 +542,79 @@
   }
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
+  // ------------------------------------------------------------ what a drawing measures (atlas_render.shape_size)
+  const SIZED = (s) => s.kind === 'circle' || s.kind === 'ellipse' || s.kind === 'rect' || s.kind === 'outline';
+  function trace(s) {                         // the outline as dense image points, as drawn (straight in the image)
+    if (s.kind === 'circle' || s.kind === 'ellipse') {
+      const [cx, cy, rx, ry] = s.kind === 'circle' ? [s.cx, s.cy, s.r, s.r]
+        : [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, Math.abs(s.x1 - s.x0) / 2, Math.abs(s.y1 - s.y0) / 2];
+      return { pts: Array.from({ length: 96 }, (_, i) => [cx + rx * Math.cos(i * Math.PI / 48), cy + ry * Math.sin(i * Math.PI / 48)]), closed: true };
+    }
+    const corners = s.kind === 'rect' ? [[s.x0, s.y0], [s.x1, s.y0], [s.x1, s.y1], [s.x0, s.y1]] : s.pts.map((p) => [p[0], p[1]]);
+    const closed = s.kind === 'rect' || !!s.closed, ring = closed ? [...corners, corners[0]] : corners, pts = [];
+    for (let k = 0; k + 1 < ring.length; k++) {
+      const [a, b] = [ring[k], ring[k + 1]], n = Math.floor(Math.min(64, Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]) / 4)));
+      for (let i = 0; i < n; i++) pts.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
+    }
+    if (!closed) pts.push(ring[ring.length - 1]);
+    return { pts, closed };
+  }
+  const units = (pts) => { const u = []; for (const [x, y] of pts) { const l = toLatLon(x, y); if (!l) return null; u.push(l.p); } return u; };
+  const cross = (b, c) => [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]];
+  function sphereArea(u) {                    // the fan of triangles from the first corner, with signs (Van Oosterom & Strackee)
+    let t = 0;
+    for (let i = 1; i + 1 < u.length; i++) t += 2 * Math.atan2(dot(u[0], cross(u[i], u[i + 1])), 1 + dot(u[0], u[i]) + dot(u[i], u[i + 1]) + dot(u[i + 1], u[0]));
+    return Math.abs(t) * RM * RM;
+  }
+  function sizeText(s) {
+    if (!SIZED(s)) return null;
+    const { pts, closed } = trace(s), u = units(pts);
+    if (!u || u.length < 2) return null;
+    const area = closed && u.length >= 3 ? ` · ${fmtNum(sphereArea(u))} km²` : '';
+    if (s.kind === 'circle') {
+      const c = toLatLon(s.cx, s.cy); if (!c) return null;
+      return `${fmtNum(2 * u.reduce((a, q) => a + gcKm(c.p, q), 0) / u.length)} km across${area}`;
+    }
+    if (s.kind === 'ellipse' || s.kind === 'rect') {
+      const cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, e = units([[s.x0, cy], [s.x1, cy], [cx, s.y0], [cx, s.y1]]);
+      return e ? `${fmtNum(gcKm(e[0], e[1]))} × ${fmtNum(gcKm(e[2], e[3]))} km${area}` : null;
+    }
+    const ring = closed ? [...u, u[0]] : u;
+    let len = 0; for (let i = 0; i + 1 < ring.length; i++) len += gcKm(ring[i], ring[i + 1]);
+    return `${fmtNum(len)} km ${closed ? 'around' : 'long'}${area}`;
+  }
+
   // ------------------------------------------------------------ user drawings (image px)
   const SH_COL = ['#f5a742', '#ffffff', '#8fd8ec', '#ff967d', '#c4daff', '#aae4d6'];   // amber (the accent) first
+  // ------------------------------------------------------------ colour rows: the palette, your own colours, a picker
+  const HEX = /^#[0-9a-f]{6}$/i, hex = (c) => typeof c === 'string' && HEX.test(c) ? c.toLowerCase() : null;
+  function ownColours(palette) {            // colours of your own already used in this photo, to pick again in one click
+    const seen = new Set(palette), out = [];
+    const add = (c) => { c = hex(c); if (c && !seen.has(c)) { seen.add(c); out.push(c); } };
+    Object.values(set.colours).forEach(add);
+    Object.values(E.labels).forEach((o) => add(o && o.colour));
+    E.shapes.forEach((sh) => add(sh.colour));
+    return out.slice(-6);
+  }
+  // one row of round swatches and, last, a swatch that opens the system colour picker. current: the colour in effect.
+  // label(c) names a swatch for a screen reader. Returns HTML; wireColours() makes it work.
+  function colourRow(palette, current, label = (c) => c) {
+    const cur = hex(current), all = [...palette, ...ownColours(palette)];
+    const sw = all.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === cur ? 'on' : ''}" aria-label="${label(c)}"></button>`).join('');
+    const own = cur && !all.includes(cur);   // in effect, but in neither list: shown on the picker swatch itself
+    return sw + `<label class="own${own ? ' on' : ''}" title="Your own colour"${own ? ` style="background:${cur}"` : ''}><input type="color" value="${cur || '#ffffff'}" aria-label="Your own colour"></label>`;
+  }
+  // pick(c, final): c from a swatch (final), or from the picker while it moves (not final) and once it is closed (final)
+  function wireColours(row, pick) {
+    const mark = (el) => row.querySelectorAll('button, .own').forEach((x) => x.classList.toggle('on', x === el));
+    row.querySelectorAll('button[data-c]').forEach((b) => b.onclick = () => { mark(b); pick(b.dataset.c, true); });
+    const inp = row.querySelector('.own input'), lab = inp && inp.parentNode;
+    if (!inp) return;
+    const go = (final) => { const c = hex(inp.value); if (!c) return; lab.style.background = c; mark(lab); pick(c, final); };
+    inp.addEventListener('input', () => go(false));
+    inp.addEventListener('change', () => go(true));
+  }
+  const PIN_R = 6;                             // a pin: a ring of this radius (screen px, times its size) with a dot (atlas_render.PIN_R)
   function shapePath(s, part) {    // part: 'shaft' or 'head' of an arrow, both when left out
     ctx.beginPath();
     if (s.kind === 'circle') { const [x, y] = scr(s.cx, s.cy); ctx.arc(x, y, s.r * view.s, 0, 2 * Math.PI); }
@@ -489,6 +624,7 @@
       s.pts.forEach(([px, py], i) => { const [x, y] = scr(px, py); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
       if (s.closed) ctx.closePath(); else if (s.hover) { const [x, y] = scr(s.hover[0], s.hover[1]); ctx.lineTo(x, y); }
     }
+    else if (s.kind === 'pin') { const [x, y] = scr(s.x, s.y); ctx.arc(x, y, PIN_R * (s.size || 1), 0, 2 * Math.PI); }
     else if (s.kind === 'arrow') {
       const [x0, y0] = scr(s.x0, s.y0), [x1, y1] = scr(s.x1, s.y1), a = Math.atan2(y1 - y0, x1 - x0), h = 11 * (s.size || 1);
       if (part !== 'head') { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
@@ -500,13 +636,14 @@
     if (s.kind === 'ellipse' || s.kind === 'rect') { const [x, y] = scr((s.x0 + s.x1) / 2, Math.max(s.y0, s.y1)); return [x, y + 14]; }
     if (s.kind === 'outline') { let mx = 0, my = -1e9; for (const [px, py] of s.pts) { mx += px; my = Math.max(my, py); } const [x, y] = scr(mx / s.pts.length, my); return [x, y + 14]; }
     if (s.kind === 'arrow') { const [x, y] = scr(s.x0, s.y0); return [x, y + 14]; }
+    if (s.kind === 'pin') { const [x, y] = scr(s.x, s.y); return [x, y - PIN_R * (s.size || 1) - 11 * (s.size || 1) * set.fs]; }
     if (s.kind === 'measure') { const [x, y] = scr((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2); return [x, y]; }
     const [x, y] = scr(s.x, s.y); return [x, y];
   }
   function shapeCentre(s) {
     if (s.kind === 'circle') return [s.cx, s.cy];
     if (s.kind === 'outline') { let x = 0, y = 0; for (const p of s.pts) { x += p[0]; y += p[1]; } return [x / s.pts.length, y / s.pts.length]; }
-    if (s.kind === 'text') return [s.x, s.y];
+    if (s.kind === 'text' || s.kind === 'pin') return [s.x, s.y];
     if (s.kind === 'arrow') return [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2];
     if (s.kind === 'measure') return [(s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2];
     return [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2];
@@ -523,17 +660,26 @@
   function translate(s, dx, dy) {
     if (s.kind === 'circle') { s.cx += dx; s.cy += dy; }
     else if (s.kind === 'outline') for (const p of s.pts) { p[0] += dx; p[1] += dy; }
-    else if (s.kind === 'text') { s.x += dx; s.y += dy; }
+    else if (s.kind === 'text' || s.kind === 'pin') { s.x += dx; s.y += dy; }
     else if (s.kind === 'measure') { if (toLatLon(s.a.x + dx, s.a.y + dy) && toLatLon(s.b.x + dx, s.b.y + dy)) for (const p of [s.a, s.b]) { p.x += dx; p.y += dy; } }
     else { s.x0 += dx; s.x1 += dx; s.y0 += dy; s.y1 += dy; }
   }
+  const FILLABLE = (s) => s.kind === 'circle' || s.kind === 'ellipse' || s.kind === 'rect' || (s.kind === 'outline' && s.closed);
+  const FILL_ALPHA = 0.25;                    // a filled shape: its colour at a quarter, under the line (atlas_render.FILL_ALPHA)
   function drawShape(s, live) {
     if (s.kind === 'measure') { drawMeasure(s, live); if (s === editing) drawHandles(s); return; }
     ctx.save();
-    const size = s.size || 1;
+    const size = s.size || 1, op = s.opacity > 0 ? Math.min(1, s.opacity) : 1;
+    ctx.globalAlpha = op;
+    if (s.fill && FILLABLE(s)) { ctx.save(); ctx.globalAlpha = op * FILL_ALPHA; ctx.fillStyle = s.colour; shapePath(s); ctx.fill(); ctx.restore(); }
     if (s.kind !== 'text') {
       ctx.strokeStyle = s.colour; ctx.lineWidth = 1.6 * size; ctx.setLineDash(s.dash ? [7, 5] : []);
       if (s.kind === 'arrow' && s.dash) { shapePath(s, 'shaft'); ctx.stroke(); ctx.setLineDash([]); shapePath(s, 'head'); ctx.stroke(); }   // the head stays solid
+      else if (s.kind === 'pin') {             // a dark edge under the ring, so it reads on bright ground, then the dot
+        ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1.6 * size + 2; shapePath(s); ctx.stroke(); ctx.restore();
+        shapePath(s); ctx.stroke();
+        const [x, y] = scr(s.x, s.y); ctx.fillStyle = s.colour; ctx.beginPath(); ctx.arc(x, y, 2 * size, 0, 2 * Math.PI); ctx.fill();
+      }
       else { shapePath(s); ctx.stroke(); }
       if (s === editing) { ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; shapePath(s); ctx.stroke(); }
     }
@@ -544,6 +690,13 @@
       ctx.fillText(s.label, x, y);
     } else if (s.kind === 'text' && !live) {
       const [x, y] = scr(s.x, s.y); ctx.fillStyle = s.colour; ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill();
+    }
+    const st = s.showSize && sizeText(s);
+    if (st) {                                  // under the shape, and under its label if it has one (as in the export)
+      let [x, y] = shapeAnchor(s); if (s.label) y += 18 * size * set.fs;
+      ctx.font = fontStr(500, Math.round(12.5 * size * set.fs), false, s.font); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = C.halo; ctx.shadowBlur = 6.4 * set.fs * dpr; ctx.fillStyle = s.colour;
+      ctx.fillText(st, x, y);
     }
     ctx.restore();
     if (s === editing) drawHandles(s);
@@ -575,6 +728,7 @@
       const f = selected;
       ctx.save(); ctx.shadowColor = C.halo; ctx.shadowBlur = 4 * dpr;
       if (f.e) drawRim(f, 1, 2, C.accent);              // outlines only for the selected crater (unless all are on)
+      else if (drawOutline(f, 1, 2, C.accent)) { /* a mare: its real outline */ }
       else { const [x, y] = scr(f.x, f.y); ctx.strokeStyle = C.accent; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
       ctx.restore();
     }
@@ -583,6 +737,7 @@
       ctx.setLineDash([5, 3]);                // several picked: dashed, the single selection is solid
       for (const f of picks.values()) {
         if (f.e) drawRim(f, 1, 2, PICK);
+        else if (drawOutline(f, 1, 2, PICK)) { /* a mare */ }
         else { const [x, y] = scr(f.x, f.y); ctx.strokeStyle = PICK; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
       }
       ctx.restore();
@@ -595,7 +750,17 @@
       ctx.restore();
     }
     if (set.mine) for (const s of E.shapes) drawShape(s);
+    if (set.mine && shapePicks.size) {          // picked drawings: a dashed amber trace over each, as picked names have
+      ctx.save(); ctx.setLineDash([5, 3]); ctx.strokeStyle = PICK; ctx.lineWidth = 1.2; ctx.shadowColor = C.halo; ctx.shadowBlur = 4 * dpr;
+      for (const s of shapePicks) {
+        if (s.kind === 'text' || s.kind === 'measure') { const b = shapeScreenBox(s); ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); }
+        else { shapePath(s); ctx.stroke(); }
+      }
+      ctx.restore();
+    }
     if (draft) drawShape(draft, true);
+    if (editing && $('#aSizeV')) $('#aSizeV').textContent = sizeText(editing) || 'partly off the disk';
+    if (editing && editing.kind === 'measure' && $('#aMeasV')) $('#aMeasV').textContent = measureText(editing);
     status();
   }
 
@@ -663,10 +828,12 @@
     if (lay.classList.contains('collapsed')) return;
     if (lay.getBoundingClientRect().bottom + 8 > card.getBoundingClientRect().top) { lay.dataset.autofold = '1'; setLayersFolded(true); }
   }
+  const say = (t) => { const el = $('#srstatus'); if (el) el.textContent = t; };     // for a screen reader
   function select(f) {
     selected = f;
     const el = $('#info');
     if (!f) { el.hidden = true; makeRoom(); redraw(); return; }
+    say(`${f.n}, ${f.c === 'relief' || f.c === 'site' ? f.t : TYPE_NAME[f.c]}${f.d > 0 ? ', ' + fmtDiam(f.d) : ''}${hiddenSet.has(f.n) ? ', hidden' : ''}. Its card is open.`);
     const ov = E.labels[f.n] || {};
     const nameAfter = f.o ? `<div class="origin"><i>Named after</i>${esc(f.o)}</div>` : '';
     const sunlit = f.lit < 0.12 ? 'night side' : f.lit < 0.5 ? 'near the terminator' : 'sunlit';
@@ -678,14 +845,16 @@
       <dl>${f.d > 0 ? `<dt>Diameter</dt><dd>${f.d >= 100 ? f.d.toFixed(0) : f.d.toFixed(1)} km</dd>` : ''}
         <dt>Position</dt><dd>${fmtLat(f.la)}, ${fmtLon(f.lo)}</dd>${size}</dl>
       ${nameAfter}
+      <div class="field labeltext"><span>Label text</span><input type="text" id="lText" maxlength="120" value="${esc(ov.text || '')}" placeholder="${esc(f.n)}" aria-label="What the label says">
+        <div class="suggest">${f.d > 0 ? `<button class="chip" id="lDiam">+ ${esc(fmtDiam(f.d))}</button>` : ''}${ov.text ? '<button class="chip" id="lName">The IAU name</button>' : ''}</div></div>
       <div class="labelstyle"><span>Label</span>
-        <div class="colours">${[...new Set([layerColour(LAYER[f.c]), LABEL, ...SH_COL])].map((c) => `<button data-c="${c}" style="background:${c}" class="${(ov.colour || layerColour(LAYER[f.c])) === c ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div>
+        <div class="colours">${colourRow([...new Set([layerColour(LAYER[f.c]), LABEL, ...SH_COL])], ov.colour || layerColour(LAYER[f.c]))}</div>
         <select id="lSize"><option value="0.8">Small</option><option value="1">Normal</option><option value="1.3">Large</option><option value="1.7">Extra large</option></select>
       </div>
       <p class="hint">Drag the name to move it${ov.dx != null ? ' · <a href="#" id="lReset">back to its place</a>' : ''}</p>
       <div class="actions">
         <button class="btn" id="infoZoom"><svg width="14" height="14"><use href="#i-target"/></svg>Zoom to</button>
-        <button class="btn" id="infoHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide label</button>
+        <button class="btn" id="infoHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>${hiddenSet.has(f.n) ? 'Show label' : 'Hide label'}</button>
         ${/^\d+$/.test(f.k || '') ? `<a class="btn" href="https://planetarynames.wr.usgs.gov/Feature/${f.k}" target="_blank" rel="noopener">IAU <svg width="13" height="13"><use href="#i-ext"/></svg></a>` : ''}
       </div>`;
     el.hidden = false;
@@ -693,12 +862,37 @@
     $('#lSize').value = String(ov.size || 1);
     $('#infoClose').onclick = () => select(null);
     $('#infoZoom').onclick = () => flyToFeature(f);
-    $('#infoHide').onclick = () => { change(() => hiddenSet.add(f.n)); toast(`“${f.n}” hidden · ⌘Z undoes`); select(null); };
-    el.querySelectorAll('.colours button').forEach((b) => b.onclick = () => { change(() => styleLabel(f, { colour: b.dataset.c === layerColour(LAYER[f.c]) ? null : b.dataset.c })); select(f); });
+    $('#infoHide').onclick = () => {
+      if (hiddenSet.has(f.n)) { change(() => hiddenSet.delete(f.n)); toast(`“${f.n}” shown again · ⌘Z undoes`); select(f); return; }
+      change(() => hiddenSet.add(f.n)); toast(`“${f.n}” hidden · ⌘Z undoes`); select(null);
+    };
+    let before = null;                         // the picker: one undo step for the whole drag, taken when it closes
+    wireColours(el.querySelector('.colours'), (c, final) => {
+      if (before == null) before = snap();
+      styleLabel(f, { colour: c === layerColour(LAYER[f.c]) ? null : c });
+      if (!final) { redraw(); return; }
+      if (before !== snap()) { pushUndo(before); }
+      before = null; save(); redraw();
+      if (selected === f) select(f);            // the card again, with this colour among your own
+    });
     $('#lSize').onchange = (e) => change(() => styleLabel(f, { size: +e.target.value === 1 ? null : +e.target.value }));
+    // the label's own text: one undo step for all the typing, taken when the field is left or Enter is pressed
+    const txt = $('#lText');
+    let txtBefore = null;
+    const setText = (v) => { if (txtBefore == null) txtBefore = snap(); styleLabel(f, { text: v.trim() ? v.replace(/\s+/g, ' ').slice(0, 120) : null }); redraw(); };
+    const doneText = () => {
+      if (txtBefore != null && txtBefore !== snap()) { pushUndo(txtBefore); }
+      txtBefore = null; save();
+    };
+    txt.oninput = () => setText(txt.value);
+    txt.onchange = doneText;
+    txt.onkeydown = (e) => { if (e.key === 'Enter') { doneText(); txt.blur(); } };
+    if ($('#lDiam')) $('#lDiam').onclick = () => { txt.value = `${(E.labels[f.n] || {}).text || f.n} · ${fmtDiam(f.d)}`; setText(txt.value); doneText(); select(f); };
+    if ($('#lName')) $('#lName').onclick = () => { txt.value = ''; setText(''); doneText(); select(f); };
     if ($('#lReset')) $('#lReset').onclick = (e) => { e.preventDefault(); change(() => styleLabel(f, { dx: null, dy: null })); select(f); };
     redraw();
   }
+  const fmtDiam = (d) => `${d >= 100 ? d.toFixed(0) : d.toFixed(1)} km`;
   function styleLabel(f, patch) {
     const o = Object.assign({}, E.labels[f.n] || {}, patch);
     for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
@@ -706,39 +900,81 @@
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // ------------------------------------------------------------ several names at once (Alt/⌥ click or drag)
+  // ------------------------------------------------------------ several names and drawings at once (Alt/⌥ click or drag)
   const PICK = C.accent, ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt';
   const picks = new Map();                    // name -> feature
+  const shapePicks = new Set();               // your drawings, picked the same way: moved, recoloured, copied or deleted together
   let marquee = null;                         // screen box of an Alt-drag
   function pickAt(m, click) {
     if (selected && !picks.size) picks.set(selected.n, selected);    // the card's feature starts the selection
+    if (editing) { const s = editing; closeEditor(); if (!click || hitShape(m.x0, m.y0) !== s) shapePicks.add(s); }
     if (click) {
-      const f = hitFeature(m.x0, m.y0);
-      if (f) { if (picks.has(f.n)) picks.delete(f.n); else picks.set(f.n, f); }
+      const s = set.mine ? hitShape(m.x0, m.y0) : null;
+      if (s) { if (shapePicks.has(s)) shapePicks.delete(s); else shapePicks.add(s); }
+      else {
+        const f = hitFeature(m.x0, m.y0);
+        if (f) { if (picks.has(f.n)) picks.delete(f.n); else picks.set(f.n, f); }
+      }
     } else {
       const x0 = Math.min(m.x0, m.x1), x1 = Math.max(m.x0, m.x1), y0 = Math.min(m.y0, m.y1), y1 = Math.max(m.y0, m.y1);
-      for (const p of placed) { const [x, y] = scr(p.f.x, p.f.y); if (x >= x0 && x <= x1 && y >= y0 && y <= y1) picks.set(p.f.n, p.f); }
+      const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      for (const p of placed) { const [x, y] = scr(p.f.x, p.f.y); if (inside(x, y)) picks.set(p.f.n, p.f); }
+      if (set.mine) for (const s of E.shapes) { const [x, y] = scr(...shapeCentre(s)); if (inside(x, y)) shapePicks.add(s); }
     }
     if (selected) select(null);
     showPicks();
   }
-  function clearPicks() { picks.clear(); showPicks(); redraw(); }
+  function clearPicks() { picks.clear(); shapePicks.clear(); showPicks(); redraw(); }
+  // Delete: the picked names are hidden and the picked drawings deleted, in one undo step
   function hidePicks() {
-    const n = picks.size; if (!n) return;
-    change(() => { for (const name of picks.keys()) hiddenSet.add(name); });
-    toast(`${n} label${n > 1 ? 's' : ''} hidden · ⌘Z undoes`);
+    const n = picks.size, d = shapePicks.size; if (!n && !d) return;
+    change(() => {
+      for (const name of picks.keys()) hiddenSet.add(name);
+      E.shapes = E.shapes.filter((s) => !shapePicks.has(s));
+    });
+    toast([n ? `${n} label${n > 1 ? 's' : ''} hidden` : '', d ? `${d} drawing${d > 1 ? 's' : ''} deleted` : ''].filter(Boolean).join(', ') + ' · ⌘Z undoes');
     clearPicks();
+  }
+  function duplicatePicks() {
+    if (!shapePicks.size) return;
+    const d = 24 / view.s, copies = [...shapePicks].map((s) => copyOf(s, d, d))
+      .filter((c) => c.kind !== 'measure' || (toLatLon(c.a.x, c.a.y) && toLatLon(c.b.x, c.b.y)));
+    change(() => E.shapes.push(...copies));
+    shapePicks.clear(); copies.forEach((c) => shapePicks.add(c));
+    toast(`${copies.length} duplicated · ⌘Z undoes`); showPicks();
   }
   function showPicks() {
     const el = $('#picks');
-    if (!picks.size) { el.hidden = true; return; }
-    const n = picks.size;
-    el.innerHTML = `<b>${n} selected</b>
-      <button class="btn" id="pHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide ${n > 1 ? n + ' labels' : 'label'}</button>
+    for (const s of [...shapePicks]) if (!E.shapes.includes(s)) shapePicks.delete(s);   // undone or deleted meanwhile
+    const n = picks.size, d = shapePicks.size;
+    if (!n && !d) { el.hidden = true; return; }
+    const what = [n ? `${n} name${n > 1 ? 's' : ''}` : '', d ? `${d} drawing${d > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+    el.innerHTML = `<b>${n + d} selected</b><span class="what">${what}</span>
+      ${n ? `<button class="btn" id="pHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide ${n > 1 ? n + ' labels' : 'label'}</button>` : ''}
+      ${d ? `<div class="colours" id="pCol">${colourRow(SH_COL, null)}</div>
+        <button class="btn" id="pDup">Duplicate</button><button class="btn" id="pDel">Delete ${d > 1 ? d + ' drawings' : 'drawing'}</button>` : ''}
       <button class="btn ghost" id="pClear">Clear</button>
-      <span class="hint">${ALT}-click adds or removes · ${ALT}-drag selects an area · Delete hides</span>`;
+      <span class="hint">${ALT}-click adds or removes · ${ALT}-drag selects an area · ${d ? 'drag or arrow keys move them · ' : ''}Delete ${n && d ? 'hides and deletes' : d ? 'deletes' : 'hides'}</span>`;
     el.hidden = false;
-    $('#pHide').onclick = hidePicks;
+    if ($('#pHide')) $('#pHide').onclick = () => {             // only the names: the drawings stay picked
+      const k = picks.size; change(() => { for (const name of picks.keys()) hiddenSet.add(name); });
+      picks.clear(); toast(`${k} label${k > 1 ? 's' : ''} hidden · ⌘Z undoes`); showPicks(); redraw();
+    };
+    if ($('#pDel')) $('#pDel').onclick = () => {
+      const k = shapePicks.size; change(() => { E.shapes = E.shapes.filter((s) => !shapePicks.has(s)); });
+      shapePicks.clear(); toast(`${k} drawing${k > 1 ? 's' : ''} deleted · ⌘Z undoes`); showPicks(); redraw();
+    };
+    if ($('#pDup')) $('#pDup').onclick = duplicatePicks;
+    if ($('#pCol')) {
+      let before = null;
+      wireColours($('#pCol'), (c, final) => {
+        if (before == null) before = snap();
+        for (const s of shapePicks) s.colour = c;
+        if (!final) { redraw(); return; }
+        if (before !== snap()) { pushUndo(before); }
+        before = null; save(); redraw();
+      });
+    }
     $('#pClear').onclick = clearPicks;
   }
 
@@ -773,6 +1009,7 @@
       const s = E.shapes[i];
       if (s.label) { const [x, y] = shapeAnchor(s); if (Math.abs(sx - x) < 60 && Math.abs(sy - y) < 10) return s; }
       if (s.kind === 'text') { const [x, y] = scr(s.x, s.y); if (Math.hypot(sx - x, sy - y) < 10) return s; continue; }
+      if (s.kind === 'pin') { const [x, y] = scr(s.x, s.y); if (Math.hypot(sx - x, sy - y) < PIN_R * (s.size || 1) + tol) return s; continue; }
       if (s.kind === 'circle') { const [x, y] = scr(s.cx, s.cy); if (Math.abs(Math.hypot(sx - x, sy - y) - s.r * view.s) < tol) return s; continue; }
       if (s.kind === 'ellipse') {
         const [x, y] = scr((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2), rx = Math.abs(s.x1 - s.x0) / 2 * view.s, ry = Math.abs(s.y1 - s.y0) / 2 * view.s;
@@ -828,7 +1065,7 @@
   function shapeSize(s) {
     if (s.kind === 'circle') return 2 * s.r;
     if (s.kind === 'outline') { const [cx, cy] = shapeCentre(s); return 2 * Math.max(...s.pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy))); }
-    if (s.kind === 'text') return 0;
+    if (s.kind === 'text' || s.kind === 'pin') return 0;
     if (s.kind === 'measure') return Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
     return Math.max(Math.abs(s.x1 - s.x0), Math.abs(s.y1 - s.y0));
   }
@@ -843,6 +1080,7 @@
     if (s.kind === 'circle') pts = [[s.cx - s.r, s.cy - s.r], [s.cx + s.r, s.cy + s.r]];
     else if (s.kind === 'outline') pts = s.pts;
     else if (s.kind === 'text') pts = [[s.x, s.y]];
+    else if (s.kind === 'pin') { const r = (PIN_R + 2) * (s.size || 1) / view.s; pts = [[s.x - r, s.y - r], [s.x + r, s.y + r]]; }
     else if (s.kind === 'measure') pts = [[s.a.x, s.a.y], [s.b.x, s.b.y]];
     else pts = [[s.x0, s.y0], [s.x1, s.y1]];
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -855,26 +1093,36 @@
   }
   function openEditor(s, fresh) {
     if (editing && editing !== s) closeEditor();
+    say(`${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}${s.label ? ' ' + s.label : ''}${s.kind === 'measure' ? ', ' + measureText(s) : ''}, open to edit. Arrow keys move it.`);
+    if (shapePicks.size) { shapePicks.clear(); showPicks(); }
     editing = s;
     editStart = fresh ? null : snap();
     const el = $('#annot');
     const names = s.kind === 'measure' ? [] : nearNames(s);
     const fonts = A.fonts && A.fonts.length ? A.fonts : ['IBM Plex Sans'];
     el.innerHTML = `
-      <h4>${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', measure: 'Measurement' }[s.kind]}</h4>
-      ${s.kind === 'measure' ? `<p class="hint">${fmtKm((measureKm(s) || { km: 0 }).km)} · drag the end points to adjust. Saved with the image and included in exports.</p>` : `
+      <h4>${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}</h4>
+      ${s.kind === 'measure' ? `<p class="hint"><b id="aMeasV">${esc(measureText(s))}</b> · drag the end points to adjust. Saved with the image and included in exports.</p>
+      <div class="field"><label class="check"><input type="checkbox" id="aShadow" ${s.shadow ? 'checked' : ''} ${SUN ? '' : 'disabled'}> It is a shadow: give the height that casts it</label>
+        <p class="hint">${SUN ? 'Measure from the peak or rim to where its shadow ends; either way round.' : 'Needs the capture time, for where the Sun was.'}</p></div>
+      <div class="field profile"><button class="btn ghost" id="aProf" type="button">Elevation profile</button><div id="aProfV"></div></div>` : `
       <div class="field"><span>Label</span><input type="text" id="aLabel" value="${esc(s.label || '')}" placeholder="Pick a name below or type your own">
         <div class="suggest">${names.map((f) => `<button class="chip" data-n="${esc(f.n)}">${esc(f.n)}</button>`).join('')}</div></div>`}
-      <div class="field"><span>Colour</span><div class="colours">${SH_COL.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === (s.colour || SH_COL[0]) ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div></div>
+      <div class="field"><span>Colour</span><div class="colours">${colourRow(SH_COL, s.colour || SH_COL[0])}</div></div>
       ${s.kind === 'measure' ? '' : `<div class="field" style="display:flex;gap:10px">
         <label style="flex:1"><span>Size</span>
           <select id="aSize"><option value="0.8">Small</option><option value="1">Medium</option><option value="1.35">Large</option><option value="1.8">Extra large</option></select></label>
         <label style="flex:1.3"><span>Font</span>
           <select id="aFont"><option value="">Same as the names</option>${fonts.map((f) => `<option>${esc(f)}</option>`).join('')}</select></label>
       </div>
-      ${s.kind !== 'text' ? `<div class="field"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label></div>` : ''}`}
+      ${SIZED(s) ? `<div class="field sizeline"><span>On the Moon</span><b id="aSizeV">${esc(sizeText(s) || 'partly off the disk')}</b>
+        <div class="checks2"><label class="check"><input type="checkbox" id="aShowSize" ${s.showSize ? 'checked' : ''}> Show it on the picture</label>
+        ${s.kind === 'outline' ? `<label class="check"><input type="checkbox" id="aClosed" ${s.closed ? 'checked' : ''}> Closed</label>` : ''}</div></div>` : ''}
+      ${s.kind !== 'text' && s.kind !== 'pin' ? `<div class="field checks2"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label>
+        ${FILLABLE(s) ? `<label class="check"><input type="checkbox" id="aFill" ${s.fill ? 'checked' : ''}> Filled</label>` : ''}</div>` : ''}
+      <div class="field opacity"><span>Opacity <b id="aOpV">${Math.round((s.opacity || 1) * 100)} %</b></span><input type="range" id="aOp" min="0.1" max="1" step="0.05" value="${s.opacity || 1}" aria-label="Opacity"></div>`}
       <p class="hint">Drag the shape to move it${handles(s).length ? ', the squares to reshape it' : ''}.</p>
-      <div class="foot"><button class="btn ghost" id="aDel">Delete</button><button class="btn primary" id="aOk">Done</button></div>`;
+      <div class="foot"><button class="btn ghost" id="aDel">Delete</button><span class="grow"></span><button class="btn ghost" id="aDup" title="Duplicate (${MAC ? '⌘D' : 'Ctrl+D'})">Duplicate</button><button class="btn primary" id="aOk">Done</button></div>`;
     el.hidden = false;
     $('#info').hidden = true; selected = null; makeRoom();
     placeEditor();
@@ -888,10 +1136,28 @@
       lab.onkeydown = (e) => { if (e.key === 'Enter') closeEditor(); };
       el.querySelectorAll('.chip').forEach((b) => b.onclick = () => { lab.value = s.label = b.dataset.n; live(); });
     }
-    el.querySelectorAll('.colours button').forEach((b) => b.onclick = () => { s.colour = b.dataset.c; el.querySelectorAll('.colours button').forEach((x) => x.classList.toggle('on', x === b)); live(); });
+    wireColours(el.querySelector('.colours'), (c, final) => { s.colour = c; if (final) live(); else redraw(); });
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
+    if ($('#aProf')) $('#aProf').onclick = () => showProfile(s);
+    if ($('#aShadow')) $('#aShadow').onchange = (e) => {
+      if (e.target.checked) s.shadow = true; else delete s.shadow;
+      if (s.shadow && !shadowHeight(s)) toast('No height: the end nearer the Sun is not sunlit, or the line leaves the disk');
+      live();
+    };
+    if ($('#aShowSize')) $('#aShowSize').onchange = (e) => { if (e.target.checked) s.showSize = true; else delete s.showSize; live(); };
+    if ($('#aClosed')) $('#aClosed').onchange = (e) => {   // an open outline is a path: its length along the surface
+      if (e.target.checked) s.closed = true; else { delete s.closed; delete s.fill; }
+      const keep = editStart; openEditor(s); editStart = keep; live();     // the same edit: one undo step still
+    };
+    if ($('#aFill')) $('#aFill').onchange = (e) => { if (e.target.checked) s.fill = true; else delete s.fill; live(); };
+    if ($('#aOp')) $('#aOp').oninput = (e) => {
+      const v = Math.round(+e.target.value * 100) / 100;
+      if (v >= 1) delete s.opacity; else s.opacity = v;
+      $('#aOpV').textContent = Math.round(v * 100) + ' %'; live();
+    };
     $('#aDel').onclick = () => { const i = E.shapes.indexOf(s); closeEditor(); change(() => { if (i >= 0) E.shapes.splice(i, 1); }); };
     $('#aOk').onclick = () => closeEditor();
+    $('#aDup').onclick = () => duplicate(s);
     redraw();
   }
   function placeEditor() {                  // next to the shape, never on it: right, left, below, above, whichever fits
@@ -918,11 +1184,34 @@
   function closeEditor(skipUndo) {
     if (editing) {
       if (editing.kind === 'text' && !editing.label) { const i = E.shapes.indexOf(editing); if (i >= 0) E.shapes.splice(i, 1); }
-      if (!skipUndo && editStart && editStart !== snap()) { undo.push(editStart); redo.length = 0; }   // one undo step per edit session
+      if (!skipUndo && editStart && editStart !== snap()) pushUndo(editStart);   // one undo step per edit session
     }
     editing = null; editStart = null; $('#annot').hidden = true; save(); redraw();
   }
   function addShape(s) { change(() => E.shapes.push(s)); openEditor(s, true); }
+  // a copy of a drawing, moved by (dx, dy) image px: Duplicate (⌘D), and Copy / Paste (⌘C, ⌘V) at the pointer
+  let clipboard = null;
+  function copyOf(s, dx, dy) {
+    const c = JSON.parse(JSON.stringify(s));
+    delete c.hover;
+    translate(c, dx, dy);
+    return c;
+  }
+  function duplicate(s) {
+    if (!s) return;
+    closeEditor();
+    const d = 24 / view.s, c = copyOf(s, d, d);
+    if (c.kind === 'measure' && c.a.x === s.a.x && c.a.y === s.a.y) { toast('A measurement must stay on the lunar disk'); return; }
+    addShape(c); toast('Duplicated · ⌘Z undoes');
+  }
+  function paste() {
+    if (!clipboard) { toast('Nothing copied: select a drawing and press ' + (MAC ? '⌘C' : 'Ctrl+C')); return; }
+    const [cx, cy] = shapeCentre(clipboard), at = cursor || [view.x, view.y];
+    const c = copyOf(clipboard, at[0] - cx, at[1] - cy);
+    if (c.kind === 'measure' && !(toLatLon(c.a.x, c.a.y) && toLatLon(c.b.x, c.b.y))) { toast('Paste a measurement on the lunar disk'); return; }
+    if (editing) closeEditor();
+    addShape(c); toast('Pasted · ⌘Z undoes');
+  }
 
   // ------------------------------------------------------------ pointer input
   let down = null, dragLabel = null, dragShape = null, dragHandle = null;
@@ -941,7 +1230,7 @@
       const h = hitHandle(e.offsetX, e.offsetY);
       if (h) { dragHandle = { h, before: snap() }; return; }
       const s = set.mine ? hitShape(e.offsetX, e.offsetY) : null;
-      if (s) { dragShape = { s, x: ix, y: iy, before: snap() }; return; }
+      if (s) { dragShape = { s, group: shapePicks.has(s) ? [...shapePicks] : null, x: ix, y: iy, before: snap() }; return; }
       const l = hitLabel(e.offsetX, e.offsetY);
       if (l) { dragLabel = { f: l.f, home: l.home, grab: [e.offsetX - l.x, e.offsetY - l.y], before: snap() }; return; }
       if (editing) closeEditor();
@@ -958,7 +1247,7 @@
       if (Math.hypot(e.offsetX - down.sx, e.offsetY - down.sy) > 4) down.moved = true;
       if (marquee) { marquee.x1 = e.offsetX; marquee.y1 = e.offsetY; }
       else if (dragHandle) { if (down.moved) { dragHandle.h.set(ix, iy); dragHandle.h.x = ix; dragHandle.h.y = iy; } }
-      else if (dragShape) { if (down.moved) { translate(dragShape.s, ix - dragShape.x, iy - dragShape.y); dragShape.x = ix; dragShape.y = iy; } }
+      else if (dragShape) { if (down.moved) { for (const s of dragShape.group || [dragShape.s]) translate(s, ix - dragShape.x, iy - dragShape.y); dragShape.x = ix; dragShape.y = iy; } }
       else if (dragLabel) {
         if (down.moved) {
           const x = e.offsetX - dragLabel.grab[0], y = e.offsetY - dragLabel.grab[1];
@@ -983,9 +1272,13 @@
     const [ix, iy] = img(e.offsetX, e.offsetY), click = !down.moved;
     down = null;
     if (marquee) { const m = marquee; marquee = null; pickAt(m, click); redraw(); return; }
-    const finishDrag = (d) => { if (!click && d.before !== snap()) { undo.push(d.before); redo.length = 0; save(); } };
+    const finishDrag = (d) => { if (!click && d.before !== snap()) { pushUndo(d.before); save(); } };
     if (dragHandle) { finishDrag(dragHandle); dragHandle = null; editStart = editing ? snap() : null; placeEditor(); redraw(); return; }
-    if (dragShape) { const s = dragShape.s; finishDrag(dragShape); dragShape = null; if (click) openEditor(s); else { editStart = editing ? snap() : null; placeEditor(); } redraw(); return; }
+    if (dragShape) {
+      const s = dragShape.s, group = dragShape.group; finishDrag(dragShape); dragShape = null;
+      if (click) openEditor(s); else if (!group) { editStart = editing ? snap() : null; placeEditor(); }
+      redraw(); return;
+    }
     if (dragLabel) { const f = dragLabel.f; finishDrag(dragLabel); dragLabel = null; if (click || selected === f) select(f); redraw(); return; }
     if (tool === 'pan' && click) select(hitFeature(e.offsetX, e.offsetY));
     else if (tool === 'measure' && click) {
@@ -994,6 +1287,8 @@
       else { draft.b = { x: ix, y: iy }; const m = draft; draft = null; change(() => E.shapes.push(m)); toast(`${fmtKm(measureKm(m).km)} · saved; click the line to adjust or delete it (switches to Pan and select)`); }
     } else if (tool === 'text' && click) {
       addShape({ kind: 'text', x: ix, y: iy, colour: SH_COL[1], size: 1, label: '' });
+    } else if (tool === 'pin' && click) {
+      addShape({ kind: 'pin', x: ix, y: iy, colour: SH_COL[0], size: 1, label: '' });
     } else if (tool === 'outline' && click) {
       if (!draft) draft = { kind: 'outline', pts: [[ix, iy]], colour: SH_COL[0], size: 1 };
       else draft.pts.push([ix, iy]);
@@ -1049,7 +1344,40 @@
     b.addEventListener('mouseleave', off); b.addEventListener('blur', off); b.addEventListener('click', off);
   });
   $('#undoBtn').onclick = doUndo; $('#redoBtn').onclick = doRedo;
-  const TOOLKEY = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow' };
+  // ---- the keyboard's way to the names and drawings on the canvas
+  const SHAPE_TOOLS = ['circle', 'ellipse', 'rect', 'arrow', 'text', 'pin'];
+  function stepName(dir) {                         // the names on screen in reading order: left to right, row by row
+    const list = placed.slice().sort((a, b) => (Math.round(a.y / 40) - Math.round(b.y / 40)) || (a.x - b.x));
+    if (!list.length) { toast('No names on screen: zoom out, or turn a layer on'); return; }
+    const i = list.findIndex((l) => l.f === selected);
+    select(list[(i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length)].f);
+  }
+  function stepShape(dir) {
+    if (!E.shapes.length) { toast('No drawings yet: pick a drawing tool, then press Enter or click'); return; }
+    const i = editing ? E.shapes.indexOf(editing) : -1, s = E.shapes[(i < 0 ? (dir > 0 ? 0 : E.shapes.length - 1) : (i + dir + E.shapes.length) % E.shapes.length)];
+    if (editing) closeEditor();
+    const [cx, cy] = shapeCentre(s), [sx, sy] = scr(cx, cy);
+    if (sx < 0 || sy < 0 || sx > VW || sy > VH) { view.x = cx; view.y = cy; }
+    openEditor(s); redraw();
+  }
+  function shapeAtCentre(kind) {                   // a drawing without a pointer: in the middle of the view, a sensible size
+    const d = 40 / view.s, x = view.x, y = view.y, colour = SH_COL[kind === 'text' ? 1 : 0];
+    const s = kind === 'circle' ? { kind, cx: x, cy: y, r: d, colour, size: 1 }
+      : kind === 'ellipse' || kind === 'rect' ? { kind, x0: x - 1.5 * d, y0: y - d, x1: x + 1.5 * d, y1: y + d, colour, size: 1 }
+      : kind === 'arrow' ? { kind, x0: x - 2 * d, y0: y + d, x1: x, y1: y, colour, size: 1 }
+      : { kind, x, y, colour, size: 1, label: '' };
+    if (kind !== 'text' && kind !== 'pin') s.label = '';
+    addShape(s);
+  }
+  function openKeys() {
+    const m = $('#keys'), back = document.activeElement;
+    m.hidden = false; m.querySelector('.dialog').focus();
+    const close = () => { m.hidden = true; (back && document.contains(back) ? back : canvas).focus(); };
+    $('#keysOk').onclick = close;
+    m.onclick = (e) => { if (e.target === m) close(); };
+    m.onkeydown = (e) => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); e.stopPropagation(); close(); } };
+  }
+  const TOOLKEY = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow', p: 'pin' };
   window.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { if (e.target.matches('input, textarea')) return; e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
@@ -1057,13 +1385,37 @@
     if (e.key === 'Escape') {                     // must work even with focus on a radio, checkbox or the label
       const exp = $('#export');                   // field inside the export dialog or the drawing editor (C-27)
       if (!exp.hidden) { if (!jobRunning) { exp.hidden = true; $('#exportBtn').focus(); } return; }
-      if (draft) draft = null; else if (editing) closeEditor(); else if (picks.size) clearPicks(); else select(null);
+      if (draft) draft = null; else if (editing) closeEditor(); else if (picks.size || shapePicks.size) clearPicks(); else select(null);
       redraw();
       return;
     }
     if (e.target.matches('input, select, textarea')) return;
     const k = e.key.toLowerCase();
+    if (mod && k === 'd') { e.preventDefault(); if (editing) duplicate(editing); else duplicatePicks(); return; }
+    if (mod && k === 'c' && editing) { e.preventDefault(); clipboard = copyOf(editing, 0, 0); toast('Copied · ' + (MAC ? '⌘V' : 'Ctrl+V') + ' pastes it at the pointer'); return; }
+    if (mod && k === 'v') { e.preventDefault(); paste(); return; }
+    const NUDGE = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+    if (NUDGE[k] && editing && !mod) {           // one screen pixel, ten with Shift; one undo step with the rest of the edit
+      e.preventDefault();
+      const step = (e.shiftKey ? 10 : 1) / view.s;
+      translate(editing, NUDGE[k][0] * step, NUDGE[k][1] * step);
+      placeEditor(); save(); redraw();
+      return;
+    }
+    if (NUDGE[k] && shapePicks.size && !mod) {   // the picked drawings together: a run of presses is one undo step
+      e.preventDefault();
+      const step = (e.shiftKey ? 10 : 1) / view.s;
+      if (nudgeBefore == null) nudgeBefore = snap();
+      for (const s of shapePicks) translate(s, NUDGE[k][0] * step, NUDGE[k][1] * step);
+      clearTimeout(nudgeT); nudgeT = setTimeout(endNudge, 800);
+      save(); redraw();
+      return;
+    }
     if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+    else if (e.key === '?') { e.preventDefault(); openKeys(); }
+    else if (k === 'n' && !mod) { e.preventDefault(); stepName(e.shiftKey ? -1 : 1); }
+    else if ((e.key === ']' || e.key === '[') && !mod) { e.preventDefault(); stepShape(e.key === ']' ? 1 : -1); }
+    else if (k === 'enter' && !editing && !draft && SHAPE_TOOLS.includes(tool)) { e.preventDefault(); shapeAtCentre(tool); }
     else if (k === 'enter') closeOutline();
     else if (k === 'f') fit();
     else if (k === '1') flyTo(view.x, view.y, 1);
@@ -1071,7 +1423,7 @@
     else if (k === 'l') { const on = !set.crater; for (const l of LAYERS5) { set[l] = on; $('#l-' + l).checked = on; } syncLettered(); save(); redraw(); }
     else if (k === '+' || k === '=') zoomAt(VW / 2, VH / 2, 1.5);
     else if (k === '-') zoomAt(VW / 2, VH / 2, 1 / 1.5);
-    else if ((k === 'backspace' || k === 'delete') && !editing && picks.size) hidePicks();
+    else if ((k === 'backspace' || k === 'delete') && !editing && (picks.size || shapePicks.size)) hidePicks();
     else if ((k === 'backspace' || k === 'delete') && editing) { const s = editing, i = E.shapes.indexOf(s); closeEditor(); change(() => { if (i >= 0) E.shapes.splice(i, 1); }); }
     else if (TOOLKEY[k] && !mod) setTool(TOOLKEY[k]);
   });
@@ -1102,14 +1454,13 @@
     const row = document.createElement('div');
     row.className = 'colours layercol'; row.id = 'layerCol'; row.dataset.layer = l;
     row.setAttribute('role', 'group'); row.setAttribute('aria-label', btn.getAttribute('aria-label'));
-    row.innerHTML = [...new Set([base, LABEL, ...SH_COL])].map((c) => `<button data-c="${c}" style="background:${c}" class="${layerColour(l) === c ? 'on' : ''}" aria-label="${c}${c === base ? ' (default)' : ''}"></button>`).join('');
-    row.querySelectorAll('button').forEach((b) => b.onclick = () => {
-      if (b.dataset.c === base) delete set.colours[l]; else set.colours[l] = b.dataset.c;
-      row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-      syncLayerColours(); save(); redraw();
+    row.innerHTML = colourRow([...new Set([base, LABEL, ...SH_COL])], layerColour(l), (c) => c + (c === base ? ' (default)' : ''));
+    wireColours(row, (c, final) => {
+      if (c === base) delete set.colours[l]; else set.colours[l] = c;
+      syncLayerColours(); if (final) save(); redraw();
     });
     btn.closest('.row').after(row); btn.setAttribute('aria-expanded', 'true');
-    row.querySelector('.on, button').focus();
+    (row.querySelector('button.on') || row.querySelector('button')).focus();
   });
   syncLayerColours();
   document.querySelectorAll('#night button').forEach((b) => b.onclick = () => {
@@ -1131,6 +1482,27 @@
   $('#layersHead').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleLayers(); } };
   $('#fitBtn').onclick = fit;
   $('#oneBtn').onclick = () => flyTo(view.x, view.y, 1);
+
+  // ------------------------------------------------------------ hidden names: how many, and the list to bring them back
+  function showHidden() {
+    const n = hiddenSet.size, row = $('#hiddenRow'), list = $('#hiddenList'), btn = $('#hiddenOpen');
+    $('#n-hidden').textContent = n;
+    row.hidden = !n;
+    if (!n) { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    if (list.hidden) return;
+    const byName = new Map(FE.map((f) => [f.n, f])), names = [...hiddenSet].sort((a, b) => a.localeCompare(b));
+    list.innerHTML = `<ul>${names.map((nm) => `<li><button type="button" class="linkish go" data-n="${esc(nm)}"${byName.has(nm) ? '' : ' disabled'} title="${byName.has(nm) ? 'Fly there' : 'Not in this picture'}">${esc(nm)}</button>`
+      + `<button type="button" class="show" data-n="${esc(nm)}" aria-label="Show ${esc(nm)} again">Show</button></li>`).join('')}</ul>`
+      + (n > 1 ? `<button type="button" class="show all" id="hiddenAll">Show all ${n}</button>` : '');
+    list.querySelectorAll('.show[data-n]').forEach((b) => b.onclick = () => { change(() => hiddenSet.delete(b.dataset.n)); toast(`“${b.dataset.n}” shown again · ⌘Z undoes`); });
+    list.querySelectorAll('.go').forEach((b) => b.onclick = () => { const f = byName.get(b.dataset.n); if (f) { flyToFeature(f); select(f); } });
+    if ($('#hiddenAll')) $('#hiddenAll').onclick = () => { change(() => hiddenSet.clear()); toast(`${n} names shown again · ⌘Z undoes`); };
+  }
+  $('#hiddenOpen').onclick = () => {
+    const list = $('#hiddenList'); list.hidden = !list.hidden;
+    $('#hiddenOpen').setAttribute('aria-expanded', String(!list.hidden));
+    showHidden(); redraw();
+  };
 
   // ------------------------------------------------------------ export (runs lunaratlas.py export)
   let jobRunning = false;
@@ -1156,10 +1528,11 @@
         <label class="opt"><input type="radio" name="sc" value="half"><span>1:2<small>half size</small></span></label>
         <label class="opt"><input type="radio" name="sc" value="max" ${DEF.max_size > 0 ? 'checked' : ''}><span>Longest side<small><input type="number" id="maxSide" value="${DEF.max_size > 0 ? DEF.max_size : 4096}" min="256" step="256" class="num"> px</small></span></label>
       </div></fieldset>
-      <fieldset><legend>Format</legend><div class="opts">
+      <fieldset><legend>Format</legend><div class="opts four">
         <label class="opt"><input type="radio" name="fmt" value="tiff" ${fmt0 === 'tiff' ? 'checked' : ''}><span>TIFF<small>16-bit</small></span></label>
         <label class="opt"><input type="radio" name="fmt" value="png" ${fmt0 === 'png' ? 'checked' : ''}><span>PNG<small>16-bit</small></span></label>
         <label class="opt"><input type="radio" name="fmt" value="jpg" ${fmt0 === 'jpg' ? 'checked' : ''}><span>JPEG<small>8-bit, quality 92</small></span></label>
+        <label class="opt"><input type="radio" name="fmt" value="svg"><span>SVG<small>markings only, vector</small></span></label>
       </div></fieldset>
       <fieldset><legend>Include</legend><div class="checks">
         <label><input type="checkbox" id="xNames" checked> Names (as in Layers)</label>
@@ -1167,7 +1540,9 @@
         <label><input type="checkbox" id="xGrid" ${on('grid')}> Lat/lon grid</label>
         <label><input type="checkbox" id="xMine" ${on('drawings')}> My drawings and measurements (${E.shapes.length})</label>
         <label><input type="checkbox" id="xInfo" ${on('info')}> Info block (date, scale bar, north)</label>
+        <label class="xtitle"><span>Title in the info block</span><input type="text" id="xTitle" maxlength="120" value="${esc(E.title || '')}" placeholder="e.g. Moon, 25 September, from my garden"></label>
         <label><input type="checkbox" id="xNorth"> North up, east right <small>(turns the picture; not with the current view)</small></label>
+        <label><input type="checkbox" id="xOver"> Only the markings, on transparency <small>(to lay over your photo in an editor; PNG or TIFF)</small></label>
       </div></fieldset>
       <div class="outsize"><span>Output</span><b id="outSize"></b></div>
       <div class="progress" id="xProg" hidden><div class="bar"><div></div></div><pre id="xLog"></pre></div>
@@ -1207,6 +1582,12 @@
                   layers: LAYERS5.filter(shown), rims: $('#xRims').checked, grid: $('#xGrid').checked,
                   drawings: $('#xMine').checked, info: $('#xInfo').checked, night: set.night, min_px: set.minPx, font_scale: set.fs, font: set.font };
       if (north) o.north_up = true;
+      const svg = fmt === 'svg', overBox = $('#xOver');
+      overBox.disabled = svg; if (svg) overBox.checked = false;   // an SVG is always the markings alone
+      const over = overBox.checked, jpg = el.querySelector('[name=fmt][value=jpg]');
+      jpg.disabled = over;                         // a JPEG has no transparency
+      if (over && jpg.checked) { el.querySelector('[name=fmt][value=png]').checked = true; o.format = 'png'; }
+      if (over) o.overlay = true;
       if (reg === 'view') {
         w = vr[2] - vr[0]; h = vr[3] - vr[1]; o.region = 'view'; o.box = [vr[0], vr[1], w, h];
         const x0 = pyRound(vr[0]), y0 = pyRound(vr[1]);     // as export_command rounds it, then cut to the picture
@@ -1224,13 +1605,17 @@
       }
       const s = sc === 'half' ? 0.5 : sc === 'max' ? Math.min(1, o.max_size / Math.max(w, h)) : 1;
       const ow = Math.max(1, pyRound(w * s)), oh = Math.max(1, pyRound(h * s));
-      $('#outSize').textContent = `${ow} × ${oh} px${north ? (M ? ' · turned north up' : ' · before the turn: the canvas grows to hold it') : ''} · ${fmt === 'jpg' ? 'JPEG' : '16-bit ' + fmt.toUpperCase()}`;
+      $('#outSize').textContent = `${ow} × ${oh} px${north ? (M ? ' · turned north up' : ' · before the turn: the canvas grows to hold it') : ''} · ${o.format === 'jpg' ? 'JPEG' : svg ? 'SVG, the markings as vector graphics' : '16-bit ' + o.format.toUpperCase()}${over ? ' with transparency, markings only' : ''}`;
       const box = reg === 'view' ? vr.slice() : clipped && !M ? clipped
         : reg === 'feature' && selected ? [selected.x - w / 2, selected.y - h / 2, selected.x + w / 2, selected.y + h / 2] : [0, 0, A.width, A.height];
       schedulePreview(box, s, o);
       return o;
     };
     el.querySelectorAll('input').forEach((i) => i.addEventListener('input', opts));
+    const xt = $('#xTitle');                       // kept with the photo, like the drawings: the command line uses it too
+    xt.addEventListener('input', () => { const t = xt.value.replace(/\s+/g, ' ').trim(); if (t) E.title = t; else delete E.title; save(); });
+    const syncTitle = () => { xt.disabled = !$('#xInfo').checked; };
+    $('#xInfo').addEventListener('change', syncTitle); syncTitle();
     opts();
     $('#xCancel').onclick = () => { if (!jobRunning) closeExport(); };
     el.onclick = (e) => { if (e.target === el && !jobRunning) closeExport(); };
@@ -1305,6 +1690,40 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { close(); chip.focus(); } });
   }
 
+  // ------------------------------------------------------------ how the photo was positioned (a chip in the status bar)
+  // terrain matches and their rms, or "placed by hand" with its landmarks: how far the names can be trusted
+  function showFit() {
+    const q = A.quality || {}, chip = $('#fitchip'), pop = $('#fitPop'), km = (px) => (px * A.km_per_px).toFixed(2);
+    if (!(q.rms_px >= 0) || !q.matches) { chip.hidden = true; return; }
+    const hand = !!q.manual;
+    chip.querySelector('span').textContent = hand ? `Placed by hand · ${q.matches} landmarks · ${(+q.rms_px).toFixed(1)} px`
+      : `${q.matches} matches · ${(+q.rms_px).toFixed(2)} px`;
+    chip.classList.toggle('hand', hand);
+    chip.title = 'How this photo was positioned, and how closely';
+    chip.hidden = false;
+    const close = () => { pop.hidden = true; chip.setAttribute('aria-expanded', 'false'); redraw(); };
+    chip.onclick = (e) => {
+      e.stopPropagation();
+      if (!pop.hidden) { close(); return; }
+      pop.innerHTML = `<button class="close" aria-label="Close"><svg width="16" height="16"><use href="#i-x"/></svg></button>
+        <h4>${hand ? 'Placed by hand' : 'Found by its terrain'}</h4>` + (hand
+        ? `<p>This photo was placed from landmarks you named, not found by LunarAtlas. They agree within ${(+q.rms_px).toFixed(1)} px
+           (${km(q.rms_px)} km) rms; names far from them may be further out.</p>
+           <table>${(q.landmarks || []).map((m) => `<tr><td>${esc(m.name)}</td><td>${(+m.residual_px).toFixed(1)} px</td></tr>`).join('')}</table>`
+        : `<p>${q.matches} patches of terrain matched the lit relief, within ${(+q.rms_px).toFixed(2)} px (${km(q.rms_px)} km) rms.
+           That is how closely names sit on the sunlit side; on the night side they are extrapolated and can be a few pixels out.</p>`);
+      pop.hidden = false;
+      const r = chip.getBoundingClientRect();
+      pop.style.left = Math.max(14, Math.min(r.left, VW - pop.offsetWidth - 14)) + 'px';
+      chip.setAttribute('aria-expanded', 'true');
+      pop.querySelector('.close').onclick = close;
+      pop.querySelector('.close').focus();
+      redraw();
+    };
+    document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target)) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { close(); chip.focus(); } });
+  }
+
   // the export's look in small: the same drawing code on a small canvas, names and lines scaled as in the output
   let prevT = null;
   function schedulePreview(box, outScale, o) {
@@ -1315,26 +1734,100 @@
       tilesIdle = loadingTiles ? () => renderPreview(box, outScale, o) : null;
     }, 30);
   }
+  // the export's info block in the preview: atlas_render.info_block, in preview px (every length times the font
+  // scale already in preview px), with the rows the export writes (data.json "info") and the title from the dialog
+  let previewReserved = [];
+  function infoLayout(fsP, kmPx) {
+    const I = A.info || {}, title = E.title || null;
+    const rows = [title, I.date, I.sky, I.optics, `${kmPx.toFixed(2)} km/px`].filter(Boolean);
+    const pad = 12 * fsP, gap = 6 * fsP, size = Math.max(8, Math.round(13 * fsP)), big = Math.max(9, Math.round(15 * fsP));
+    const nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+    const barKm = Math.max(...nice.filter((n) => n / kmPx <= 170 * fsP), nice[0]), bar = barKm / kmPx, arrow = 30 * fsP;
+    const tw = rows.map((t, i) => { ctx.font = fontStr(i === 0 && title ? 600 : 450, i === 0 && title ? big : size, false); return ctx.measureText(t).width; });
+    const width = Math.max(Math.max(...tw), bar + 50 * fsP) + 2 * pad + 2 * arrow + 30 * fsP;
+    const height = Math.max(pad * 2 + rows.length * (size + gap) + (title ? big - size : 0) + 26 * fsP, 2 * arrow + 2 * pad + 24 * fsP);
+    const x0 = 24 * fsP, y1 = VH - 24 * fsP;
+    return { rows, title, pad, gap, size, big, barKm, bar, arrow, width, height, x0, y0: y1 - height, y1 };
+  }
+  function drawInfo(L, fsP, Am) {
+    const white = 'rgba(240,240,240,0.96)';
+    ctx.save();
+    ctx.fillStyle = 'rgba(12,14,18,0.59)'; ctx.fillRect(L.x0, L.y0, L.width, L.height);
+    ctx.fillStyle = white; ctx.strokeStyle = white; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    let y = L.y0 + L.pad;
+    L.rows.forEach((t, i) => {
+      const sz = i === 0 && L.title ? L.big : L.size;
+      y += sz * 0.72 / 2 + L.gap / 2;
+      ctx.font = fontStr(i === 0 && L.title ? 600 : 450, sz, false); ctx.fillText(t, L.x0 + L.pad, y + sz * 0.72 / 2);
+      y += sz * 0.72 / 2 + L.gap;
+    });
+    const by = L.y1 - L.pad - 6 * fsP, bx = L.x0 + L.pad;
+    ctx.lineWidth = Math.max(1, 2 * fsP); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + L.bar, by); ctx.stroke();
+    ctx.lineWidth = Math.max(1, 1.5 * fsP);
+    for (const xx of [bx, bx + L.bar]) { ctx.beginPath(); ctx.moveTo(xx, by - 5 * fsP); ctx.lineTo(xx, by + 5 * fsP); ctx.stroke(); }
+    ctx.font = fontStr(450, L.size, false); ctx.fillText(`${L.barKm} km`, bx + L.bar + 8 * fsP, by + L.size * 0.72 / 2);
+    const cx = L.x0 + L.width - L.pad - L.arrow - 10 * fsP, cy = L.y0 + L.height / 2;
+    ctx.lineWidth = Math.max(1, 1.6 * fsP); ctx.textAlign = 'center';
+    for (const [vx, vy, name] of [[0, 1, 'N'], [1, 0, 'E']]) {
+      let dx = Am[0][0] * vx + Am[0][1] * vy, dy = Am[1][0] * vx + Am[1][1] * vy; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+      const tx = cx + dx * L.arrow, ty = cy + dy * L.arrow, a = Math.atan2(dy, dx), h = 6 * fsP;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tx - h * Math.cos(a - 0.5), ty - h * Math.sin(a - 0.5)); ctx.lineTo(tx, ty); ctx.lineTo(tx - h * Math.cos(a + 0.5), ty - h * Math.sin(a + 0.5)); ctx.stroke();
+      ctx.font = fontStr(600, L.size, false); ctx.fillText(name, tx + dx * 10 * fsP, ty + dy * 10 * fsP + L.size * 0.72 / 2);
+    }
+    ctx.restore();
+  }
+  // atlas_geo.north_up_matrix: the 2x2 map that turns lunar north straight up and east right, never mirrored
+  function northUpMatrix() {
+    const n = [G.A[0][1], G.A[1][1]];
+    const rot = ((-Math.PI / 2 - Math.atan2(n[1], n[0]) + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    const c = Math.cos(rot), s = Math.sin(rot), R = [[c, -s], [s, c]];
+    const mirror = R[0][0] * G.A[0][0] + R[0][1] * G.A[1][0] < 0;
+    return mirror ? [[-R[0][0], -R[0][1]], [R[1][0], R[1][1]]] : R;
+  }
+  const mul = (P, Q) => [[P[0][0] * Q[0][0] + P[0][1] * Q[1][0], P[0][0] * Q[0][1] + P[0][1] * Q[1][1]],
+                         [P[1][0] * Q[0][0] + P[1][1] * Q[1][0], P[1][0] * Q[0][1] + P[1][1] * Q[1][1]]];
   function renderPreview(box, outScale, o) {
     const cv = $('#xPrev'); if (!cv) return;
-    const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]), k = Math.min(176 / bw, 132 / bh), q = 2;
-    cv.width = Math.max(1, Math.round(bw * k * q)); cv.height = Math.max(1, Math.round(bh * k * q));
+    const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]), q = 2;
+    // north up: the canvas grows to hold the turned picture, as the export's does (atlas_geo.north_up)
+    const M = o.north_up ? northUpMatrix() : null;
+    const tb = M ? [[0, 0], [bw, 0], [bw, bh], [0, bh]].map(([x, y]) => [M[0][0] * x + M[0][1] * y, M[1][0] * x + M[1][1] * y]) : null;
+    const tw = M ? Math.max(...tb.map((p) => p[0])) - Math.min(...tb.map((p) => p[0])) : bw;
+    const th = M ? Math.max(...tb.map((p) => p[1])) - Math.min(...tb.map((p) => p[1])) : bh;
+    const k = Math.min(176 / tw, 132 / th);
+    cv.width = Math.max(1, Math.round(tw * k * q)); cv.height = Math.max(1, Math.round(th * k * q));
     cv.style.width = cv.width / q + 'px'; cv.style.height = cv.height / q + 'px';
+    const flat = M ? document.createElement('canvas') : cv;     // turned: drawn flat first, then turned onto the preview
+    if (M) { flat.width = Math.max(1, Math.round(bw * k * q)); flat.height = Math.max(1, Math.round(bh * k * q)); }
     const keep = { ctx, VW, VH, dpr, placed, view: { ...view }, set: { ...set } };
+    let info = null;
     try {
-      ctx = cv.getContext('2d'); VW = cv.width; VH = cv.height; dpr = 1; offscreen = true;
+      ctx = flat.getContext('2d'); VW = flat.width; VH = flat.height; dpr = 1; offscreen = true;
       view.s = k * q; view.x = (box[0] + box[2]) / 2; view.y = (box[1] + box[3]) / 2;
       const f = view.s / (outScale || 1);                 // preview px per output px
       Object.assign(set, { grid: o.grid, rims: o.rims, mine: o.drawings, minPx: keep.set.minPx * f, fs: keep.set.fs * f });
       if (!o.names) for (const l of LAYERS5) set[l] = false;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
+      if (o.info && !M) { info = infoLayout(set.fs, A.km_per_px / view.s); previewReserved = [[info.x0, info.y0, info.x0 + info.width, info.y1]]; }
       drawTiles(); drawGrid(); drawLabels(); drawGridLabels();
       if (set.mine) for (const sh of E.shapes) drawShape(sh);
+      if (info) drawInfo(info, set.fs, G.A);
+      if (M) {                                            // the flat picture turned onto the preview, corners black
+        ctx = cv.getContext('2d'); VW = cv.width; VH = cv.height;
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
+        ctx.setTransform(M[0][0], M[1][0], M[0][1], M[1][1], VW / 2, VH / 2);
+        ctx.drawImage(flat, -flat.width / 2, -flat.height / 2);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (o.info) drawInfo(infoLayout(set.fs, A.km_per_px / view.s), set.fs, mul(M, G.A));   // upright, in the turned frame
+      }
     } finally {
-      ({ ctx, VW, VH, dpr, placed } = keep); offscreen = false;
+      ({ ctx, VW, VH, dpr, placed } = keep); offscreen = false; previewReserved = [];
       Object.assign(view, keep.view); Object.assign(set, keep.set);
     }
+    const cap = cv.parentNode && cv.parentNode.querySelector('span');
+    if (cap) cap.textContent = M ? 'Preview · turned (names are set upright in the export)' : 'Preview';
   }
 
   // ------------------------------------------------------------ misc + start
@@ -1362,7 +1855,10 @@
     if (st.night) { set.night = st.night; document.querySelectorAll('#night button').forEach((x) => x.classList.toggle('on', x.dataset.v === st.night)); }
     if (Array.isArray(st.layers)) { for (const l of LAYERS5) { set[l] = st.layers.includes(l); $('#l-' + l).checked = set[l]; } syncLettered(); }
     for (const k of ['grid', 'rims']) if (typeof st[k] === 'boolean') { set[k] = st[k]; $('#l-' + k).checked = st[k]; }
-    if (st.colours && typeof st.colours === 'object') { set.colours = { ...st.colours }; syncLayerColours(); }
+    if (st.colours && typeof st.colours === 'object') {
+      set.colours = Object.fromEntries(Object.entries(st.colours).filter(([k, c]) => LAYERS5.includes(k) && hex(c)));
+      syncLayerColours();
+    }
   }
   function applyHash() {
     const h = new URLSearchParams(location.hash.slice(1));
@@ -1378,9 +1874,10 @@
     redraw();
   }
   window.addEventListener('hashchange', applyHash);
-  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, view, render, hitFeature };   // for tests/viewer_selftest.js
+  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature };   // for tests/viewer_selftest.js
   resize();
   showGate();
+  showFit();
   fetch('/edits').then((r) => r.json()).then((e) => {
     try {
       const p = JSON.parse(localStorage.getItem(PENDING) || 'null');
@@ -1391,9 +1888,11 @@
     } catch { /* no storage */ }
     clearPending();
     E = { shapes: Array.isArray(e.shapes) ? e.shapes : [], hidden: [], labels: e.labels || {}, style: e.style || {} };
+    if (typeof e.title === 'string' && e.title) E.title = e.title;
     hiddenSet = new Set(Array.isArray(e.hidden) ? e.hidden : []);
     applyStyle(E.style); syncLettered();
     $('#n-mine').textContent = E.shapes.length;
+    showHidden();
     $('#saveState').textContent = E.shapes.length || hiddenSet.size || Object.keys(E.labels).length ? 'edits loaded' : '';
   }).catch(() => toast('Could not load your edits')).finally(() => {
     sliders(false);

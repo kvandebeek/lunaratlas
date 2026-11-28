@@ -1,4 +1,5 @@
-"""Batch-test LunarAtlas's close-up locate over /Users/kristofvandebeek/Documents/TestImages.
+"""Batch-test LunarAtlas's close-up locate over a folder of test images (--root, else
+_LUNARATLAS_TESTIMAGES, else ~/Documents/TestImages).
 
 Every file in every folder (Originals and every edited variant), in random order across folders, so a quick,
 broad first pass turns up whatever needs fixing sooner rather than finishing one folder at a time. Live progress
@@ -21,7 +22,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, 'lunaratlas'))
 import atlas_geo as ag  # noqa: E402
 
-ROOT = '/Users/kristofvandebeek/Documents/TestImages'
+ROOT = os.environ.get('_LUNARATLAS_TESTIMAGES') or os.path.expanduser('~/Documents/TestImages')   # --root overrides
 LUNARATLAS = os.path.join(REPO, 'lunaratlas', 'lunaratlas.py')
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'testimages_results')
 RESULTS_JSONL = os.path.join(OUT_DIR, 'results.jsonl')
@@ -129,10 +130,13 @@ def already_done(jsonl_path):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--root', help='the test-image folder (default: _LUNARATLAS_TESTIMAGES, else ~/Documents/TestImages)')
     ap.add_argument('--redo', action='store_true', help='ignore results.jsonl and redo everything')
     ap.add_argument('--only', help='only this folder')
     ap.add_argument('--seed', type=int, default=None, help='shuffle seed (default: a fresh random one, printed)')
     a = ap.parse_args()
+    global ROOT
+    ROOT = a.root or ROOT
     os.makedirs(OUT_DIR, exist_ok=True)
     done = {} if a.redo else already_done(RESULTS_JSONL)
     # best-effort live "off truth" hint only, for whichever Originals this run has already touched; the

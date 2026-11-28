@@ -1,0 +1,47 @@
+# The quick check on every push and pull request: Ubuntu only, no reference data downloaded, a few minutes.
+# It runs every test that needs neither the ~150 MB of Moon maps nor a browser (the others skip themselves), and checks
+# that every Python, JavaScript and module file still parses. The whole suite on three systems, with the maps and
+# the GUI in headless Chrome, is test.yml: weekly, and by hand.
+name: Quick
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:                  # a newer push makes an older run of the same branch pointless
+  group: quick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+      LUNARATLAS_PERF_FACTOR: '3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7
+        with:
+          node-version: '22'
+      - name: Dependencies
+        run: python -m pip install --require-hashes -r requirements-ci.lock
+      - name: Everything parses
+        run: |
+          python -m compileall -q lunaratlas tool_settings.py scripts packaging
+          for f in lunaratlas/viewer/*.js lunaratlas/tests/*.js lunaratlas/tests/ui/*.mjs; do node --check "$f"; done
+      - name: Settings and their documentation agree
+        run: |
+          python tool_settings.py --example
+          git diff --exit-code .env.example
+      - name: Tests that need no Moon maps
+        # _LUNARATLAS_NO_DOWNLOAD: nothing is fetched (atlas_geo.download raises SkipTest): the tests that need the maps skip
+        env:
+          _LUNARATLAS_NO_DOWNLOAD: '1'
+        run: python lunaratlas/tests/run_tests.py

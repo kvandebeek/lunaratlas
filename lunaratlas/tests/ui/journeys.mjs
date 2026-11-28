@@ -50,7 +50,7 @@ const J = {
   // ---------------------------------------------------------------- the tool bar
   async tools(b, ok) {
     await openViewer(b);
-    const tools = ['pan', 'measure', 'circle', 'ellipse', 'rect', 'outline', 'text', 'arrow'];
+    const tools = ['pan', 'measure', 'circle', 'ellipse', 'rect', 'outline', 'text', 'pin', 'arrow'];   // Arrow last: the click below must draw nothing
     for (const t of tools) {
       await b.hover(`#tools button[data-tool="${t}"]`);
       const tip = await b.js(`(() => { const t = document.getElementById('tip'); return getComputedStyle(t).display !== 'none' ? t.textContent : ''; })()`);
@@ -59,7 +59,7 @@ const J = {
       const pressed = await b.js(`[...document.querySelectorAll('#tools button[data-tool]')].filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.dataset.tool)`);
       await ok(pressed.length === 1 && pressed[0] === t, `clicking ${t} makes it the one pressed tool (${pressed})`);
     }
-    const keys = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow' };
+    const keys = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow', p: 'pin' };
     await b.clickAt(700, 450); await b.press('Escape');
     for (const [k, t] of Object.entries(keys)) {
       await b.press(k);
@@ -872,6 +872,47 @@ const J = {
     await ok(true, 'its Open button opens it again straight away');
   },
 
+  // Place it by hand: click landmarks in the photo, name them, see the fit and its errors, keep it, the viewer opens
+  async align(b, ok) {
+    await b.goto(BASE + '/align?path=' + encodeURIComponent(args.image));
+    await b.until(`document.getElementById('cv').width > 0 && document.getElementById('names').options.length > 100`, 15000, 'the photo and the names');
+    await ok(true, 'the page shows the photo and offers the names');
+    for (const [i, m] of args.marks.entries()) {
+      const [sx, sy] = await b.js(`(() => { const c = document.getElementById('cv'), r = c.getBoundingClientRect(), k = ${args.width} / c.width;
+        return [r.left + ${m.x} / k * r.width / c.width, r.top + ${m.y} / k * r.height / c.height]; })()`);
+      await b.clickAt(sx, sy);
+      await b.until(`document.querySelectorAll('#marks input').length === ${i + 1}`, 3000, 'a new landmark');
+      await b.type(m.name);
+    }
+    await b.until(`!document.getElementById('fit').hidden`, 15000, 'the fit');
+    const fit = await b.text('#fit');
+    await ok(/agree within/.test(fit) && /close enough/.test(fit), `the fit says how well the landmarks agree ("${fit.split('.')[0]}")`);
+    const res = await b.js(`[...document.querySelectorAll('#marks .res')].map((e) => e.textContent)`);
+    await ok(res.length === args.marks.length && res.every((t) => / px$/.test(t)), `each landmark its error (${res.join(', ')})`);
+    await b.click('#use');
+    await b.until(`location.pathname === '/'`, 60000, 'the viewer');
+    await b.until(ready, 30000, 'the names in the viewer');
+    await ok(true, 'kept, the photo opens in the viewer with its names');
+  },
+
+  // several photos: dropped together they make a queue, named and exported one after the other
+  async queue(b, ok) {
+    await b.goto(BASE + '/app');
+    await b.until(`document.getElementById('folder').textContent.length > 0`, 5000, 'the launcher');
+    await b.chooseFile('#drop', args.images);
+    await b.until(`!document.getElementById('batch').hidden`, 3000, 'the queue');
+    await ok(/2 photos/.test(await b.text('#btitle')), `two photos make a queue ("${await b.text('#btitle')}")`);
+    await ok((await b.js(`document.querySelectorAll('#bqueue li').length`)) === 2, 'a row for each');
+    await b.click('#bgo');
+    await b.until(`/^(Finished|Stopped)/.test(document.getElementById('bsum').textContent)`, 60000, 'the queue to finish');
+    const sum = await b.text('#bsum');
+    await ok(/Finished: 1 exported, 1 not done/.test(sum), `the summary says what happened ("${sum}")`);
+    const rows = await b.js(`[...document.querySelectorAll('#bqueue li')].map((li) => li.className + ':' + li.textContent)`);
+    await ok(rows.some((r) => r.startsWith('exported')) && rows.some((r) => r.startsWith('failed') && /no limb/.test(r)), `each row its result (${rows.join(' | ')})`);
+    await ok(await b.visible('#bretry'), 'the failed one can be tried again');
+    await ok(await b.visible('#bshow'), 'and the exports shown in the file manager');
+  },
+
   async drop(b, ok) {
     await b.goto(BASE + '/app');
     const r = await b.target('#drop');
@@ -889,7 +930,7 @@ const J = {
     await b.click('#cancel');
     await b.chooseFile('#drop', [args.text]);
     await sleep(300);
-    await ok(b.dialogs.some((d) => /TIFF, PNG or JPEG/.test(d)), `a text file is refused with a message ("${b.dialogs.at(-1)}")`);
+    await ok(b.dialogs.some((d) => /TIFF, PNG, JPEG or FITS/.test(d)), `a text file is refused with a message ("${b.dialogs.at(-1)}")`);
     await ok(await b.visible('#drop'), 'and the drop zone stays');
   },
 

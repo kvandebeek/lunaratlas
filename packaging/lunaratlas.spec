@@ -9,6 +9,10 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 SRC = os.path.join(ROOT, 'lunaratlas')
 VERSION = os.environ.get('LUNARATLAS_VERSION', '0.1.0')
 ICONS = os.path.join(SPECPATH, 'icon')                       # the icon set (icon/README.md)
+VERSION_FILE = os.path.join(ROOT, 'build', 'version.txt')    # what the running app knows of its own version
+os.makedirs(os.path.dirname(VERSION_FILE), exist_ok=True)
+with open(VERSION_FILE, 'w') as fh:
+    fh.write(VERSION + '\n')
 
 a = Analysis(
     [os.path.join(SPECPATH, 'launcher.py')],
@@ -17,8 +21,11 @@ a = Analysis(
            for f in os.listdir(os.path.join(SRC, 'viewer')) if os.path.isfile(os.path.join(SRC, 'viewer', f))]
           + [(os.path.join(SRC, 'fonts', fam, f), os.path.join('fonts', fam))          # bundled label fonts (OFL)
              for fam in sorted(os.listdir(os.path.join(SRC, 'fonts'))) if os.path.isdir(os.path.join(SRC, 'fonts', fam))
-             for f in os.listdir(os.path.join(SRC, 'fonts', fam)) if f.endswith(('.ttf', '.txt'))],
+             for f in os.listdir(os.path.join(SRC, 'fonts', fam)) if f.endswith(('.ttf', '.txt'))]
+          + [(os.path.join(SRC, 'quality_thresholds.json'), '.'),           # the calibrated quality limits
+             (VERSION_FILE, '.')],
     hiddenimports=['lunaratlas', 'atlas_app', 'atlas_view', 'atlas_closeup', 'atlas_ephem', 'atlas_geo', 'atlas_names',
+                   'atlas_data', 'atlas_maria', 'atlas_meta', 'atlas_fits', 'atlas_update',
                    'atlas_quality', 'atlas_render', 'atlas_paths', 'atlas_equipment', 'tool_settings', 'certifi'],
     excludes=['tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython', 'pytest', 'unittest.mock'],
     noarchive=False,

@@ -154,6 +154,50 @@ $('#reset').onclick = async () => {
   doc = { telescopes: [], barlows: [], cameras: [], site: null, unused: [], recent: [] };
   render(); renderSite(); await save();
 };
+// ---- the data on this computer: sizes and versions, refresh the names, remove what is optional (atlas_data)
+const human = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : n ? Math.round(n / 1e3) + ' kB' : '—';
+async function loadData() {
+  const rows = await (await fetch('/app/data')).json();
+  const tb = $('#data tbody'); tb.textContent = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    const what = document.createElement('td'); what.textContent = r.name;
+    const use = document.createElement('small'); use.textContent = 'for ' + r.use; what.append(use);
+    const size = document.createElement('td'); size.className = 'n'; size.textContent = r.present ? human(r.bytes) : 'not yet';
+    const ver = document.createElement('td'); ver.textContent = r.version || '';
+    const act = document.createElement('td'); act.className = 'act';
+    const button = (label, body, ask) => {
+      const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = label;
+      b.onclick = async () => {
+        if (ask && !confirm(ask)) return;
+        b.disabled = true; $('#datamsg').textContent = label + '…';
+        try {
+          const res = await fetch('/app/data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(j.error || res.statusText);
+          $('#datamsg').textContent = j.message || 'Done.';
+        } catch (e) { $('#datamsg').textContent = 'Not done: ' + e.message; }
+        loadData().catch(() => {});
+      };
+      return b;
+    };
+    if (r.refreshable) act.append(button('Fetch again', { action: 'refresh', key: r.key }));
+    if (r.removable && r.present && r.bytes) act.append(button(r.key === 'cache' ? 'Empty' : 'Remove', { action: 'remove', key: r.key },
+      r.key === 'cache' ? null : `Remove ${r.name} (${human(r.bytes)})? It is downloaded again when it is needed.`));
+    tr.append(what, size, ver, act); tb.append(tr);
+  }
+}
+loadData().catch((e) => { $('#datamsg').textContent = 'Could not read the data: ' + e.message; });
+const post = (url, obj) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) }).then((r) => r.json());
+// ---- the update notice: off unless ticked
+function showUpdate(u) {
+  $('#updates').checked = !!u.enabled;
+  $('#upmsg').textContent = !u.enabled ? 'Once a day the app asks GitHub which release is the latest. Nothing about you or your photos is sent.'
+    : !u.version ? 'On. This copy runs from the source code, so there is no version to compare.'
+    : u.newer ? `LunarAtlas ${u.latest} is out (this is ${u.version}).` : `On. This is ${u.version}${u.latest ? ', the latest' : ''}.`;
+}
+fetch('/app/update').then((r) => r.json()).then(showUpdate).catch(() => {});
+$('#updates').onchange = (e) => post('/app/update', { enabled: e.target.checked }).then(showUpdate).catch(() => {});
 $('#save').onclick = save;
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 // the launcher stops a while after its last page is gone (browser mode): this page counts too

@@ -38,7 +38,7 @@ def user_dir(kind):
 # launcher's recent-photos list and the CLI's batch mode agree on what counts as an image and what is one of
 # LunarAtlas's own exports (bugs-overview BUG-13: App.recent() used to list every image file, including its own
 # IMAGE_atlas….ext exports, as an unsolved photo).
-IMAGE_EXT = ('.tif', '.tiff', '.png', '.jpg', '.jpeg')
+IMAGE_EXT = ('.tif', '.tiff', '.png', '.jpg', '.jpeg', '.fit', '.fits', '.fts')      # FITS: atlas_fits
 _ATLAS_RE = None
 
 
@@ -175,6 +175,8 @@ def publish(tmp, path):
 # own open() is Unicode-correct on every platform, so read and write the bytes through it instead and hand cv2
 # only the already-open data.
 def cv_imread(path, flag=cv2.IMREAD_COLOR):     # cv2.imread's own default: no flag means "always 3-channel BGR"
+    if os.path.splitext(str(path))[1].lower() in ('.fit', '.fits', '.fts'):
+        return _fits_imread(path, flag)
     try:
         data = np.fromfile(path, np.uint8)      # cv2.imread's own contract: None on any failure, never raises
     except OSError:
@@ -185,6 +187,53 @@ def cv_imread(path, flag=cv2.IMREAD_COLOR):     # cv2.imread's own default: no f
         return cv2.imdecode(data, flag)
     except cv2.error:
         return None
+
+
+def _fits_imread(path, flag):
+    """cv_imread for a FITS image (atlas_fits), honouring the same flags: UNCHANGED as it is (8- or 16-bit), GRAYSCALE
+    and COLOR as 8-bit, REDUCED_* an eighth, quarter or half of the size. None when it cannot be read."""
+    import atlas_fits
+    try:
+        im = atlas_fits.read(path)
+    except (ValueError, OSError):
+        return None
+    reduce = {cv2.IMREAD_REDUCED_COLOR_2: 2, cv2.IMREAD_REDUCED_COLOR_4: 4, cv2.IMREAD_REDUCED_COLOR_8: 8,
+              cv2.IMREAD_REDUCED_GRAYSCALE_2: 2, cv2.IMREAD_REDUCED_GRAYSCALE_4: 4, cv2.IMREAD_REDUCED_GRAYSCALE_8: 8}.get(flag)
+    if reduce:
+        im = cv2.resize(im, (max(1, im.shape[1] // reduce), max(1, im.shape[0] // reduce)), interpolation=cv2.INTER_AREA)
+    if flag == cv2.IMREAD_UNCHANGED or flag == -1:
+        return im
+    if flag & cv2.IMREAD_ANYDEPTH == 0 and im.dtype != np.uint8:
+        im = (im // 257).astype(np.uint8)
+    gray = flag in (cv2.IMREAD_GRAYSCALE, cv2.IMREAD_REDUCED_GRAYSCALE_2, cv2.IMREAD_REDUCED_GRAYSCALE_4,
+                    cv2.IMREAD_REDUCED_GRAYSCALE_8)
+    if gray and im.ndim == 3:
+        im = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+    elif not gray and im.ndim == 2:
+        im = cv2.cvtColor(im, cv2.COLOR_GRAY2BGR)
+    return im
+
+
+def app_version():
+    """The packaged app's version (version.txt, written by the build), or None from a checkout."""
+    try:
+        with open(os.path.join(HERE, 'version.txt'), encoding='utf-8') as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
+
+
+def image_size(path):
+    """(width, height) of a photo from its header (FITS included), without decoding it."""
+    if os.path.splitext(str(path))[1].lower() in ('.fit', '.fits', '.fts'):
+        import atlas_fits
+        s = atlas_fits.size(path)
+        if s is None:
+            raise OSError(f'{os.path.basename(path)} is not a FITS image LunarAtlas reads')
+        return s
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.size
 
 
 def cv_imwrite(path, img, params=()):

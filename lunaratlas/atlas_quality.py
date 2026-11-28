@@ -20,21 +20,28 @@ import cv2
 import numpy as np
 
 R_MOON = 1737.4
-from atlas_paths import DATA  # noqa: E402
-THRESHOLDS_FILE = os.path.join(DATA, 'quality_thresholds.json')
-# provisional, lenient limits (only extreme images are refused) until data/quality_thresholds.json is written
-# from the user's labels by experiments/quality/calibrate.py
+from atlas_paths import DATA, HERE  # noqa: E402
+THRESHOLDS_FILE = os.path.join(DATA, 'quality_thresholds.json')      # your own calibration (calibrate.py --write) wins
+SHIPPED_THRESHOLDS = os.path.join(HERE, 'quality_thresholds.json')   # the calibration that ships with LunarAtlas:
+                                                                     # 80 photos labelled 2026-09-28 (calibrate.py)
+# the lenient last resort (only extreme images are refused) when neither file can be read; a limit of None in a
+# calibration means "this measure is not used", as calibrate.py decided for it
 PROVISIONAL = dict(version='provisional', saturated_largest_patch=0.02, edge_width_px=16.0, undershoot=0.2,
                    overshoot=0.9, mare_noise=0.1, jpeg_blocking=1.6, posterisation=0.5, chroma=None, fringe_rel=None)
 
 
 def thresholds():
-    try:
-        with open(THRESHOLDS_FILE) as fh:
-            t = json.load(fh)
-        return dict(PROVISIONAL, **t) if isinstance(t, dict) else dict(PROVISIONAL)
-    except (OSError, ValueError):
-        return dict(PROVISIONAL)
+    """The quality limits in effect: data/quality_thresholds.json, else the calibration shipped with the code, else
+    PROVISIONAL. A damaged file counts as no file."""
+    for path in (THRESHOLDS_FILE, SHIPPED_THRESHOLDS):
+        try:
+            with open(path) as fh:
+                t = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(t, dict):
+            return dict(PROVISIONAL, **t)
+    return dict(PROVISIONAL)
 
 
 def verdict(q, t=None):
