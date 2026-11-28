@@ -9,7 +9,9 @@ This is the design decision everything else follows from. Across a batch of 590+
 **zero** cases of "positioned confidently, but more than 1° from the truth". When the evidence is not
 there, LunarAtlas says it cannot place the photo.
 
-The cost is that some legitimate photos are refused.
+The cost is that some legitimate photos are refused. For those you can place the photo yourself from
+landmarks you recognise (`lunaratlas.py align`, or **Place it by hand** in the app); it is then marked as
+positioned by hand, never passed off as found.
 
 ## Long focal lengths
 

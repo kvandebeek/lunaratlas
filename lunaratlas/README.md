@@ -181,6 +181,10 @@ image", goes back.
 
 The packaged app (see [`packaging/`](../packaging/README.md)) is this launcher with Python and the libraries built in.
 
+## Positioning by hand (`align`)
+
+`align IMAGE NAME@X,Y …` (and the app's Place it by hand) fits `atlas_geo.fit_landmarks`: the landmarks' lat/lon are projected from the sub-observer point (the capture time's, else a 1° then 0.1° search within ±8° from four landmarks; with three, (0, 0)) and matched to their image px by a similarity, with and without a mirror (complex least squares). It prints each landmark's residual; `--save` keeps it only within 1 % of the radius (`--force`), with `quality.manual`, the landmarks and the rms in the sidecar and a gate line that says "positioned by hand".
+
 ## How positioning works (full disks)
 
 1. **Limb:** a RANSAC circle through the sharp sunlit edge.

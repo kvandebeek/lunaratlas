@@ -646,3 +646,55 @@ class CopyEdits(S.TempDir):
         again = S.run_main('batch', self.tmp, '--edits-from', self.a, '--max-size', '300', '--format', 'jpg', '--skip-existing')[1]
         self.assertEqual(again.count('is already current'), 2, again)
 
+
+class AlignByHand(S.TempDir):
+    """A photo the automatic search refuses, placed from landmarks a person names and points at."""
+
+    MARKS = ['Copernicus', 'Tycho', 'Plato', 'Ptolemaeus', 'Aristoteles', 'Langrenus']
+
+    def setUp(self):
+        super().setUp()
+        self.img, self.truth = S.moon_image(self.tmp, 'hand.tif', theta=-75.0, mirror=True)
+        os.remove(ag.sidecar_path(self.img))                       # not positioned: as if the search had refused it
+        feats = {f['name']: f for f in la.load_features(S.quiet, sites=False)}
+        rng = np.random.default_rng(3)
+        self.args = []
+        for n in self.MARKS:
+            x, y, _ = self.truth.to_image(feats[n]['lat'], feats[n]['lon'])
+            dx, dy = rng.normal(0, 1.0, 2)                         # a click is a pixel or so off
+            self.args.append(f'{n}@{float(x) + dx:.1f},{float(y) + dy:.1f}')
+
+    def test_a_fit_is_shown_first_and_kept_only_when_asked(self):
+        code, out = S.run_main('align', self.img, *self.args)
+        self.assertIsNone(code, out)
+        self.assertIn('not saved', out)
+        self.assertFalse(os.path.exists(ag.sidecar_path(self.img)))
+        code, out = S.run_main('align', self.img, *self.args, '--save')
+        self.assertIsNone(code, out)
+        geo, side = ag.load_geo(self.img)
+        self.assertIsNotNone(geo)
+        self.assertTrue(side['quality']['manual'])
+        self.assertEqual(len(side['quality']['landmarks']), 6)
+        self.assertIn('positioned by hand', side['quality_gate']['line'])
+        self.assertAlmostEqual(geo.radius_px / self.truth.radius_px, 1, delta=0.01)
+        self.assertEqual(geo.mirrored, self.truth.mirrored)
+        x, y, _ = geo.to_image(-43.31, -11.22)                     # Tycho, where the photo has it
+        X, Y, _ = self.truth.to_image(-43.31, -11.22)
+        self.assertLess(math.hypot(float(x - X), float(y - Y)), 3)
+        self.assertIn('positioned by hand', S.run_main('info', self.img)[1])
+        self.assertIn('labels placed', S.run_main('export', self.img, '--max-size', '300', '--format', 'jpg')[1],
+                      'and it exports like any other photo')
+
+    def test_landmarks_that_disagree_are_not_kept(self):
+        bad = self.args[:5] + ['Langrenus@10,10']                  # one landmark put in the wrong place
+        code, _ = S.run_main('align', self.img, *bad, '--save')
+        self.assertIn('disagree', str(code))
+        self.assertFalse(os.path.exists(ag.sidecar_path(self.img)))
+        self.assertIsNone(S.run_main('align', self.img, *bad, '--save', '--force')[0], '--force keeps it all the same')
+
+    def test_what_is_refused(self):
+        self.assertIn('NAME@X,Y', str(S.run_main('align', self.img, 'Tycho')[0]))
+        self.assertIn('no feature named', str(S.run_main('align', self.img, *self.args[:2], 'Nowhere@1,2')[0]))
+        self.assertIn('at least 3', str(S.run_main('align', self.img, *self.args[:2])[0]))
+        self.assertIn('far side', str(S.run_main('align', self.img, *self.args[:3], 'Hertzsprung@5,5')[0]))
+

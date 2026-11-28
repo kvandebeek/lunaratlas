@@ -203,6 +203,67 @@ def similarity(cx, cy, R, theta_deg, mirror):
     return R * rot, np.array([cx, cy], float)
 
 
+# ---------------------------------------------------------------- positioning by hand, from landmarks
+MIN_LANDMARKS = 3
+LIBRATION_SEARCH = 8.0          # degrees: the sub-observer point is never further from (0, 0) than this
+
+
+def _fit_similarity(sky, img):
+    """The best image = a * sky + b, in complex numbers, with and without a mirror: (A 2x2, t, residuals px)."""
+    zs = sky[:, 0] + 1j * sky[:, 1]
+    zi = img[:, 0] + 1j * img[:, 1]
+    best = None
+    for mirror in (False, True):
+        z = np.conj(zs) if mirror else zs
+        zc, wc = z - z.mean(), zi - zi.mean()
+        a = (np.conj(zc) @ wc) / max(float((np.conj(zc) @ zc).real), 1e-12)
+        b = zi.mean() - a * z.mean()
+        res = np.abs(a * z + b - zi)
+        if best is None or res.mean() < best[2].mean():
+            A = np.array([[a.real, -a.imag], [a.imag, a.real]])
+            if mirror:
+                A = A @ np.diag([1.0, -1.0])
+            best = (A, np.array([b.real, b.imag]), res)
+    return best
+
+
+def fit_landmarks(points, latlons, lat0=None, lon0=None, dist=DIST):
+    """A geometry from landmarks a person has paired: points are image px, latlons their (lat, lon) in degrees. The
+    Moon is fitted as it was seen, from the sub-observer point (lat0, lon0), turned, scaled and maybe mirrored; with
+    no sub-observer point given (no capture time), it is searched within the libration (four landmarks or more;
+    with three it is taken as (0, 0)). Returns (Geometry, residual px per landmark, rms px). A landmark on the far
+    side of that view is an error, not something to fit around."""
+    P = np.asarray(points, float).reshape(-1, 2)
+    L = np.asarray(latlons, float).reshape(-1, 2)
+    if len(P) < MIN_LANDMARKS or len(P) != len(L):
+        raise ValueError(f'at least {MIN_LANDMARKS} landmarks are needed, each with its place in the photo')
+
+    def at(la0, lo0):
+        sx, sy, z = latlon_to_sky(L[:, 0], L[:, 1], la0, lo0, dist)
+        if np.any(z <= 0.02):
+            return None
+        A, t, res = _fit_similarity(np.stack([sx, sy], 1), P)
+        return float(np.sqrt((res ** 2).mean())), A, t, res
+    if lat0 is not None and lon0 is not None:
+        tries = [(lat0, lon0)]
+    elif len(P) < 4:
+        tries = [(0.0, 0.0)]
+    else:                                        # coarse, then fine, around the best
+        grid = np.arange(-LIBRATION_SEARCH, LIBRATION_SEARCH + 0.01, 1.0)
+        coarse = [(a, b, at(a, b)) for a in grid for b in grid]
+        coarse = [c for c in coarse if c[2] is not None]
+        if not coarse:
+            raise ValueError('these landmarks cannot all be on the side of the Moon a photo shows: one is on the far side; check the names')
+        a0, b0, _ = min(coarse, key=lambda c: c[2][0])
+        fine = np.arange(-1.0, 1.01, 0.1)
+        tries = [(a0 + da, b0 + db) for da in fine for db in fine]
+    fits = [(la0, lo0, f) for la0, lo0 in tries if (f := at(la0, lo0)) is not None]
+    if not fits:
+        raise ValueError('a landmark lies on the far side of the Moon as this photo shows it: check the names')
+    la0, lo0, (rms, A, t, res) = min(fits, key=lambda f: f[2][0])
+    return Geometry(float(la0), float(lo0), A, t, dist=dist), res, rms
+
+
 # ---------------------------------------------------------------- reference map
 def https_check(url):
     """Raise unless url is https and its host is one this program downloads from. The one place this check is

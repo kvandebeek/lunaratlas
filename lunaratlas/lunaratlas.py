@@ -44,7 +44,7 @@ T0 = time.perf_counter()
 
 # every sub-command main() adds a parser for; the single source of truth for what the packaged launcher may run
 # directly (packaging/launcher.py) instead of treating as arguments to `app`
-COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits', 'data')
+COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits', 'data', 'align')
 
 
 def log(*a):
@@ -986,6 +986,82 @@ def cmd_copy_edits(a):
         log(f"{os.path.basename(dst)}: {'replaced with' if a.replace else 'added'} {', '.join(report)}")
 
 
+def align_limit(geo):
+    """The landmarks must agree within this (px rms) to be saved without --force: 1 % of the disk radius, at least 5 px."""
+    return max(5.0, 0.01 * geo.radius_px)
+
+
+def parse_landmarks(texts, feats):
+    """'NAME@X,Y' each -> [(feature, x, y)]; a name must be one feature (exact, or the only one starting so)."""
+    out = []
+    for t in texts:
+        if '@' not in t:
+            raise SystemExit(f'{t}: give a landmark as NAME@X,Y (a feature name, then its x,y in the photo in px)')
+        name, xy = t.rsplit('@', 1)
+        try:
+            x, y = (float(v) for v in xy.split(','))
+        except ValueError:
+            raise SystemExit(f'{t}: the place must be X,Y in pixels') from None
+        hit, others, near = find_matches(feats, name)
+        if hit is None:
+            raise SystemExit(f'no feature named "{name}"' + (f'; did you mean {", ".join(near)}?' if near else ''))
+        if others and hit['name'].lower() != name.strip().lower():
+            raise SystemExit(f'"{name}" is more than one feature ({hit["name"]}, {", ".join(o["name"] for o in others[:4])}): '
+                             'give the whole name')
+        out.append((hit, x, y))
+    return out
+
+
+def align_photo(image, landmarks, when=None):
+    """fit_landmarks for (feature, x, y) landmarks, seen from the sub-observer point at the capture time when there is
+    one: (Geometry, residuals px, rms px, the capture time used)."""
+    from atlas_ephem import capture_time as taken_at, ephemeris
+    from atlas_geo import fit_landmarks
+    t = when or taken_at(image)
+    sub = ephemeris(t) if t else None
+    try:
+        geo, res, rms = fit_landmarks([(x, y) for _, x, y in landmarks], [(f['lat'], f['lon']) for f, _, _ in landmarks],
+                                      sub['sub_obs_lat'] if sub else None, sub['sub_obs_lon'] if sub else None)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    return geo, res, rms, t
+
+
+def save_aligned(image, geo, landmarks, res, rms, when=None):
+    """The fit by hand as the photo's positioning, marked so: the viewer, info and exports say it was set by hand."""
+    from PIL import Image
+    with Image.open(image) as im:                    # the header only
+        width, height = im.size
+    marks = [dict(name=f['name'], x=round(x, 1), y=round(y, 1), residual_px=round(float(r), 2))
+             for (f, x, y), r in zip(landmarks, res)]
+    q = dict(manual=True, landmarks=marks, matches=len(marks), rms_px=round(rms, 2), cv_rms_px=round(rms, 2),
+             correction_degree=0, seconds=0.0, limb_radius_px=round(geo.radius_px, 1))
+    if when is not None:
+        q['capture_utc'] = f'{when:%Y-%m-%d %H:%M:%S}'
+    line = f'positioned by hand from {len(marks)} landmarks, {rms:.1f} px rms ({rms * geo.km_per_px:.1f} km)'
+    return save_geo(image, geo, q, width, height, quality_gate=dict(ok=True, manual=True, line=line))
+
+
+def cmd_align(a):
+    """Position a photo the automatic search refuses, from landmarks: NAME@X,Y for three or more features."""
+    feats = load_features(log, sites=True)
+    marks = parse_landmarks(a.landmarks, feats)
+    geo, res, rms, t = align_photo(a.image, marks, when_of(a))
+    log(f"seen from {geo.lat0:+.2f}° {geo.lon0:+.2f}° ({'the capture time' if t else 'searched: no capture time'}), "
+        f"north {geo.north_angle:.1f}° from up, {'mirrored' if geo.mirrored else 'not mirrored'}, disk {2 * geo.radius_px:.0f} px across")
+    for (f, x, y), r in zip(marks, res):
+        print(f"  {f['name']:<28} x {x:8.1f}  y {y:8.1f}   off by {r:6.2f} px ({r * geo.km_per_px:.2f} km)")
+    print(f'  rms {rms:.2f} px ({rms * geo.km_per_px:.2f} km)')
+    if not a.save:
+        print('  not saved: check the numbers, then run it again with --save')
+        return
+    limit = align_limit(geo)
+    if rms > limit and not a.force:
+        raise SystemExit(f'not saved: the landmarks disagree by {rms:.1f} px rms (more than {limit:.1f} px); check the '
+                         'names and places, or --force to save it anyway')
+    log(f'saved {os.path.basename(save_aligned(a.image, geo, marks, res, rms, t))}: positioned by hand')
+
+
 def cmd_data(a):
     """The reference data on this computer, and what can be done about it (atlas_data)."""
     import atlas_data as ad
@@ -1210,6 +1286,14 @@ def main(argv=None):
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
     add_exif_time(s)
     s.set_defaults(fn=cmd_export)
+    s = sub.add_parser('align', help='position a photo by hand, from three or more landmarks you name and place')
+    s.add_argument('image')
+    s.add_argument('landmarks', nargs='+', metavar='NAME@X,Y', help='a feature name and its x,y in the photo, e.g. "Tycho@812,1430"')
+    s.add_argument('--save', action='store_true', help='keep the fit as the photo\'s positioning (marked: set by hand)')
+    s.add_argument('--force', action='store_true', help='with --save: keep it even if the landmarks disagree more than 1 %% of the radius')
+    s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM (UTC) for a file whose name has none')
+    add_exif_time(s)
+    s.set_defaults(fn=cmd_align)
     s = sub.add_parser('data', help='the reference data on this computer: what, how big, which version; refresh or remove it')
     s.add_argument('--refresh-names', action='store_true', help='fetch the IAU list of names again (USGS updates it)')
     s.add_argument('--remove', action='append', choices=['lola64', 'maria', 'cache'],
