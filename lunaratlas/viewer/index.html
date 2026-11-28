@@ -79,6 +79,8 @@
     <div class="row"><span class="swatch ring" style="border-color:var(--rim)"></span><label for="l-rims">All crater outlines</label><label class="switch"><input type="checkbox" id="l-rims" data-layer="rims"><span></span></label></div>
     <div class="row"><span class="swatch line" style="border-color:var(--grid)"></span><label for="l-grid">Lat/lon grid</label><kbd>G</kbd><label class="switch"><input type="checkbox" id="l-grid" data-layer="grid"><span></span></label></div>
     <div class="row"><span class="swatch" style="background:var(--accent)"></span><label for="l-mine">My drawings</label><span class="n" id="n-mine">0</span><label class="switch"><input type="checkbox" id="l-mine" data-layer="mine" checked><span></span></label></div>
+    <div class="row hiddenrow" id="hiddenRow" hidden><svg class="eye" width="12" height="12" aria-hidden="true"><use href="#i-eyeoff"/></svg><button type="button" class="linkish" id="hiddenOpen" aria-expanded="false" aria-controls="hiddenList">Hidden names</button><span class="n" id="n-hidden">0</span></div>
+    <div class="hiddenlist" id="hiddenList" hidden></div>
     <div class="sep"></div>
     <div class="sub">Names on the night side</div>
     <div class="seg" id="night" role="group" aria-label="Names on the night side"><button data-v="hide" class="on">Hide</button><button data-v="dim">Dim</button><button data-v="show">Show</button></div>

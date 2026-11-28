@@ -323,6 +323,47 @@
       ok(T.edits.shapes.length === n0, 'and is deleted again');
       key('v');
     },
+
+    // names you hid: the Layers panel counts them and lists them, and brings one or all of them back
+    async hidden() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300);
+      key('v'); T.render();
+      const row = document.getElementById('hiddenRow'), list = document.getElementById('hiddenList');
+      ok(row.hidden, 'nothing hidden: no hidden-names row');
+      const two = T.placed.filter((q) => q.f.c === 'crater' && q.x > 150 && q.x < innerWidth - 450 && q.y > 150 && q.y < innerHeight - 150).slice(0, 2);
+      ok(two.length === 2, 'two crater names to hide');
+      if (two.length < 2) return;
+      for (const name of two.map((q) => q.f.n)) {
+        T.render();                               // a hidden neighbour frees room: a label may move to a better spot
+        const q = T.placed.find((p) => p.f.n === name);
+        if (q) await click(q.x, q.y);
+        const btn = document.getElementById('infoHide');
+        ok(!!q && !document.getElementById('info').hidden && !!btn, `a click on ${name} opens its card`);
+        if (q && btn) btn.click();
+        await wait(60);
+      }
+      T.render();
+      ok(!row.hidden && document.getElementById('n-hidden').textContent === '2', 'the panel counts 2 hidden names');
+      document.getElementById('hiddenOpen').click(); await wait(60);
+      const shows = [...list.querySelectorAll('.show[data-n]')].map((b) => b.dataset.n);
+      ok(!list.hidden && two.every((q) => shows.includes(q.f.n)), `the list names them (${shows.join(', ')})`);
+      list.querySelector(`.show[data-n="${CSS.escape(two[0].f.n)}"]`).click(); await wait(60); T.render();
+      ok(!T.hidden.has(two[0].f.n) && T.placed.some((q) => q.f.n === two[0].f.n), `Show brings ${two[0].f.n} back`);
+      ok(document.getElementById('n-hidden').textContent === '1', 'and the count follows');
+      T.hidden.add(two[0].f.n); document.getElementById('hiddenOpen').click(); document.getElementById('hiddenOpen').click(); await wait(60);
+      document.getElementById('hiddenAll').click(); await wait(60); T.render();
+      ok(T.hidden.size === 0 && row.hidden, 'Show all brings every one back, and the row goes away');
+      key('z', { metaKey: true }); await wait(100);
+      ok(T.hidden.size === 2, 'one undo hides both again');
+      list.querySelector('.go').click(); await wait(900);
+      ok(!document.getElementById('info').hidden && /Show label/.test(document.getElementById('infoHide').textContent),
+         'a hidden name in the list opens its card, with Show label');
+      document.getElementById('infoHide').click(); await wait(60);
+      document.getElementById('hiddenAll').click(); await wait(300);
+      ok(T.hidden.size === 0, 'and the journey leaves nothing hidden');
+      document.getElementById('infoClose') && document.getElementById('infoClose').click();
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

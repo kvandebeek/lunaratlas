@@ -143,6 +143,7 @@
   function save() {
     if (sessionGone) return;
     $('#n-mine').textContent = E.shapes.length;
+    showHidden();
     $('#saveState').textContent = 'saving…';
     dirty = true;
     clearTimeout(saveT);
@@ -711,7 +712,7 @@
       <p class="hint">Drag the name to move it${ov.dx != null ? ' · <a href="#" id="lReset">back to its place</a>' : ''}</p>
       <div class="actions">
         <button class="btn" id="infoZoom"><svg width="14" height="14"><use href="#i-target"/></svg>Zoom to</button>
-        <button class="btn" id="infoHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide label</button>
+        <button class="btn" id="infoHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>${hiddenSet.has(f.n) ? 'Show label' : 'Hide label'}</button>
         ${/^\d+$/.test(f.k || '') ? `<a class="btn" href="https://planetarynames.wr.usgs.gov/Feature/${f.k}" target="_blank" rel="noopener">IAU <svg width="13" height="13"><use href="#i-ext"/></svg></a>` : ''}
       </div>`;
     el.hidden = false;
@@ -719,7 +720,10 @@
     $('#lSize').value = String(ov.size || 1);
     $('#infoClose').onclick = () => select(null);
     $('#infoZoom').onclick = () => flyToFeature(f);
-    $('#infoHide').onclick = () => { change(() => hiddenSet.add(f.n)); toast(`“${f.n}” hidden · ⌘Z undoes`); select(null); };
+    $('#infoHide').onclick = () => {
+      if (hiddenSet.has(f.n)) { change(() => hiddenSet.delete(f.n)); toast(`“${f.n}” shown again · ⌘Z undoes`); select(f); return; }
+      change(() => hiddenSet.add(f.n)); toast(`“${f.n}” hidden · ⌘Z undoes`); select(null);
+    };
     let before = null;                         // the picker: one undo step for the whole drag, taken when it closes
     wireColours(el.querySelector('.colours'), (c, final) => {
       if (before == null) before = snap();
@@ -1165,6 +1169,27 @@
   $('#fitBtn').onclick = fit;
   $('#oneBtn').onclick = () => flyTo(view.x, view.y, 1);
 
+  // ------------------------------------------------------------ hidden names: how many, and the list to bring them back
+  function showHidden() {
+    const n = hiddenSet.size, row = $('#hiddenRow'), list = $('#hiddenList'), btn = $('#hiddenOpen');
+    $('#n-hidden').textContent = n;
+    row.hidden = !n;
+    if (!n) { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    if (list.hidden) return;
+    const byName = new Map(FE.map((f) => [f.n, f])), names = [...hiddenSet].sort((a, b) => a.localeCompare(b));
+    list.innerHTML = `<ul>${names.map((nm) => `<li><button type="button" class="linkish go" data-n="${esc(nm)}"${byName.has(nm) ? '' : ' disabled'} title="${byName.has(nm) ? 'Fly there' : 'Not in this picture'}">${esc(nm)}</button>`
+      + `<button type="button" class="show" data-n="${esc(nm)}" aria-label="Show ${esc(nm)} again">Show</button></li>`).join('')}</ul>`
+      + (n > 1 ? `<button type="button" class="show all" id="hiddenAll">Show all ${n}</button>` : '');
+    list.querySelectorAll('.show[data-n]').forEach((b) => b.onclick = () => { change(() => hiddenSet.delete(b.dataset.n)); toast(`“${b.dataset.n}” shown again · ⌘Z undoes`); });
+    list.querySelectorAll('.go').forEach((b) => b.onclick = () => { const f = byName.get(b.dataset.n); if (f) { flyToFeature(f); select(f); } });
+    if ($('#hiddenAll')) $('#hiddenAll').onclick = () => { change(() => hiddenSet.clear()); toast(`${n} names shown again · ⌘Z undoes`); };
+  }
+  $('#hiddenOpen').onclick = () => {
+    const list = $('#hiddenList'); list.hidden = !list.hidden;
+    $('#hiddenOpen').setAttribute('aria-expanded', String(!list.hidden));
+    showHidden(); redraw();
+  };
+
   // ------------------------------------------------------------ export (runs lunaratlas.py export)
   let jobRunning = false;
   $('#exportBtn').onclick = openExport;
@@ -1406,6 +1431,7 @@
     hiddenSet = new Set(Array.isArray(e.hidden) ? e.hidden : []);
     applyStyle(E.style); syncLettered();
     $('#n-mine').textContent = E.shapes.length;
+    showHidden();
     $('#saveState').textContent = E.shapes.length || hiddenSet.size || Object.keys(E.labels).length ? 'edits loaded' : '';
   }).catch(() => toast('Could not load your edits')).finally(() => {
     sliders(false);

@@ -89,6 +89,18 @@ canvas#map.pointer { cursor: pointer; }
 .colours.layercol { flex-wrap: wrap; gap: 6px; padding: 2px 0 8px 22px; }
 .colours.layercol button, .colours.layercol .own { width: 18px; height: 18px; }
 .sep { border-top: 1px solid var(--line); margin: 8px 0 8px; }
+/* names you hid: a count under the layers, and the list to bring them back */
+.hiddenrow .eye { flex: none; width: 12px; color: var(--text-3); }
+.linkish { flex: 1; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.linkish:hover { color: var(--accent); }
+.linkish:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
+.hiddenlist { margin: 0 0 6px 22px; max-height: 190px; overflow-y: auto; font-size: 12.5px; }
+.hiddenlist ul { list-style: none; margin: 0; padding: 0; }
+.hiddenlist li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.hiddenlist li .linkish { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hiddenlist .show { flex: none; background: none; border: 1px solid var(--line-strong); color: var(--text-2); border-radius: 6px; font: inherit; font-size: 11.5px; padding: 1px 7px; cursor: pointer; }
+.hiddenlist .show:hover { color: var(--text); border-color: rgba(255, 255, 255, .26); }
+.hiddenlist .all { margin-top: 6px; }
 .seg { display: flex; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); border-radius: 9px; padding: 2px; }
 .seg button { flex: 1; border: 0; background: none; padding: 4px 0; border-radius: 7px; color: var(--text-2); cursor: pointer; font-size: 12px; }
 .seg button:hover { color: var(--text); background: rgba(255, 255, 255, .05); }

@@ -55,6 +55,11 @@ To pick **several** names at once, hold ⌥ (Alt on Windows and Linux) and click
 around an area. `Delete` (or the Hide button) hides them all in one step, which you can undo. `Esc`
 clears the selection.
 
+**Getting hidden names back.** Once you have hidden a name, the Layers panel shows a *Hidden names* row with
+how many there are. Click it for the list: **Show** brings one name back, **Show all** brings back every one,
+and clicking a name flies to it and opens its card, where the button now says **Show label**. Searching
+for a hidden name and picking it brings it back too.
+
 ## Measuring
 
 Press `M`, click where you want to start, click where you want to end.
