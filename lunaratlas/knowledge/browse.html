@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>LunarAtlas · Feature knowledge</title>
+  <link rel="stylesheet" href="/browse.css">
+  <script src="/browse.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">◐</span><span>LunarAtlas <span class="brand-sep">/</span> Knowledge</span></div>
+    <span class="top-note">IAU catalogue and sourced articles</span>
+  </header>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Features">
+      <div class="side-intro">
+        <p class="eyebrow">Field guide</p>
+        <h1>Explore the Moon,<br>one feature at a time.</h1>
+        <p>The complete IAU naming catalogue, with researched articles and mission views where available.</p>
+      </div>
+      <label class="search-label" for="search">Find a feature</label>
+      <input id="search" type="search" placeholder="Search names, origins, articles" autocomplete="off">
+      <div class="filters">
+        <label><input id="articles-only" type="checkbox"> <span>Researched articles</span></label>
+        <label><input id="has-images" type="checkbox"> <span>Mission images</span></label>
+      </div>
+      <div class="list-head"><span id="result-count">Loading…</span><span>IAU ID</span></div>
+      <nav id="feature-list" aria-label="Lunar features"></nav>
+      <p class="side-foot">Catalogue facts come from the IAU/USGS Gazetteer. Articles and images appear only when separately researched.</p>
+    </aside>
+    <main id="detail" tabindex="-1" aria-live="polite">
+      <div class="loading">Loading feature knowledge…</div>
+    </main>
+  </div>
+</body>
+</html>
