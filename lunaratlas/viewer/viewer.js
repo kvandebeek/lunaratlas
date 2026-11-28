@@ -565,10 +565,14 @@
     else if (s.kind === 'measure') { if (toLatLon(s.a.x + dx, s.a.y + dy) && toLatLon(s.b.x + dx, s.b.y + dy)) for (const p of [s.a, s.b]) { p.x += dx; p.y += dy; } }
     else { s.x0 += dx; s.x1 += dx; s.y0 += dy; s.y1 += dy; }
   }
+  const FILLABLE = (s) => s.kind === 'circle' || s.kind === 'ellipse' || s.kind === 'rect' || (s.kind === 'outline' && s.closed);
+  const FILL_ALPHA = 0.25;                    // a filled shape: its colour at a quarter, under the line (atlas_render.FILL_ALPHA)
   function drawShape(s, live) {
     if (s.kind === 'measure') { drawMeasure(s, live); if (s === editing) drawHandles(s); return; }
     ctx.save();
-    const size = s.size || 1;
+    const size = s.size || 1, op = s.opacity > 0 ? Math.min(1, s.opacity) : 1;
+    ctx.globalAlpha = op;
+    if (s.fill && FILLABLE(s)) { ctx.save(); ctx.globalAlpha = op * FILL_ALPHA; ctx.fillStyle = s.colour; shapePath(s); ctx.fill(); ctx.restore(); }
     if (s.kind !== 'text') {
       ctx.strokeStyle = s.colour; ctx.lineWidth = 1.6 * size; ctx.setLineDash(s.dash ? [7, 5] : []);
       if (s.kind === 'arrow' && s.dash) { shapePath(s, 'shaft'); ctx.stroke(); ctx.setLineDash([]); shapePath(s, 'head'); ctx.stroke(); }   // the head stays solid
@@ -988,7 +992,9 @@
         <label style="flex:1.3"><span>Font</span>
           <select id="aFont"><option value="">Same as the names</option>${fonts.map((f) => `<option>${esc(f)}</option>`).join('')}</select></label>
       </div>
-      ${s.kind !== 'text' ? `<div class="field"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label></div>` : ''}`}
+      ${s.kind !== 'text' ? `<div class="field checks2"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label>
+        ${FILLABLE(s) ? `<label class="check"><input type="checkbox" id="aFill" ${s.fill ? 'checked' : ''}> Filled</label>` : ''}</div>` : ''}
+      <div class="field opacity"><span>Opacity <b id="aOpV">${Math.round((s.opacity || 1) * 100)} %</b></span><input type="range" id="aOp" min="0.1" max="1" step="0.05" value="${s.opacity || 1}" aria-label="Opacity"></div>`}
       <p class="hint">Drag the shape to move it${handles(s).length ? ', the squares to reshape it' : ''}.</p>
       <div class="foot"><button class="btn ghost" id="aDel">Delete</button><span class="grow"></span><button class="btn ghost" id="aDup" title="Duplicate (${MAC ? '⌘D' : 'Ctrl+D'})">Duplicate</button><button class="btn primary" id="aOk">Done</button></div>`;
     el.hidden = false;
@@ -1006,6 +1012,12 @@
     }
     wireColours(el.querySelector('.colours'), (c, final) => { s.colour = c; if (final) live(); else redraw(); });
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
+    if ($('#aFill')) $('#aFill').onchange = (e) => { if (e.target.checked) s.fill = true; else delete s.fill; live(); };
+    if ($('#aOp')) $('#aOp').oninput = (e) => {
+      const v = Math.round(+e.target.value * 100) / 100;
+      if (v >= 1) delete s.opacity; else s.opacity = v;
+      $('#aOpV').textContent = Math.round(v * 100) + ' %'; live();
+    };
     $('#aDel').onclick = () => { const i = E.shapes.indexOf(s); closeEditor(); change(() => { if (i >= 0) E.shapes.splice(i, 1); }); };
     $('#aOk').onclick = () => closeEditor();
     $('#aDup').onclick = () => duplicate(s);

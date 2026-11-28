@@ -489,6 +489,10 @@ class BrowserJourneys(Journey):
         self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
                          'the shapepicks journey must leave no drawings behind')
 
+    def test_a_drawing_can_be_filled_and_made_fainter(self):
+        lines = self.drive('fill')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

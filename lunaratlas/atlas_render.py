@@ -671,9 +671,15 @@ def clean_shape(s):
         out['font'] = s['font'][:100]
     if s.get('dash'):
         out['dash'] = True
+    if s.get('fill') and kind in FILLABLE:
+        out['fill'] = True
+    if (op := _num(s.get('opacity'))) is not None and op < 1:
+        out['opacity'] = max(0.1, op)
     return out
 
 
+FILLABLE = ('circle', 'ellipse', 'rect', 'outline')     # an outline only when closed
+FILL_ALPHA = 0.25                                       # a filled shape: its colour at a quarter, under the line (as the viewer)
 MAX_SHAPES, MAX_POINTS = 5000, 200_000          # drawings, and the points of all the outlines together
 
 
@@ -806,7 +812,8 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
     lines, labels = [], []
     for s in clean_shapes(shapes):                       # a damaged or unknown shape in the sidecar is skipped
         kind = s['kind']
-        col = hex_rgba(s.get('colour'), 255)
+        op = s.get('opacity', 1.0)
+        col = hex_rgba(s.get('colour'), int(round(255 * op)))
         size = s.get('size', 1.0)
         width = max(1.0, 1.6 * size * font_scale)
         dash = (7 * font_scale, 5 * font_scale) if s.get('dash') else None
@@ -853,7 +860,9 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
         except (KeyError, TypeError, ValueError):
             continue                                     # a damaged shape in the sidecar is skipped, never fatal
         if pts is not None:
-            lines.append(dict(pts=pts, colour=col, width=width, dash=dash, closed=kind != 'outline' or bool(s.get('closed'))))
+            closed = kind != 'outline' or bool(s.get('closed'))
+            fill = col[:3] + (int(round(255 * op * FILL_ALPHA)),) if s.get('fill') and closed else None
+            lines.append(dict(pts=pts, colour=col, width=width, dash=dash, closed=closed, fill=fill))
         if s.get('label'):
             if kind == 'text':
                 ax, ay = to_out(s['x'], s['y'])

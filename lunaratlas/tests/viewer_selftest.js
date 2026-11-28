@@ -484,6 +484,30 @@
       key('Escape'); await wait(400);
       ok(T.edits.shapes.length === 0 && T.picks.size === 0, 'and the journey leaves no drawings behind');
     },
+
+    // a closed drawing can be filled, and any drawing made fainter
+    async fill() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 150, cy = innerHeight / 2;
+      key('e'); await drag(cx, cy, cx + 80, cy + 50); await wait(60);
+      const s = T.edits.shapes[n0], fillBox = document.getElementById('aFill'), op = document.getElementById('aOp');
+      ok(!!s && !!fillBox && !!op, 'an ellipse\'s editor offers Filled and Opacity');
+      if (!s || !fillBox || !op) return;
+      const fills = [], P = CanvasRenderingContext2D.prototype, fill0 = P.fill;
+      P.fill = function () { fills.push({ style: String(this.fillStyle), a: this.globalAlpha }); return fill0.apply(this, arguments); };
+      try {
+        fillBox.checked = true; fillBox.dispatchEvent(new Event('change', { bubbles: true }));
+        op.value = '0.5'; op.dispatchEvent(new Event('input', { bubbles: true }));
+        fills.length = 0; T.render();
+        ok(s.fill === true && s.opacity === 0.5, 'the ellipse keeps both');
+        ok(fills.some((f) => f.style === s.colour && Math.abs(f.a - 0.125) < 1e-6), `its inside is painted at a quarter of half (${fills.map((f) => f.a).join(', ')})`);
+      } finally { P.fill = fill0; }
+      key('a'); await drag(cx, cy + 120, cx + 80, cy + 150); await wait(60);
+      ok(!document.getElementById('aFill') && !!document.getElementById('aOp'), 'an arrow has Opacity but nothing to fill');
+      key('Escape'); key('z', { metaKey: true }); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes both away');
+      key('v');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

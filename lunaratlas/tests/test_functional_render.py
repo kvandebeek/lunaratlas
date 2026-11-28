@@ -106,6 +106,35 @@ class Primitives(unittest.TestCase):
         self.assertEqual(ar.geodesic_px(g, (0, 0), (560, 490)), (None, None))
 
 
+@S.needs_font
+class FilledAndFaint(unittest.TestCase):
+    """A drawing can be filled (its colour at a quarter inside) and made fainter as a whole, in the export as in the viewer."""
+
+    def render(self, **style):
+        img = np.zeros((200, 200, 3), np.uint16)
+        fonts = ar.Fonts('Roboto', S.quiet)
+        shape = dict(kind='circle', cx=100, cy=100, r=60, colour='#ff0000', size=2, **style)
+        lines, labels = ar.shapes_overlay([shape], None, (0, 0, 1.0, 200, 200), lambda f: fonts)
+        ar.draw(img, labels, fonts, lines=lines)
+        return img[..., 2].astype(float)                 # red, BGR
+
+    def test_fill_and_opacity(self):
+        plain, filled = self.render(), self.render(fill=True)
+        self.assertEqual(plain[100, 100], 0, 'not filled: the middle stays dark')
+        self.assertAlmostEqual(filled[100, 100] / 65535, ar.FILL_ALPHA, delta=0.02)
+        rim = plain[100, 40:44].max()
+        self.assertGreater(rim, 60000, 'the line itself is full red')
+        faint = self.render(opacity=0.5, fill=True)
+        self.assertAlmostEqual(faint[100, 40:44].max() / rim, 0.5, delta=0.03)
+        self.assertAlmostEqual(faint[100, 100] / 65535, 0.5 * ar.FILL_ALPHA, delta=0.02)
+
+    def test_clean(self):
+        c = ar.clean_shape(dict(kind='rect', x0=0, y0=0, x1=4, y1=2, fill=1, opacity=0.02))
+        self.assertEqual((c['fill'], c['opacity']), (True, 0.1))
+        self.assertNotIn('opacity', ar.clean_shape(dict(kind='rect', x0=0, y0=0, x1=4, y1=2, opacity=1.5)))
+        self.assertNotIn('fill', ar.clean_shape(dict(kind='arrow', x0=0, y0=0, x1=4, y1=2, fill=True)), 'an arrow has no inside')
+
+
 class CleanShapes(unittest.TestCase):
     def test_every_kind(self):
         ok = [dict(kind='circle', cx=1, cy=2, r=3), dict(kind='ellipse', x0=0, y0=0, x1=5, y1=3),

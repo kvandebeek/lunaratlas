@@ -88,7 +88,9 @@ Draw an arrow and a panel opens beside it, offering the names nearby as ready-ma
 ![Annotating with an arrow](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-annotate.jpg)
 
 Everything you draw can be moved (drag it) and reshaped (drag its square handles), recoloured, resized,
-and made dashed. `⌘Z` / `Ctrl+Z` undoes, `⇧⌘Z` redoes.
+made dashed and made fainter (**Opacity**). Circles, ellipses, rectangles and closed outlines can also be
+**Filled**: their colour at a quarter of its strength inside, so a region stands out while the ground still
+shows through. Exports draw them the same way. `⌘Z` / `Ctrl+Z` undoes, `⇧⌘Z` redoes.
 
 **Copies.** With a drawing open, **Duplicate** (or `⌘D` / `Ctrl+D`) puts a copy beside it, label and colour
 included. `⌘C` / `Ctrl+C` copies it, and `⌘V` / `Ctrl+V` pastes the copy where the pointer is, which is the

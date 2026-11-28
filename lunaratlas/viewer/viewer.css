@@ -184,6 +184,10 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
 .colours .own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .popover .foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .popover .foot .grow { flex: 1; }
+.field.checks2 { display: flex; gap: 16px; }
+.field.opacity span { display: flex; justify-content: space-between; }
+.field.opacity b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+.field.opacity input { width: 100%; accent-color: var(--accent); }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .check input { accent-color: var(--accent); width: 15px; height: 15px; }
 
