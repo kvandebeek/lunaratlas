@@ -90,6 +90,10 @@ Draw an arrow and a panel opens beside it, offering the names nearby as ready-ma
 Everything you draw can be moved (drag it) and reshaped (drag its square handles), recoloured, resized,
 and made dashed. `⌘Z` / `Ctrl+Z` undoes, `⇧⌘Z` redoes.
 
+**Copies.** With a drawing open, **Duplicate** (or `⌘D` / `Ctrl+D`) puts a copy beside it, label and colour
+included. `⌘C` / `Ctrl+C` copies it, and `⌘V` / `Ctrl+V` pastes the copy where the pointer is, which is the
+quickest way to circle five craters the same way.
+
 ## Moving a name out of the way
 
 Drag a name and it moves; a thin dashed line stays, pointing at the feature it belongs to, so the picture

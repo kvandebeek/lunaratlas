@@ -392,6 +392,31 @@
       ok(!T.edits.labels[name], 'and "The IAU name" puts it back');
       document.getElementById('infoClose').click(); await wait(300);
     },
+
+    // a drawing copied: Duplicate (button or ⌘D) puts a copy beside it, ⌘C then ⌘V puts one at the pointer
+    async duplicate() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 150, cy = innerHeight / 2;
+      key('c'); await drag(cx, cy, cx + 40, cy); await wait(60);
+      ok(T.edits.shapes.length === n0 + 1, 'a circle to copy');
+      const s0 = T.edits.shapes[n0];
+      document.getElementById('aLabel').value = s0.label = 'copy me'; s0.colour = '#fedcba';
+      document.getElementById('aDup').click(); await wait(60);
+      const s1 = T.edits.shapes[n0 + 1];
+      ok(!!s1 && s1.r === s0.r && s1.label === 'copy me' && s1.colour === '#fedcba', 'Duplicate makes the same circle, with its label and colour');
+      ok(!!s1 && s1.cx > s0.cx && s1.cy > s0.cy, 'beside the original, not on top of it');
+      ok(!document.getElementById('annot').hidden, 'and opens the copy to edit');
+      key('d', { metaKey: true }); await wait(60);
+      ok(T.edits.shapes.length === n0 + 3, '⌘D duplicates too');
+      key('c', { metaKey: true }); await wait(60);
+      ev('pointermove', cx - 80, cy + 120); await wait(30);
+      key('v', { metaKey: true }); await wait(60);
+      const s3 = T.edits.shapes[n0 + 3], [ix, iy] = [T.view.x + (cx - 80 - innerWidth / 2) / T.view.s, T.view.y + (cy + 120 - innerHeight / 2) / T.view.s];
+      ok(!!s3 && Math.hypot(s3.cx - ix, s3.cy - iy) < 2, '⌘C then ⌘V pastes it where the pointer is');
+      for (let i = 0; i < 4; i++) { key('Escape'); key('z', { metaKey: true }); await wait(40); }
+      await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes the copies and the circle away again');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

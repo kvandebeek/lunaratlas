@@ -929,7 +929,7 @@
       </div>
       ${s.kind !== 'text' ? `<div class="field"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label></div>` : ''}`}
       <p class="hint">Drag the shape to move it${handles(s).length ? ', the squares to reshape it' : ''}.</p>
-      <div class="foot"><button class="btn ghost" id="aDel">Delete</button><button class="btn primary" id="aOk">Done</button></div>`;
+      <div class="foot"><button class="btn ghost" id="aDel">Delete</button><span class="grow"></span><button class="btn ghost" id="aDup" title="Duplicate (${MAC ? '⌘D' : 'Ctrl+D'})">Duplicate</button><button class="btn primary" id="aOk">Done</button></div>`;
     el.hidden = false;
     $('#info').hidden = true; selected = null; makeRoom();
     placeEditor();
@@ -947,6 +947,7 @@
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
     $('#aDel').onclick = () => { const i = E.shapes.indexOf(s); closeEditor(); change(() => { if (i >= 0) E.shapes.splice(i, 1); }); };
     $('#aOk').onclick = () => closeEditor();
+    $('#aDup').onclick = () => duplicate(s);
     redraw();
   }
   function placeEditor() {                  // next to the shape, never on it: right, left, below, above, whichever fits
@@ -978,6 +979,29 @@
     editing = null; editStart = null; $('#annot').hidden = true; save(); redraw();
   }
   function addShape(s) { change(() => E.shapes.push(s)); openEditor(s, true); }
+  // a copy of a drawing, moved by (dx, dy) image px: Duplicate (⌘D), and Copy / Paste (⌘C, ⌘V) at the pointer
+  let clipboard = null;
+  function copyOf(s, dx, dy) {
+    const c = JSON.parse(JSON.stringify(s));
+    delete c.hover;
+    translate(c, dx, dy);
+    return c;
+  }
+  function duplicate(s) {
+    if (!s) return;
+    closeEditor();
+    const d = 24 / view.s, c = copyOf(s, d, d);
+    if (c.kind === 'measure' && c.a.x === s.a.x && c.a.y === s.a.y) { toast('A measurement must stay on the lunar disk'); return; }
+    addShape(c); toast('Duplicated · ⌘Z undoes');
+  }
+  function paste() {
+    if (!clipboard) { toast('Nothing copied: select a drawing and press ' + (MAC ? '⌘C' : 'Ctrl+C')); return; }
+    const [cx, cy] = shapeCentre(clipboard), at = cursor || [view.x, view.y];
+    const c = copyOf(clipboard, at[0] - cx, at[1] - cy);
+    if (c.kind === 'measure' && !(toLatLon(c.a.x, c.a.y) && toLatLon(c.b.x, c.b.y))) { toast('Paste a measurement on the lunar disk'); return; }
+    if (editing) closeEditor();
+    addShape(c); toast('Pasted · ⌘Z undoes');
+  }
 
   // ------------------------------------------------------------ pointer input
   let down = null, dragLabel = null, dragShape = null, dragHandle = null;
@@ -1118,6 +1142,9 @@
     }
     if (e.target.matches('input, select, textarea')) return;
     const k = e.key.toLowerCase();
+    if (mod && k === 'd') { e.preventDefault(); if (editing) duplicate(editing); return; }
+    if (mod && k === 'c' && editing) { e.preventDefault(); clipboard = copyOf(editing, 0, 0); toast('Copied · ' + (MAC ? '⌘V' : 'Ctrl+V') + ' pastes it at the pointer'); return; }
+    if (mod && k === 'v') { e.preventDefault(); paste(); return; }
     if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
     else if (k === 'enter') closeOutline();
     else if (k === 'f') fit();
