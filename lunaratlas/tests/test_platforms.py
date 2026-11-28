@@ -62,6 +62,31 @@ class Folders(unittest.TestCase):
             self.assertEqual(atlas_app.work_folder(), os.path.join(home, 'Pictures', 'LunarAtlas'))
 
 
+
+class CaseInsensitiveNames(S.TempDir):
+    """Review MW-04: macOS and Windows names are case-insensitive; the app does not tell case variants apart."""
+
+    def test_an_export_is_an_export_in_any_case(self):
+        for name in ('moon_atlas.tif', 'moon_ATLAS.tif', 'Moon_Atlas_Craters.PNG'):
+            self.assertTrue(atlas_paths.is_export_name(name), name)
+        self.assertFalse(atlas_paths.is_export_name('atlasmoon.tif'))
+
+    def test_one_folder_named_in_two_cases_is_one_folder(self):
+        work = os.path.join(self.tmp, 'Work')
+        os.makedirs(work)
+        self.assertTrue(atlas_paths.same_folder(work, work))
+        self.assertFalse(atlas_paths.same_folder(work, self.tmp))
+        upper = os.path.join(self.tmp, 'WORK')
+        if os.path.isdir(upper):                  # this volume ignores case (the macOS and Windows default)
+            self.assertTrue(atlas_paths.same_folder(work, upper))
+            photo = os.path.join(upper, 'moon.tif')
+            with open(photo, 'wb') as fh:
+                fh.write(b'x')
+            self.assertEqual(atlas_app.App(work, S.quiet).inside(photo), os.path.realpath(photo))
+        with mock.patch.object(atlas_paths.os.path, 'normcase', lambda p: p.lower()):     # as on Windows
+            self.assertTrue(atlas_paths.same_folder(r'C:\Users\Ann\Work', r'c:\users\ann\WORK'))
+
+
 class SelfCommand(S.TempDir):
     """How the app runs locate and export in a process of their own."""
 
@@ -92,23 +117,114 @@ class SelfCommand(S.TempDir):
         self.assertEqual(cmd, [exe, 'export', 'x.tif'])
 
 
-class Reveal(unittest.TestCase):
+class Reveal(S.TempDir):
     """"Show in Finder / Explorer / the file manager"."""
 
-    def reveal(self, platform, path):
+    def reveal(self, platform, path, how='reveal'):
         with mock.patch.object(sys, 'platform', platform), mock.patch.object(atlas_view.subprocess, 'Popen') as p:
-            atlas_view.reveal(path)
+            self.assertTrue(getattr(atlas_view, how)(path))
         return p.call_args[0][0]
 
     def test_each_platform_opens_its_own_file_manager(self):
         self.assertEqual(self.reveal('darwin', '/a/b.png'), ['open', '-R', '/a/b.png'])
-        self.assertEqual(self.reveal('win32', '/a/b.png'), ['explorer', '/select,' + os.path.normpath('/a/b.png')])
+        self.assertEqual(self.reveal('win32', '/a/b.png'), f'explorer /select,"{os.path.normpath("/a/b.png")}"')
         self.assertEqual(self.reveal('linux', '/a/b.png'), ['xdg-open', os.path.dirname(os.path.abspath('/a/b.png'))])
 
+    def test_explorer_gets_the_whole_path_even_with_commas(self):
+        """Review MW-07: Explorer splits /select at commas; the path is quoted on a command line of its own."""
+        for name in ('C:\\Moon, Sep 2026\\a b.png', 'C:\\Mond\\Mare Imbrium, ü.png'):
+            with self.subTest(name), mock.patch.object(atlas_view.os.path, 'normpath', lambda p: p):
+                self.assertEqual(self.reveal('win32', name), f'explorer /select,"{name}"')
+
+    def test_a_folder_opens_itself_not_its_parent(self):
+        """Review LNX-03: the work-folder button opens that folder, it is not selected inside its parent."""
+        self.assertEqual(self.reveal('darwin', '/a/work', 'open_folder'), ['open', '/a/work'])
+        self.assertEqual(self.reveal('win32', '/a/work', 'open_folder'), ['explorer', os.path.normpath('/a/work')])
+        self.assertEqual(self.reveal('linux', '/a/work', 'open_folder'), ['xdg-open', '/a/work'])
+
+    def test_the_work_folder_button_opens_the_work_folder(self):
+        app = atlas_app.App('/a/work', S.quiet)
+        h = mock.Mock()
+        with mock.patch.object(atlas_app, 'open_folder', return_value=False) as of, mock.patch('os.makedirs'):
+            self.assertTrue(app.post(h, '/app/folder'))
+        of.assert_called_once_with('/a/work')
+        h.json.assert_called_once_with(dict(ok=False, folder='/a/work'))       # no file manager: the page says where
+
+    def test_settings_opens_the_named_folders_and_no_other_path(self):
+        """Review LNX-13: Settings shows the work, data and cache folders with an Open button each."""
+        app = atlas_app.App(os.path.join(self.tmp, 'work'), S.quiet)
+        self.assertEqual(set(app.folders()), {'work', 'data', 'cache'})
+        for body, ok in ((dict(which='work'), True), (dict(which='/etc'), False), (dict(path='/etc'), False), ([], False)):
+            h = mock.Mock()
+            h.body.return_value = body
+            with self.subTest(body), mock.patch.object(atlas_app, 'open_folder', return_value=True) as of:
+                app.post(h, '/app/folders/open')
+            if ok:
+                of.assert_called_once_with(app.folder)
+                h.json.assert_called_once_with(dict(ok=True, folder=app.folder))
+            else:
+                of.assert_not_called()
+                self.assertEqual(h.json.call_args[0][1], 400)
+
     def test_no_file_manager_is_not_an_error(self):
-        with mock.patch.object(sys, 'platform', 'linux'), \
-                mock.patch.object(atlas_view.subprocess, 'Popen', side_effect=FileNotFoundError('xdg-open')):
-            atlas_view.reveal('/a/b.png')          # a headless box: the export still succeeded
+        for how in ('reveal', 'open_folder'):
+            with mock.patch.object(sys, 'platform', 'linux'), \
+                    mock.patch.object(atlas_view.subprocess, 'Popen', side_effect=FileNotFoundError('xdg-open')):
+                self.assertFalse(getattr(atlas_view, how)('/a/b.png'))   # a headless box: the export still succeeded
+
+
+class HandoffPage(S.TempDir):
+    """The private file:// page the browser is sent to instead of the token-bearing address (claude-findings C-07)."""
+
+    URL = 'http://localhost:8766/app?t=secret-token'
+
+    def page(self, platform, folder):
+        target = 'work_folder' if platform == 'linux' else 'user_dir'
+        with mock.patch.object(sys, 'platform', platform), \
+                mock.patch.object(atlas_view, target, lambda *a: folder):
+            return atlas_view.handoff_url(self.URL)
+
+    def test_awkward_folder_names_give_a_url_that_names_the_file(self):
+        """Review LNX-02: spaces, # ? % and non-ASCII in a folder name stay part of the path."""
+        for name in ('with space', 'hash#tag', 'what?', '100% moon', 'Mondkrater ü', 'a&b;c'):
+            with self.subTest(name):
+                folder = os.path.join(self.tmp, name)
+                url = self.page('darwin', folder)
+                self.assertNotIn(' ', url)
+                p = S.file_url_path(url)
+                self.assertEqual(os.path.realpath(p), os.path.realpath(os.path.join(folder, 'open.html')))
+                with open(p, encoding='utf-8') as fh:
+                    self.assertIn(self.URL, fh.read())
+                self.assertNotIn('secret-token', url)
+
+    def test_windows_drive_and_share_paths_become_file_urls(self):
+        from pathlib import PureWindowsPath
+        self.assertEqual(PureWindowsPath(r'C:\Users\Ann Lee\open#1.html').as_uri(), 'file:///C:/Users/Ann%20Lee/open%231.html')
+        self.assertEqual(PureWindowsPath(r'\\nas\home\open.html').as_uri(), 'file://nas/home/open.html')
+
+    @unittest.skipUnless(os.name == 'posix', 'file modes')
+    def test_on_linux_it_is_in_the_visible_work_folder_and_private(self):
+        """Review LNX-07: a Snap browser cannot read ~/.local; the work folder is visible and left as it is."""
+        work = os.path.join(self.tmp, 'Pictures', 'LunarAtlas')
+        os.makedirs(work)
+        os.chmod(work, 0o755)
+        p = S.file_url_path(self.page('linux', work))
+        self.assertEqual(os.path.dirname(p), os.path.realpath(work))
+        self.assertFalse(any(part.startswith('.') for part in p.split(os.sep)[len(self.tmp.split(os.sep)):]))
+        self.assertEqual(oct(os.stat(p).st_mode)[-3:], '600', 'this user only')
+        self.assertEqual(oct(os.stat(work).st_mode)[-3:], '755', 'the work folder itself is not changed')
+
+    def test_without_a_browser_the_page_is_named_and_the_token_is_not(self):
+        """Review LNX-05: a minimal install without xdg-open says where to go instead of nothing."""
+        logs = []
+        with mock.patch.object(atlas_view.webbrowser, 'open', return_value=False), \
+                mock.patch.object(atlas_view, 'handoff_url', return_value='file:///home/ann/Open%20LunarAtlas.html'):
+            self.assertFalse(atlas_view.open_in_browser(self.URL, logs.append))
+        self.assertEqual(logs, ['no browser could be started: open file:///home/ann/Open%20LunarAtlas.html in a browser'])
+        with mock.patch.object(atlas_view.webbrowser, 'open', side_effect=OSError('no xdg-open')), \
+                mock.patch.object(atlas_view, 'handoff_url', return_value='file:///x.html'):
+            self.assertFalse(atlas_view.open_in_browser(self.URL, logs.append))
+        self.assertNotIn('secret-token', ' '.join(logs))
 
 
 class PackagedEntryPoint(S.TempDir):
@@ -369,6 +485,30 @@ class Startup(S.TempDir):
         self.assertFalse(atlas_app.already_running(port), 'the server stopped with the window')
         self.assertIsNone(atlas_app.read_state(), 'and took its state file with it')
 
+    def test_a_window_that_cannot_start_falls_back_to_the_browser(self):
+        """Review MW-03: no Edge WebView2 runtime makes pywebview raise before any window shows; the app then
+        carries on in the browser with the same server, and Quit still stops it."""
+        wv, logs, opened = self.fake_webview(), [], []
+        wv.start.side_effect = RuntimeError('WebView2 runtime not found')
+
+        def browser(url, log):
+            opened.append(url)
+            threading.Timer(0.2, app[0].quit).start()                  # the page's Quit
+        app = []
+        real_app = atlas_app.App
+
+        def make_app(*a, **kw):
+            app.append(real_app(*a, **kw))
+            return app[0]
+        with mock.patch.object(atlas_app, 'webview_module', return_value=wv), \
+                mock.patch.object(atlas_app, 'open_in_browser', browser), mock.patch.object(atlas_app, 'App', make_app):
+            atlas_app.run(port=S.free_port(), folder=self.tmp, log=logs.append)
+        self.assertTrue(any('no app window (RuntimeError: WebView2 runtime not found): using the browser' in l
+                            for l in logs), logs)
+        self.assertEqual(len(opened), 1)
+        self.assertRegex(opened[0], r'^http://localhost:\d+/app\?t=[\w-]{20,}$')
+        self.assertIsNone(atlas_app.read_state(), 'stopped, and took its state file with it')
+
     def test_no_pywebview_means_the_browser(self):
         logs = []
         with mock.patch.object(atlas_app, 'webview_module', return_value=None), \
@@ -386,7 +526,7 @@ class Startup(S.TempDir):
         self.addCleanup(srv.shutdown)
         logs = []
         atlas_app.write_state(srv)
-        with mock.patch.object(atlas_app.webbrowser, 'open') as wb:
+        with mock.patch.object(atlas_view.webbrowser, 'open') as wb:
             atlas_app.run(port=srv.server_port, log=logs.append)
         self.assertTrue(logs and logs[0].startswith('already running'), logs)
         # the token no longer reaches the browser's own command line (claude-findings.md C-07): a private redirect
@@ -395,11 +535,11 @@ class Startup(S.TempDir):
         handoff_url = wb.call_args[0][0]
         self.assertTrue(handoff_url.startswith('file://'), handoff_url)
         self.assertNotIn(srv.token, handoff_url, "the token must not be in the browser's argv")
-        with open(handoff_url[len('file://'):], encoding='utf-8') as fh:
+        with open(S.file_url_path(handoff_url), encoding='utf-8') as fh:
             page = fh.read()
         self.assertIn(f'http://localhost:{srv.server_port}/app?t={srv.token}', page)
         if os.name == 'posix':
-            self.assertEqual(oct(os.stat(handoff_url[len('file://'):]).st_mode)[-3:], '600', 'private: this user only')
+            self.assertEqual(oct(os.stat(S.file_url_path(handoff_url)).st_mode)[-3:], '600', 'private: this user only')
 
     def test_the_browser_launcher_stops_when_no_page_is_left(self):
         app = atlas_app.App(self.tmp, S.quiet)
@@ -463,6 +603,119 @@ class ExclusiveListeningSockets(unittest.TestCase):
         # override's own Windows-only branch did not run and did not add a second setsockopt call
         opts = [c[1] for c in srv.socket.calls if c[0] == 'setsockopt']
         self.assertEqual(opts, [(atlas_view.socket.SOL_SOCKET, atlas_view.socket.SO_REUSEADDR, 1)])
+
+
+def desktop_exec(value):
+    """The program an Exec= value runs, read back as the Desktop Entry spec says: string escapes, %%, then quoting."""
+    out, i = [], 0
+    while i < len(value):                      # the string level: \\ \s \n \t \r
+        c = value[i]
+        if c == '\\' and i + 1 < len(value):
+            out.append({'s': ' ', 'n': '\n', 't': '\t', 'r': '\r'}.get(value[i + 1], value[i + 1]))
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    v = ''.join(out).replace('%%', '%')
+    if not (v.startswith('"') and v.endswith('"')):
+        return v.split(' ')[0]
+    arg, i, v = [], 0, v[1:-1]
+    while i < len(v):                          # inside the quotes: \" \` \$ \\
+        if v[i] == '\\' and i + 1 < len(v) and v[i + 1] in '"`$\\':
+            arg.append(v[i + 1])
+            i += 2
+        else:
+            assert v[i] not in '"`$\\', f'unescaped {v[i]!r} in {value!r}'
+            arg.append(v[i])
+            i += 1
+    return ''.join(arg)
+
+
+@unittest.skipIf(sys.platform == 'win32' or not shutil.which('sh'), 'the Linux installer is a POSIX shell script')
+class LinuxInstaller(S.TempDir):
+    """packaging/linux/install.sh in a home folder of its own (review LNX-01, LNX-04, LNX-08)."""
+
+    ODD = 'data dir %u "q" |&$x `b` \\back'           # everything the Exec line and sed could trip over
+
+    def setUp(self):
+        super().setUp()
+        self.src = self.bundle(os.path.join(self.tmp, 'LunarAtlas'), 'v1')
+        self.home = os.path.join(self.tmp, 'home')
+        self.share = os.path.join(self.tmp, self.ODD)
+        os.makedirs(self.home)
+        self.dest = os.path.join(self.share, 'lunaratlas', 'app')
+
+    @staticmethod
+    def bundle(folder, version):
+        linux = os.path.join(S.ROOT, 'packaging', 'linux')
+        os.makedirs(os.path.join(folder, 'icons', 'hicolor', '48x48', 'apps'))
+        for f in ('install.sh', 'lunaratlas.desktop'):
+            shutil.copy(os.path.join(linux, f), folder)
+        with open(os.path.join(folder, 'icons', 'hicolor', '48x48', 'apps', 'lunaratlas.png'), 'wb') as fh:
+            fh.write(b'png')
+        with open(os.path.join(folder, 'LunarAtlas'), 'w') as fh:
+            fh.write(f'#!/bin/sh\necho {version}\n')
+        os.chmod(os.path.join(folder, 'LunarAtlas'), 0o755)
+        return folder
+
+    def install(self, folder):
+        import subprocess
+        env = dict(os.environ, HOME=self.home, XDG_DATA_HOME=self.share)
+        return subprocess.run(['sh', os.path.join(folder, 'install.sh')], env=env, capture_output=True, text=True)
+
+    def installed(self):
+        with open(os.path.join(self.dest, 'LunarAtlas')) as fh:
+            return fh.read().split()[-1]
+
+    def test_the_menu_entry_runs_the_app_from_an_awkward_path(self):
+        r = self.install(self.src)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(os.path.join(self.share, 'applications', 'lunaratlas.desktop')) as fh:
+            lines = fh.read().splitlines()
+        execs = [l[5:] for l in lines if l.startswith('Exec=')]
+        self.assertEqual(len(execs), 1)
+        self.assertEqual(desktop_exec(execs[0]), os.path.join(os.path.realpath(self.share), 'lunaratlas', 'app', 'LunarAtlas'))
+        self.assertIn('Icon=lunaratlas', lines)
+        self.assertTrue(os.path.isfile(os.path.join(self.share, 'icons', 'hicolor', '48x48', 'apps', 'lunaratlas.png')))
+        self.assertEqual(os.path.realpath(os.path.join(self.home, '.local', 'bin', 'lunaratlas')),
+                         os.path.realpath(os.path.join(self.dest, 'LunarAtlas')))
+
+    def test_running_the_installed_copy_again_keeps_the_app(self):
+        self.assertEqual(self.install(self.src).returncode, 0)
+        r = self.install(self.dest)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('already installed', r.stdout)
+        self.assertEqual(self.installed(), 'v1')
+        self.assertTrue(os.path.isfile(os.path.join(self.share, 'applications', 'lunaratlas.desktop')))
+
+    def test_an_update_replaces_the_app_and_leaves_nothing_behind(self):
+        self.assertEqual(self.install(self.src).returncode, 0)
+        v2 = self.bundle(os.path.join(self.tmp, 'v2', 'LunarAtlas'), 'v2')
+        r = self.install(v2)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.installed(), 'v2')
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.dest))), ['app'])
+
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root reads unreadable files')
+    def test_a_failed_copy_keeps_the_previous_install(self):
+        self.assertEqual(self.install(self.src).returncode, 0)
+        v2 = self.bundle(os.path.join(self.tmp, 'v2', 'LunarAtlas'), 'v2')
+        bad = os.path.join(v2, 'unreadable')
+        with open(bad, 'w') as fh:
+            fh.write('x')
+        os.chmod(bad, 0)
+        self.addCleanup(os.chmod, bad, 0o644)
+        r = self.install(v2)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.installed(), 'v1')
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.dest))), ['app'])
+
+    def test_a_copy_inside_the_install_is_refused(self):
+        self.assertEqual(self.install(self.src).returncode, 0)
+        inner = self.bundle(os.path.join(self.dest, 'inner'), 'v3')
+        r = self.install(inner)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.installed(), 'v1')
 
 
 if __name__ == '__main__':

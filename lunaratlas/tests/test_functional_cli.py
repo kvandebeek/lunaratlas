@@ -825,7 +825,7 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
 
     def test_reveal_per_platform(self):
         p = os.path.join(self.tmp, 'out file.tif')
-        for platform, want in (('darwin', ['open', '-R', p]), ('win32', ['explorer', '/select,' + os.path.normpath(p)]),
+        for platform, want in (('darwin', ['open', '-R', p]), ('win32', f'explorer /select,"{os.path.normpath(p)}"'),
                                ('linux', ['xdg-open', self.tmp])):
             with mock.patch.object(av.sys, 'platform', platform), mock.patch.object(av.subprocess, 'Popen') as po:
                 av.reveal(p)

@@ -32,6 +32,24 @@ def user_dir(kind):
     return os.path.join(base, APP if sys.platform == 'darwin' else APP.lower())
 
 
+def same_folder(a, b):
+    """True when the real paths a and b name one folder: also when they differ only in case on a case-insensitive
+    volume (macOS, Windows; review MW-04), which a plain string comparison would call two folders."""
+    if os.path.normcase(a) == os.path.normcase(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def work_folder():
+    """The launcher's default work folder: ~/Pictures/LunarAtlas, or ~/LunarAtlas without a Pictures folder."""
+    home = os.path.expanduser('~')
+    pics = os.path.join(home, 'Pictures')
+    return os.path.join(pics if os.path.isdir(pics) else home, 'LunarAtlas')
+
+
 # ---------------------------------------------------------------- image/export identity
 #
 # Shared here (not in atlas_app.py or lunaratlas.py, which cannot import each other without a cycle) so the
@@ -44,11 +62,12 @@ _ATLAS_RE = None
 
 def is_export_name(name):
     """True for a name this app would itself have written as a default export (IMAGE_atlas….ext,
-    IMAGE_atlas_NAME.ext): the stem ends in "_atlas" or contains "_atlas_"."""
+    IMAGE_atlas_NAME.ext): the stem ends in "_atlas" or contains "_atlas_", in any case (macOS and Windows file names
+    are case-insensitive, so IMAGE_ATLAS.tif is the same name to the user; review MW-04)."""
     global _ATLAS_RE
     if _ATLAS_RE is None:
         import re
-        _ATLAS_RE = re.compile(r'_atlas(_|$)')
+        _ATLAS_RE = re.compile(r'_atlas(_|$)', re.IGNORECASE)
     stem = os.path.splitext(name)[0]
     return bool(_ATLAS_RE.search(stem))
 

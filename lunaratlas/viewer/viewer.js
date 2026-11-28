@@ -900,11 +900,13 @@
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // ------------------------------------------------------------ several names and drawings at once (Alt/⌥ click or drag)
+  // ------------------------------------------------------------ several names and drawings at once (Alt/⌥ click or drag, Shift-drag)
+  // Shift-drag as well as Alt-drag: KWin can be set to take Alt+mouse for moving windows (review LNX-12). A Shift-click
+  // picks nothing, though: Shift-double-click is the zoom out, and its two clicks would add and remove a name.
   const PICK = C.accent, ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt';
   const picks = new Map();                    // name -> feature
   const shapePicks = new Set();               // your drawings, picked the same way: moved, recoloured, copied or deleted together
-  let marquee = null;                         // screen box of an Alt-drag
+  let marquee = null;                         // screen box of an Alt- or Shift-drag (shift: started with Shift only)
   function pickAt(m, click) {
     if (selected && !picks.size) picks.set(selected.n, selected);    // the card's feature starts the selection
     if (editing) { const s = editing; closeEditor(); if (!click || hitShape(m.x0, m.y0) !== s) shapePicks.add(s); }
@@ -954,7 +956,7 @@
       ${d ? `<div class="colours" id="pCol">${colourRow(SH_COL, null)}</div>
         <button class="btn" id="pDup">Duplicate</button><button class="btn" id="pDel">Delete ${d > 1 ? d + ' drawings' : 'drawing'}</button>` : ''}
       <button class="btn ghost" id="pClear">Clear</button>
-      <span class="hint">${ALT}-click adds or removes · ${ALT}-drag selects an area · ${d ? 'drag or arrow keys move them · ' : ''}Delete ${n && d ? 'hides and deletes' : d ? 'deletes' : 'hides'}</span>`;
+      <span class="hint">${ALT}-click adds or removes · ${ALT}- or Shift-drag selects an area · ${d ? 'drag or arrow keys move them · ' : ''}Delete ${n && d ? 'hides and deletes' : d ? 'deletes' : 'hides'}</span>`;
     el.hidden = false;
     if ($('#pHide')) $('#pHide').onclick = () => {             // only the names: the drawings stay picked
       const k = picks.size; change(() => { for (const name of picks.keys()) hiddenSet.add(name); });
@@ -1225,7 +1227,7 @@
       const s = hitHandle(e.offsetX, e.offsetY) ? editing : hitShape(e.offsetX, e.offsetY);
       if (s && s.kind === 'measure') setTool('pan');
     }
-    if (tool === 'pan' && e.altKey) { marquee = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY }; return; }
+    if (tool === 'pan' && (e.altKey || e.shiftKey)) { marquee = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY, shift: !e.altKey }; return; }
     if (tool === 'pan') {
       const h = hitHandle(e.offsetX, e.offsetY);
       if (h) { dragHandle = { h, before: snap() }; return; }
@@ -1271,7 +1273,7 @@
     if (!down) return;
     const [ix, iy] = img(e.offsetX, e.offsetY), click = !down.moved;
     down = null;
-    if (marquee) { const m = marquee; marquee = null; pickAt(m, click); redraw(); return; }
+    if (marquee) { const m = marquee; marquee = null; if (!(m.shift && click)) pickAt(m, click); redraw(); return; }
     const finishDrag = (d) => { if (!click && d.before !== snap()) { pushUndo(d.before); save(); } };
     if (dragHandle) { finishDrag(dragHandle); dragHandle = null; editStart = editing ? snap() : null; placeEditor(); redraw(); return; }
     if (dragShape) {

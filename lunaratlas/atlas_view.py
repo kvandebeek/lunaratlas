@@ -11,6 +11,7 @@ import html
 import json
 import math
 import os
+import pathlib
 import re
 import secrets
 import shutil
@@ -34,7 +35,7 @@ from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, 
                        sidecar_path, sky_to_latlon, unit, write_json_atomic)
 from atlas_names import load_features
 from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
-                         self_command, temp_beside, user_dir)
+                         self_command, temp_beside, user_dir, work_folder)
 from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_title, clean_label_override, clean_shapes, light_levels, rim_polygons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -656,16 +657,36 @@ def export_command(image, o):
 
 # ---------------------------------------------------------------- server
 def reveal(path):
-    """Show a finished file in the desktop file manager: Finder, Explorer or whatever xdg-open picks."""
+    """Show a finished file in the desktop file manager: selected in Finder or Explorer; on Linux its folder, in
+    whatever xdg-open picks. False when no file manager could be started (a headless box): the export still succeeded.
+
+    Explorer gets one command line, not a list: it splits a /select argument at commas, and the list form quotes the
+    whole "/select,PATH" so that a comma in the path broke it (review MW-07). Windows paths cannot contain "."""
     try:
         if sys.platform == 'darwin':
             subprocess.Popen(['open', '-R', path])
         elif sys.platform == 'win32':
-            subprocess.Popen(['explorer', '/select,' + os.path.normpath(path)])
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
         else:
             subprocess.Popen(['xdg-open', os.path.dirname(os.path.abspath(path))])
     except OSError:
-        pass                                  # no file manager (a headless box): the export still succeeded
+        return False
+    return True
+
+
+def open_folder(path):
+    """Open a folder itself in the desktop file manager (reveal() is for files: it shows a folder inside its parent,
+    review LNX-03). False when no file manager could be started."""
+    try:
+        if sys.platform == 'darwin':
+            subprocess.Popen(['open', path])
+        elif sys.platform == 'win32':
+            subprocess.Popen(['explorer', os.path.normpath(path)])
+        else:
+            subprocess.Popen(['xdg-open', path])
+    except OSError:
+        return False
+    return True
 
 
 class Session:
@@ -902,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
                 app.window.show()
             else:
                 path = '/app' if app is not None else '/'
-                threading.Thread(target=webbrowser.open, args=(handoff_url(self.srv.url(path, secret=True)),),
+                threading.Thread(target=open_in_browser, args=(self.srv.url(path, secret=True), self.srv.log),
                                  daemon=True).start()
         body = ('<h1>Opening LunarAtlas…</h1><p>A new tab (or the LunarAtlas window) opens with the key. You can close '
                 'this one.</p>')
@@ -1124,10 +1145,20 @@ def handoff_url(url):
     packaged app has no app window and always opens this way) another local user can read another process's
     argv from /proc, which would show this run's whole-lifetime access token in plain sight. The redirect file's
     own path is not secret, only its content (what it points to), so it is written private (mode 0600, this
-    user only) and reused by every open (see claude-findings.md C-07)."""
-    d = user_dir('data')
-    private_dir(d)
-    p = os.path.join(d, 'open.html')
+    user only) and reused by every open (see claude-findings.md C-07).
+
+    On Linux it goes in the default work folder, not the hidden data folder: Ubuntu's Firefox and Chromium are Snaps,
+    and a Snap may read the home folder's visible files only, not ~/.local (review LNX-07). The folder is the user's
+    own and is left as it is; the file is still 0600. The URL is a properly encoded file URI (review LNX-02): a raw
+    path breaks on Windows backslashes and on # ? % in a folder name."""
+    if sys.platform.startswith('linux'):
+        d = work_folder()
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, 'Open LunarAtlas.html')
+    else:
+        d = user_dir('data')
+        private_dir(d)
+        p = os.path.join(d, 'open.html')
     target = html.escape(url, quote=True)
     page = (f'<!doctype html><meta charset="utf-8"><title>LunarAtlas</title>'
            f'<meta http-equiv="refresh" content="0; url={target}">'
@@ -1138,7 +1169,21 @@ def handoff_url(url):
     if os.name == 'posix':
         os.chmod(tmp, 0o600)          # before the rename: never a moment where it is readable by anyone else
     os.replace(tmp, p)
-    return 'file://' + os.path.abspath(p)
+    return pathlib.Path(p).resolve().as_uri()
+
+
+def open_in_browser(url, log=print):
+    """Open url in the default browser by way of the private hand-off page; when no browser could be started (a
+    minimal install without xdg-open, review LNX-05) say where that page is: its path is not secret, so it may be
+    printed, and opening it by hand gets the user in. True when a browser was started."""
+    page = handoff_url(url)
+    try:
+        ok = webbrowser.open(page)
+    except Exception:                         # noqa: BLE001  (webbrowser raises its own Error, or an OSError)
+        ok = False
+    if not ok:
+        log(f'no browser could be started: open {page} in a browser')
+    return ok
 
 
 def run_server(srv, open_browser=True, log=print, path='/', what='viewer'):
@@ -1146,7 +1191,7 @@ def run_server(srv, open_browser=True, log=print, path='/', what='viewer'):
     is opened (then it is the way in: this terminal is the user's own), never into a log file."""
     log(f'{what}: {srv.url(path, secret=not open_browser)}  (Ctrl-C to stop)')
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(handoff_url(srv.url(path, secret=True)))).start()
+        threading.Timer(0.4, lambda: open_in_browser(srv.url(path, secret=True), log)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

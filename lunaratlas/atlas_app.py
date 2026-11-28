@@ -22,7 +22,6 @@ import shutil
 import threading
 import time
 import http.client
-import webbrowser
 from datetime import datetime
 
 import cv2
@@ -32,20 +31,15 @@ import atlas_equipment as eq
 from atlas_ephem import SHARPCAP
 from atlas_geo import load_geo, sha256_file, sidecar_path
 from atlas_paths import (CACHE, IMAGE_EXT, _UMASK, cv_imread, is_export_name, private_dir, publish, self_command,
-                         temp_beside, user_dir)
-from atlas_view import PAGE, ExportJob, Server, Session, handoff_url, reveal, run_server, start_server, tile_dir
+                         same_folder, temp_beside, user_dir, work_folder)
+from atlas_view import (PAGE, ExportJob, Server, Session, open_folder, open_in_browser, run_server, start_server,
+                        tile_dir)
 
 PING = b'lunaratlas'
 THUMBNAIL_SLOTS = threading.BoundedSemaphore(2)
 ALIGN_SIDE = 2000                                   # the Place it by hand page's picture: its longest side, px    # TIFF/PNG decode is full-frame; do not run six at once
 MAX_UPLOAD = 4 << 30                           # one photo: mosaics of hundreds of MB are real, 4 GB is not a photo
 SPARE = 200 << 20                              # disk space an upload leaves free
-
-
-def work_folder():
-    home = os.path.expanduser('~')
-    pics = os.path.join(home, 'Pictures')
-    return os.path.join(pics if os.path.isdir(pics) else home, 'LunarAtlas')
 
 
 def copy_name(name, when):
@@ -62,8 +56,8 @@ def copy_name(name, when):
     return stem + ext.lower()
 
 
-# os.link() errno values that mean "this filesystem has no hard links" rather than "you may not": the
-# upload cannot claim a name atomically here, so it fails instead of risking another upload's photo.
+# os.link() errno values that mean "this filesystem has no hard links" rather than "you may not": the name is
+# then claimed with an exclusive create instead (see App.claim), which is just as atomic.
 NO_HARD_LINKS = frozenset(n for n in (getattr(errno, a, None) for a in
                           ('EOPNOTSUPP', 'ENOTSUP', 'ENOSYS', 'EPERM', 'EXDEV', 'EMLINK')) if n is not None)
 
@@ -78,6 +72,8 @@ class App:
         self.server: Server | None = None
         self.window = None                          # the pywebview window, when there is one
         self.seen = time.monotonic()                # last request from a page (browser mode: the idle exit)
+        self.ingested: set[str] = set()             # images handed over (--ingest) outside the work folder
+        self.handoff, self.handoff_shown = 0, 0     # how many were handed over, and the last one a page took up
 
     def say(self, *a):
         line = ' '.join(str(x) for x in a)
@@ -115,6 +111,8 @@ class App:
             self.thumb(h, ALIGN_SIDE)
         elif p == '/app/align/info':
             self.align_info(h)
+        elif p == '/app/folders':
+            h.json(self.folders())
         else:
             return False
         return True
@@ -208,8 +206,16 @@ class App:
                 return h.json(dict(error=str(e.code)), 502) or True
         elif p == '/app/folder':
             os.makedirs(self.folder, exist_ok=True)
-            reveal(self.folder)
-            h.json(dict(ok=True))
+            h.json(dict(ok=open_folder(self.folder), folder=self.folder))    # not ok: the page shows where it is
+        elif p == '/app/folders/open':                 # Settings: one of folders() by its key, never a path
+            try:
+                where = self.folders().get((h.body() or {}).get('which'))
+            except (AttributeError, TypeError):
+                where = None
+            if not where:
+                return h.json(dict(error='no such folder'), 400) or True
+            os.makedirs(where, exist_ok=True)
+            h.json(dict(ok=open_folder(where), folder=where))
         elif p == '/app/cancel':
             h.json(dict(ok=self.cancel()))
         elif p == '/app/quit':
@@ -220,6 +226,13 @@ class App:
                 self.window.restore()
                 self.window.show()
             h.json(dict(window=self.window is not None))
+        elif p == '/app/handoff/seen':                  # a page took up a handed-over image: other pages leave it
+            try:
+                n = int((h.body() or {}).get('n'))
+            except (ValueError, AttributeError, TypeError):
+                return h.json(dict(error='no handoff number'), 400) or True
+            self.handoff_shown = max(self.handoff_shown, min(n, self.handoff))
+            h.json(dict(ok=True))
         elif p == '/app/ingest':
             try:
                 o = h.body()
@@ -228,8 +241,10 @@ class App:
                     raise ValueError('the supplied path is not a readable TIFF, PNG or JPEG image')
                 if self.phase in ('locating', 'opening') or self.busy():
                     return h.json(dict(error='busy with another image'), 409) or True
-                self.path, self.error, self.lines = path, None, []
-                self.open(path)
+                self.ingest(path)
+                if self.window is not None:
+                    self.window.restore()
+                    self.window.show()
             except (ValueError, AttributeError, TypeError) as e:
                 return h.json(dict(error=str(e)), 400) or True
             h.json(dict(ok=True))
@@ -242,7 +257,8 @@ class App:
         if not isinstance(path, str):
             raise ValueError('no image given')
         p = os.path.realpath(path)
-        if os.path.dirname(p) != os.path.realpath(self.folder) or not os.path.isfile(p) \
+        if (not same_folder(os.path.dirname(p), os.path.realpath(self.folder)) and p not in self.ingested) \
+                or not os.path.isfile(p) \
                 or os.path.splitext(p)[1].lower() not in IMAGE_EXT:
             raise ValueError('not an image in the work folder')
         return p
@@ -301,28 +317,23 @@ class App:
         instant): two uploads racing for the same free name can no longer both "win" and have the later rename
         silently replace the earlier photo (claude-findings.md C-23).
 
-        A filesystem without hard links has no such atomic claim, and the "check that it is free, then rename"
-        fallback this used to fall back on lost a photo whenever two uploads passed the check together
-        (bugs-overview BUG-03). The upload fails there instead; no file in the work folder is ever replaced."""
+        A filesystem without hard links (exFAT, many network shares) claims the name with an exclusive create
+        instead (claim). The old "check that it is free, then rename" fallback lost a photo whenever two uploads
+        passed the check together (bugs-overview BUG-03); an exclusive create cannot be won twice, so no file in
+        the work folder is ever replaced (review MW-01)."""
         k = 2
         while True:
-            if os.path.dirname(os.path.realpath(dest)) != os.path.realpath(self.folder):     # a symlink planted here
+            if not same_folder(os.path.dirname(os.path.realpath(dest)), os.path.realpath(self.folder)):   # a symlink planted here
                 return None
             try:
-                os.link(tmp, dest)
+                self.claim(tmp, dest)
             except FileExistsError:
                 pass                        # someone else has this name now (or already had it): fall through
-            except OSError as e:
-                if e.errno in NO_HARD_LINKS:
-                    raise OSError(e.errno, 'this folder cannot claim a name safely (no hard links here, as on exFAT '
-                                  'and some network drives); choose a work folder on a local disk') from e
-                raise                       # a permission or I/O error: reported as it is, with tmp cleaned up
             else:
                 try:
                     os.chmod(dest, 0o666 & ~_UMASK)
                 except OSError:
                     pass
-                os.remove(tmp)
                 return dest
             if os.path.isfile(dest) and os.path.getsize(dest) == size and sha256_file(dest) == digest:
                 os.remove(tmp)
@@ -330,9 +341,46 @@ class App:
             dest, k = f'{stem} ({k}){ext}', k + 1
 
     @staticmethod
+    def claim(tmp, dest):
+        """tmp becomes dest, or FileExistsError when dest is taken: never a replace of a file that was there.
+        A hard link where the filesystem has them. Elsewhere an empty placeholder is created exclusively
+        (O_CREAT | O_EXCL, atomic on exFAT and SMB too), so a racing upload sees the name as taken, and tmp is then
+        renamed onto that placeholder, which is this upload's own. Any other error is raised as it is."""
+        try:
+            os.link(tmp, dest)
+        except OSError as e:
+            if isinstance(e, FileExistsError) or e.errno not in NO_HARD_LINKS:
+                raise
+        else:
+            os.remove(tmp)
+            return
+        os.close(os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_BINARY', 0), 0o600))
+        try:
+            os.replace(tmp, dest)
+        except OSError:
+            try:
+                os.remove(dest)             # the empty placeholder only: the name was claimed by this upload
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
     def located(path):
         geo, _ = load_geo(path)
         return geo is not None
+
+    def ingest(self, path):
+        """An image handed over (--ingest, at start or to the running app) where it lies (review MW-02): positioned
+        already, it opens; not yet, it is located first, as an upload would be. The page may then name it like an
+        image in the work folder (locate again, open, its thumbnail), and the next status says it was handed over."""
+        path = os.path.realpath(path)
+        self.ingested.add(path)
+        self.path, self.error, self.lines = path, None, []
+        self.handoff += 1
+        if self.located(path):
+            self.open(path)
+        else:
+            self.locate(path, False)
 
     def locate(self, path, force, setup=None, any_scale=False):
         self.phase, self.cancelled = 'locating', False
@@ -478,6 +526,11 @@ class App:
             if job is not None and job.proc.poll() is None:
                 job.proc.terminate()
 
+    def folders(self):
+        """Where this app keeps things, for the Settings page: the photos, and the data and cache folders, which are
+        hidden on Linux (~/.local, ~/.cache) and hard to find on macOS and Windows too (review LNX-13)."""
+        return dict(work=self.folder, data=user_dir('data'), cache=CACHE)
+
     def quit(self):
         if self.window is not None:
             self.window.destroy()                      # run() then stops the server
@@ -488,7 +541,7 @@ class App:
         lines = self.lines + (self.job.lines if self.job and self.phase == 'locating' else [])
         refused = bool(self.error and self.error.startswith('not annotated'))
         return dict(phase=self.phase, path=self.path, name=os.path.basename(self.path or ''), error=self.error,
-                    refused=refused, lines=lines[-60:])
+                    refused=refused, lines=lines[-60:], handoff=self.handoff, handoff_shown=self.handoff_shown)
 
     def cancel(self):
         """Stop a locate that runs (the page's Cancel): True when there was one. Opening takes seconds and runs on."""
@@ -542,7 +595,8 @@ class App:
             return out
         for n in names:
             p = os.path.join(self.folder, n)
-            if os.path.splitext(n)[1].lower() not in IMAGE_EXT or not os.path.isfile(p) or is_export_name(n):
+            if n.startswith('.') or os.path.splitext(n)[1].lower() not in IMAGE_EXT or not os.path.isfile(p) \
+                    or is_export_name(n):       # hidden: macOS's ._NAME metadata files on exFAT and network shares
                 continue
             geo, side = load_geo(p)
             g = side.get('quality_gate') if isinstance(side, dict) else None
@@ -731,7 +785,7 @@ def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=
             if not ingest_request(st['port'], st['token'], ingest):
                 log('could not hand the image to the running LunarAtlas app')
         if not focus(st['port'], st['token']) and open_browser:
-            webbrowser.open(handoff_url(f"http://localhost:{st['port']}/app?t={st['token']}"))
+            open_in_browser(f"http://localhost:{st['port']}/app?t={st['token']}", log)
         return
     webview = webview_module() if window is not False and open_browser else None
     if window and webview is None:
@@ -741,7 +795,11 @@ def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=
     app.server = srv
     write_state(srv)
     if ingest:
-        app.open(os.path.realpath(ingest))
+        p = os.path.realpath(ingest)
+        if os.path.splitext(p)[1].lower() in IMAGE_EXT and os.path.isfile(p):
+            app.ingest(p)
+        else:
+            log(f'{ingest}: not a readable TIFF, PNG or JPEG image; starting without it')
     if webview is None:
         if idle:
             idle_exit(app, srv, idle, log)
@@ -752,13 +810,34 @@ def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=
             clear_state(srv)
         return
     log(f"LunarAtlas: {srv.url('/app')} in its own window")
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    app.window = webview.create_window('LunarAtlas', srv.url('/app', secret=True), width=1440, height=920, min_size=(900, 620),
-                                       background_color='#0A0F25', text_select=True)
+    serving = threading.Thread(target=srv.serve_forever, daemon=True)
+    serving.start()
+    shown = threading.Event()
     try:
-        webview.start(private_mode=False)          # returns when the window is closed
+        try:
+            app.window = webview.create_window('LunarAtlas', srv.url('/app', secret=True), width=1440, height=920,
+                                               min_size=(900, 620), background_color='#0A0F25', text_select=True)
+            try:
+                app.window.events.shown += shown.set
+            except (AttributeError, TypeError):
+                pass
+            webview.start(private_mode=False)      # returns when the window is closed
+            log('window closed: stopping')
+        except Exception as e:                     # noqa: BLE001  (pywebview raises whatever its engine raised)
+            if shown.is_set():
+                raise
+            # no window could be made: on Windows most likely no Edge WebView2 runtime (review MW-03). The server
+            # is already up, so the browser takes over, as if pywebview were not there.
+            app.window = None
+            log(f'no app window ({e.__class__.__name__}: {e}): using the browser')
+            if idle:
+                idle_exit(app, srv, idle, log)
+            open_in_browser(srv.url('/app', secret=True), log)
+            try:
+                serving.join()                     # until the page's Quit or the idle exit stops the server
+            except KeyboardInterrupt:
+                log('LunarAtlas stopped')
     finally:
-        log('window closed: stopping')
         app.window = None
         app.stop_jobs()
         clear_state(srv)

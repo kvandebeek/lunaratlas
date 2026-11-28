@@ -7,6 +7,14 @@ Security → **Open Anyway**. Once. See [Installing](Installing).
 
 **Windows: "Windows protected your PC"** — same thing. **More info** → **Run anyway**.
 
+**Windows: it opens in the browser, not in a window of its own** — the Edge WebView2 runtime is missing
+or broken. Everything works the same in the browser. To get the window back, install the WebView2 Runtime
+from Microsoft.
+
+**Linux: no browser opens** — the app could not start one (a minimal install without `xdg-open`, say).
+Started from a terminal, it prints a line `no browser could be started: open file:///…/Open LunarAtlas.html
+in a browser`: open that file in any browser.
+
 **Nothing happens when I start it again** — it is already running. LunarAtlas allows one copy at a time;
 starting it again brings the existing window forward. If no window appears, use **Quit LunarAtlas** on
 the page and start it again.

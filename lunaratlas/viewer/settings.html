@@ -28,6 +28,8 @@ input:invalid { border-color: var(--danger); }
 .t .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 36px; }
 .b .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 36px; }
 .c .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, .8fr) 200px 36px; }
+.row.folder { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.row.folder code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .head { color: var(--text-3); font-size: 12.5px; }
 .x { width: 36px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: 20px; cursor: pointer; }
 .x:hover { background: var(--danger-soft); color: var(--danger); }
@@ -69,6 +71,8 @@ tr.off td { color: var(--text-disabled); }
   .t .row, .b .row, .c .row { grid-template-columns: 1fr 1fr; }
   .head { display: none !important; }
   .site { grid-template-columns: 1fr; }
+  .row.folder { grid-template-columns: minmax(0, 1fr) auto; }
+  .row.folder span { grid-column: 1 / -1; }
 }
 </style>
 </head>
@@ -141,6 +145,11 @@ tr.off td { color: var(--text-disabled); }
     <label class="check" style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" id="updates">
       Tell me when a new version of LunarAtlas is out</label>
     <p class="hint" id="upmsg">Once a day the app asks GitHub which release is the latest. Nothing about you or your photos is sent.</p>
+  </section>
+
+  <section class="card" aria-labelledby="h-f">
+    <h2 id="h-f">Where LunarAtlas keeps its files</h2>
+    <div class="rows" id="folders"></div>
   </section>
 
   <section class="card" aria-labelledby="h-r">

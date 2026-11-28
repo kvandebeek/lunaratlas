@@ -60,7 +60,8 @@ real outline, traced on LROC images (the LROC global mare map, downloaded once, 
 feature gets a small ring at its centre.
 
 To pick **several** names at once, hold ⌥ (Alt on Windows and Linux) and click them, or ⌥-drag a box
-around an area. `Delete` or `Backspace` (or the Hide button) hides them all in one step, which you can undo. `Esc`
+around an area. Shift-drag draws the same box, for desktops where Alt with the mouse moves windows (a KDE
+setting). `Delete` or `Backspace` (or the Hide button) hides them all in one step, which you can undo. `Esc`
 clears the selection.
 
 **Getting hidden names back.** Once you have hidden a name, the Layers panel shows a *Hidden names* row with
