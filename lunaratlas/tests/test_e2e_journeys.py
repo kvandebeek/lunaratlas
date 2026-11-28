@@ -554,6 +554,10 @@ class BrowserJourneys(Journey):
         lines = self.drive('mare')
         self.assertGreaterEqual(len(lines), 3, '\n'.join(lines))
 
+    def test_the_export_preview_shows_the_info_block_and_the_turn(self):
+        lines = self.drive('preview')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

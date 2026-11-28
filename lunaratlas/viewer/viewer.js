@@ -269,6 +269,7 @@
       const a0 = Math.max(0, Math.floor(x0 / cell)), a1 = Math.min(gw, Math.ceil(x1 / cell));
       for (let b = Math.max(0, Math.floor(y0 / cell)); b < Math.min(gh, Math.ceil(y1 / cell)); b++) occ.fill(1, b * gw + a0, b * gw + a1);
     };
+    for (const r of offscreen ? previewReserved : []) block(...r);                       // the preview's info block, as reserved in the export
     for (const el of offscreen ? [] : document.querySelectorAll('.panel, .popover')) {     // keep names clear of the UI
       if (el.hidden) continue;
       const r = el.getBoundingClientRect(); if (!r.width) continue;
@@ -1633,26 +1634,100 @@
       tilesIdle = loadingTiles ? () => renderPreview(box, outScale, o) : null;
     }, 30);
   }
+  // the export's info block in the preview: atlas_render.info_block, in preview px (every length times the font
+  // scale already in preview px), with the rows the export writes (data.json "info") and the title from the dialog
+  let previewReserved = [];
+  function infoLayout(fsP, kmPx) {
+    const I = A.info || {}, title = E.title || null;
+    const rows = [title, I.date, I.sky, I.optics, `${kmPx.toFixed(2)} km/px`].filter(Boolean);
+    const pad = 12 * fsP, gap = 6 * fsP, size = Math.max(8, Math.round(13 * fsP)), big = Math.max(9, Math.round(15 * fsP));
+    const nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+    const barKm = Math.max(...nice.filter((n) => n / kmPx <= 170 * fsP), nice[0]), bar = barKm / kmPx, arrow = 30 * fsP;
+    const tw = rows.map((t, i) => { ctx.font = fontStr(i === 0 && title ? 600 : 450, i === 0 && title ? big : size, false); return ctx.measureText(t).width; });
+    const width = Math.max(Math.max(...tw), bar + 50 * fsP) + 2 * pad + 2 * arrow + 30 * fsP;
+    const height = Math.max(pad * 2 + rows.length * (size + gap) + (title ? big - size : 0) + 26 * fsP, 2 * arrow + 2 * pad + 24 * fsP);
+    const x0 = 24 * fsP, y1 = VH - 24 * fsP;
+    return { rows, title, pad, gap, size, big, barKm, bar, arrow, width, height, x0, y0: y1 - height, y1 };
+  }
+  function drawInfo(L, fsP, Am) {
+    const white = 'rgba(240,240,240,0.96)';
+    ctx.save();
+    ctx.fillStyle = 'rgba(12,14,18,0.59)'; ctx.fillRect(L.x0, L.y0, L.width, L.height);
+    ctx.fillStyle = white; ctx.strokeStyle = white; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    let y = L.y0 + L.pad;
+    L.rows.forEach((t, i) => {
+      const sz = i === 0 && L.title ? L.big : L.size;
+      y += sz * 0.72 / 2 + L.gap / 2;
+      ctx.font = fontStr(i === 0 && L.title ? 600 : 450, sz, false); ctx.fillText(t, L.x0 + L.pad, y + sz * 0.72 / 2);
+      y += sz * 0.72 / 2 + L.gap;
+    });
+    const by = L.y1 - L.pad - 6 * fsP, bx = L.x0 + L.pad;
+    ctx.lineWidth = Math.max(1, 2 * fsP); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + L.bar, by); ctx.stroke();
+    ctx.lineWidth = Math.max(1, 1.5 * fsP);
+    for (const xx of [bx, bx + L.bar]) { ctx.beginPath(); ctx.moveTo(xx, by - 5 * fsP); ctx.lineTo(xx, by + 5 * fsP); ctx.stroke(); }
+    ctx.font = fontStr(450, L.size, false); ctx.fillText(`${L.barKm} km`, bx + L.bar + 8 * fsP, by + L.size * 0.72 / 2);
+    const cx = L.x0 + L.width - L.pad - L.arrow - 10 * fsP, cy = L.y0 + L.height / 2;
+    ctx.lineWidth = Math.max(1, 1.6 * fsP); ctx.textAlign = 'center';
+    for (const [vx, vy, name] of [[0, 1, 'N'], [1, 0, 'E']]) {
+      let dx = Am[0][0] * vx + Am[0][1] * vy, dy = Am[1][0] * vx + Am[1][1] * vy; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+      const tx = cx + dx * L.arrow, ty = cy + dy * L.arrow, a = Math.atan2(dy, dx), h = 6 * fsP;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tx - h * Math.cos(a - 0.5), ty - h * Math.sin(a - 0.5)); ctx.lineTo(tx, ty); ctx.lineTo(tx - h * Math.cos(a + 0.5), ty - h * Math.sin(a + 0.5)); ctx.stroke();
+      ctx.font = fontStr(600, L.size, false); ctx.fillText(name, tx + dx * 10 * fsP, ty + dy * 10 * fsP + L.size * 0.72 / 2);
+    }
+    ctx.restore();
+  }
+  // atlas_geo.north_up_matrix: the 2x2 map that turns lunar north straight up and east right, never mirrored
+  function northUpMatrix() {
+    const n = [G.A[0][1], G.A[1][1]];
+    const rot = ((-Math.PI / 2 - Math.atan2(n[1], n[0]) + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    const c = Math.cos(rot), s = Math.sin(rot), R = [[c, -s], [s, c]];
+    const mirror = R[0][0] * G.A[0][0] + R[0][1] * G.A[1][0] < 0;
+    return mirror ? [[-R[0][0], -R[0][1]], [R[1][0], R[1][1]]] : R;
+  }
+  const mul = (P, Q) => [[P[0][0] * Q[0][0] + P[0][1] * Q[1][0], P[0][0] * Q[0][1] + P[0][1] * Q[1][1]],
+                         [P[1][0] * Q[0][0] + P[1][1] * Q[1][0], P[1][0] * Q[0][1] + P[1][1] * Q[1][1]]];
   function renderPreview(box, outScale, o) {
     const cv = $('#xPrev'); if (!cv) return;
-    const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]), k = Math.min(176 / bw, 132 / bh), q = 2;
-    cv.width = Math.max(1, Math.round(bw * k * q)); cv.height = Math.max(1, Math.round(bh * k * q));
+    const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]), q = 2;
+    // north up: the canvas grows to hold the turned picture, as the export's does (atlas_geo.north_up)
+    const M = o.north_up ? northUpMatrix() : null;
+    const tb = M ? [[0, 0], [bw, 0], [bw, bh], [0, bh]].map(([x, y]) => [M[0][0] * x + M[0][1] * y, M[1][0] * x + M[1][1] * y]) : null;
+    const tw = M ? Math.max(...tb.map((p) => p[0])) - Math.min(...tb.map((p) => p[0])) : bw;
+    const th = M ? Math.max(...tb.map((p) => p[1])) - Math.min(...tb.map((p) => p[1])) : bh;
+    const k = Math.min(176 / tw, 132 / th);
+    cv.width = Math.max(1, Math.round(tw * k * q)); cv.height = Math.max(1, Math.round(th * k * q));
     cv.style.width = cv.width / q + 'px'; cv.style.height = cv.height / q + 'px';
+    const flat = M ? document.createElement('canvas') : cv;     // turned: drawn flat first, then turned onto the preview
+    if (M) { flat.width = Math.max(1, Math.round(bw * k * q)); flat.height = Math.max(1, Math.round(bh * k * q)); }
     const keep = { ctx, VW, VH, dpr, placed, view: { ...view }, set: { ...set } };
+    let info = null;
     try {
-      ctx = cv.getContext('2d'); VW = cv.width; VH = cv.height; dpr = 1; offscreen = true;
+      ctx = flat.getContext('2d'); VW = flat.width; VH = flat.height; dpr = 1; offscreen = true;
       view.s = k * q; view.x = (box[0] + box[2]) / 2; view.y = (box[1] + box[3]) / 2;
       const f = view.s / (outScale || 1);                 // preview px per output px
       Object.assign(set, { grid: o.grid, rims: o.rims, mine: o.drawings, minPx: keep.set.minPx * f, fs: keep.set.fs * f });
       if (!o.names) for (const l of LAYERS5) set[l] = false;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
+      if (o.info && !M) { info = infoLayout(set.fs, A.km_per_px / view.s); previewReserved = [[info.x0, info.y0, info.x0 + info.width, info.y1]]; }
       drawTiles(); drawGrid(); drawLabels(); drawGridLabels();
       if (set.mine) for (const sh of E.shapes) drawShape(sh);
+      if (info) drawInfo(info, set.fs, G.A);
+      if (M) {                                            // the flat picture turned onto the preview, corners black
+        ctx = cv.getContext('2d'); VW = cv.width; VH = cv.height;
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VW, VH);
+        ctx.setTransform(M[0][0], M[1][0], M[0][1], M[1][1], VW / 2, VH / 2);
+        ctx.drawImage(flat, -flat.width / 2, -flat.height / 2);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (o.info) drawInfo(infoLayout(set.fs, A.km_per_px / view.s), set.fs, mul(M, G.A));   // upright, in the turned frame
+      }
     } finally {
-      ({ ctx, VW, VH, dpr, placed } = keep); offscreen = false;
+      ({ ctx, VW, VH, dpr, placed } = keep); offscreen = false; previewReserved = [];
       Object.assign(view, keep.view); Object.assign(set, keep.set);
     }
+    const cap = cv.parentNode && cv.parentNode.querySelector('span');
+    if (cap) cap.textContent = M ? 'Preview · turned (names are set upright in the export)' : 'Preview';
   }
 
   // ------------------------------------------------------------ misc + start

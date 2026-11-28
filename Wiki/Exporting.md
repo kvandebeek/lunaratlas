@@ -8,7 +8,9 @@ Press **Export** in the viewer's status bar.
 
 ![The export dialog](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/export-dialog.png)
 
-The preview on the right is the real thing, in miniature, and follows every choice you make.
+The preview on the right is the real thing, in miniature, and follows every choice you make: the region, the
+names and drawings, the grid and the info block. With **North up** it shows the picture turned on its larger
+canvas; in the export the names are then set upright again in their new places.
 
 ## Region — how much of the picture
 

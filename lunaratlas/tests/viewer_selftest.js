@@ -639,6 +639,29 @@
       document.getElementById('infoClose').click(); await wait(60);
     },
 
+    // the export preview shows the info block, and the turn of North up with its larger canvas
+    async preview() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const texts = [], P = CanvasRenderingContext2D.prototype, ft0 = P.fillText;
+      P.fillText = function (t) { texts.push(String(t)); return ft0.apply(this, arguments); };
+      try {
+        document.getElementById('exportBtn').click(); await wait(300);
+        const cv = document.getElementById('xPrev'), info = document.getElementById('xInfo'), north = document.getElementById('xNorth');
+        info.checked = true; info.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        ok(texts.some((t) => / km\/px$/.test(t)) && texts.includes('N') && texts.includes('E'), 'with the info block on, the preview draws it: scale, N and E');
+        const w0 = cv.width, h0 = cv.height;
+        texts.length = 0;
+        north.checked = true; north.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        const cap = cv.parentNode.querySelector('span').textContent;
+        ok(/turned/.test(cap), `North up: the preview says it is turned ("${cap}")`);
+        ok(cv.width !== w0 || cv.height !== h0, `and its shape follows the turn (${w0}×${h0} then ${cv.width}×${cv.height})`);
+        ok(texts.some((t) => / km\/px$/.test(t)), 'the info block is drawn on the turned picture too');
+        north.checked = false; north.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        ok(cv.width === w0 && cv.height === h0, 'unticked, it is back as it was');
+      } finally { P.fillText = ft0; }
+      key('Escape'); await wait(60);
+    },
+
     // no capture time: the shadow choice is there, but says why it cannot be used
     async noshadow() {
       for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);

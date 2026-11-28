@@ -418,7 +418,11 @@ def page_data(image, load_raw, geo, side, levels, log):
     if when:                                  # the subsolar point at the capture time: a shadow's height in the viewer
         e = ephemeris(when)
         sun = dict(lat=round(e['sub_sun_lat'], 5), lon=round(e['sub_sun_lon'], 5))
-    return dict(image=os.path.basename(image), sky=sky_text(when) if when else None, sun=sun, width=W, height=H, tile=TILE, levels=levels, tiles_v=tile_version(image),
+    from atlas_render import capture_time as capture_line
+    from atlas_ephem import phase_text
+    from lunaratlas import optics_text
+    info = dict(date=capture_line(image), sky=phase_text(when) if when else None, optics=optics_text(image))
+    return dict(image=os.path.basename(image), sky=sky_text(when) if when else None, sun=sun, info=info, width=W, height=H, tile=TILE, levels=levels, tiles_v=tile_version(image),
                 geometry=geo.as_dict(), radius_px=geo.radius_px, km_per_px=geo.km_per_px, R_moon=R_MOON,
                 quality=side.get('quality', {}), gate=(side.get('quality_gate') or {}).get('line'),
                 globe=2 * geo.radius_px > 1.15 * max(W, H),      # a close-up: the Moon is far bigger than the

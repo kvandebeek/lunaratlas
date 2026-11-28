@@ -149,6 +149,7 @@ A local server on 127.0.0.1 opens the page in the browser.
 - **Colours:** every colour row (a name's card, a layer, a drawing) ends with the system colour picker (`<input type="color">`); colours already used in the photo are offered as swatches. Only `#rrggbb` is saved: `atlas_render.clean_hex` drops anything else from a shared sidecar.
 - **Fonts:** IBM Plex Sans, Source Sans 3 and Roboto, bundled with the app (lunaratlas/fonts, SIL Open Font License): nothing is downloaded. `--font` still accepts any Google Fonts family, downloaded once.
 - **Saving:** edits are stored in `IMAGE.atlas.json` under `edits`, a moment after each change. Saves go one after the other, are numbered (a late one never replaces a newer one), and are sent again when the page is left, reloaded or closed, or "Other image" is used. Export first saves; if the drawings cannot be saved it does not start and says why.
+- **Export preview:** drawn by the viewer's own code at the export's scale, with the info block (`infoLayout`/`drawInfo`, a port of `info_block` fed by data.json `info`) and, with North up, the flat preview turned by `north_up_matrix`'s port onto the larger canvas.
 - **Export:** the Export button runs the real export, with progress and a button that shows the result in
   the desktop file manager (Finder, Explorer, or whatever `xdg-open` picks).
 
