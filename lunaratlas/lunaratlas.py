@@ -35,7 +35,7 @@ from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, lo
 from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa: E402
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
-from atlas_render import (DEFAULT_FONT, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
+from atlas_render import (DEFAULT_FONT, LAYER_OF, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
                           clean_title, info_block, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit,
                           transform_edits)
 
@@ -279,11 +279,33 @@ def feature_row(f, geo):
                 x=round(f['x'], 1), y=round(f['y'], 1), diameter_px=round(D, 1), visibility=vis, named_after=f['origin'] or '')
 
 
+def every_feature_in(image, feats, geo, layers=LAYERS):
+    """find --all: a row per feature on the Earth-facing side whose centre lies inside the picture, maria first, then by
+    size, as the names are ranked; layers limits it as for an export."""
+    side = load_geo(image)[1] or {}
+    W, H = side.get('width'), side.get('height')
+    if not (isinstance(W, int) and isinstance(H, int)):
+        H, W = cv_imread(image, cv2.IMREAD_UNCHANGED).shape[:2]
+    rank = {'area': 0, 'crater': 1, 'relief': 2, 'site': 2, 'landing': 3, 'lettered': 4, 'apollo': 5}
+    inside = [f for f in feats if f['z'] > 0.1 and 0 <= f['x'] < W and 0 <= f['y'] < H
+              and LAYER_OF.get(f['cls'], 'relief') in layers]
+    inside.sort(key=lambda f: (rank.get(f['cls'], 4), -f['diam'], f['name']))
+    return [dict(feature_row(f, geo), layer=LAYER_OF.get(f['cls'], 'relief')) for f in inside]
+
+
 def cmd_find(a):
     with contextlib.redirect_stdout(sys.stderr if a.json or a.csv else sys.stdout):      # data on stdout, progress aside
         geo = geometry(a.image, gate=False, when=when_of(a))
         feats = project(load_features(log, sites=True), geo)
     rows, missing = [], []
+    if a.all and a.names:
+        raise SystemExit('give names, or --all for every feature in the picture, not both')
+    if not a.all and not a.names:
+        raise SystemExit('which feature? give one or more names, or --all for every feature in the picture')
+    if a.all:
+        rows = every_feature_in(a.image, feats, geo, LAYERS if a.layers is None else parse_layers(a.layers))
+        with contextlib.redirect_stdout(sys.stderr if a.json or a.csv else sys.stdout):
+            log(f'{len(rows)} features in the picture')
     for name in a.names:
         hit, others, near = find_matches(feats, name)
         if hit is None:
@@ -297,7 +319,8 @@ def cmd_find(a):
         print(json.dumps(rows, ensure_ascii=False, indent=1))
     elif a.csv:
         w = csv.writer(sys.stdout, lineterminator='\n')
-        cols = ['asked', 'name', 'type', 'lat', 'lon', 'diameter_km', 'x', 'y', 'diameter_px', 'visibility', 'named_after']
+        cols = (['layer'] if a.all else ['asked']) + ['name', 'type', 'lat', 'lon', 'diameter_km', 'x', 'y', 'diameter_px',
+                                                       'visibility', 'named_after']
         w.writerow(cols)
         for r in rows:
             w.writerow([r[c] for c in cols])
@@ -307,7 +330,7 @@ def cmd_find(a):
             print(f"  image x {r['x']:.0f} px, y {r['y']:.0f} px, ≈ {r['diameter_px']:.0f} px across, {r['visibility']}")
             if r['named_after']:
                 print(f"  named after: {r['named_after']}")
-            if r['also']:
+            if r.get('also'):
                 print(f"  also matches: {', '.join(r['also'])}")
     if missing:
         raise SystemExit('\n'.join(missing))
@@ -811,7 +834,9 @@ def main(argv=None):
     s = sub.add_parser('info', help='show the saved positioning')
     s.add_argument('image'); s.set_defaults(fn=cmd_info)
     s = sub.add_parser('find', help='where is a named feature in the image')
-    s.add_argument('image'); s.add_argument('names', nargs='+', metavar='NAME', help='one or more feature names')
+    s.add_argument('image'); s.add_argument('names', nargs='*', metavar='NAME', help='one or more feature names')
+    s.add_argument('--all', action='store_true', help='every feature whose centre is in the picture (with --csv or --json: a table of them)')
+    s.add_argument('--layers', metavar='LIST', help=f"with --all: which features, a comma list of {','.join(LAYERS)} (default all)")
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
     out = s.add_mutually_exclusive_group()
     out.add_argument('--json', action='store_true', help='the answers as JSON')

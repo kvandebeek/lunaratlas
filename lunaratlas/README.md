@@ -100,7 +100,7 @@ Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name
 
 ### Finding features: `find`
 
-`find IMAGE NAME [NAME …]` answers for each name: the exact name first, else names that start with what you typed (the others that fit are listed: `Copernicus` also lists `Copernicus A`, `B`, …), and a misspelt name gets suggestions. `--json` or `--csv` print the answers as data (progress messages go to stderr then); the exit status is 1 if any name was not found.
+`find IMAGE NAME [NAME …]` answers for each name: the exact name first, else names that start with what you typed (the others that fit are listed: `Copernicus` also lists `Copernicus A`, `B`, …), and a misspelt name gets suggestions. `--json` or `--csv` print the answers as data (progress messages go to stderr then); the exit status is 1 if any name was not found. `find IMAGE --all [--layers LIST]` lists every feature whose centre is in the picture instead (maria first, then by size), with a `layer` column in place of `asked`.
 
 ### The sky at the capture time
 

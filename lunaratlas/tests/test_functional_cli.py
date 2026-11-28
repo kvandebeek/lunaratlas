@@ -248,6 +248,24 @@ class Commands(S.TempDir, unittest.TestCase):
         code, out = S.run_main('find', self.img, 'Hertzsprung')                  # far side
         self.assertIn('on the far side', out)
 
+    def test_find_all_lists_every_feature_in_the_picture(self):
+        import csv as _csv, io as _io
+        code, out = S.run_main('find', self.img, '--all', '--csv')
+        self.assertIsNone(code)
+        rows = list(_csv.DictReader(_io.StringIO(out)))
+        self.assertGreater(len(rows), 500)
+        names = [r['name'] for r in rows]
+        self.assertIn('Copernicus', names)
+        self.assertNotIn('Hertzsprung', names, 'nothing from the far side')
+        self.assertEqual(rows[0]['layer'], 'area', 'maria first, as the names are ranked')
+        self.assertTrue(all(0 <= float(r['x']) < 1100 and 0 <= float(r['y']) < 1000 for r in rows), 'all inside the picture')
+        self.assertEqual(len(names), len(set(names)))
+        code, out = S.run_main('find', self.img, '--all', '--json', '--layers', 'landing')
+        data = json.loads(out)
+        self.assertTrue(data and {r['layer'] for r in data} == {'landing'})
+        self.assertIn('not both', str(S.run_main('find', self.img, 'Tycho', '--all')[0]))
+        self.assertIn('--all', str(S.run_main('find', self.img)[0]))
+
     def test_export_formats(self):
         for fmt, dtype in (('tiff', np.uint16), ('png', np.uint16), ('jpg', np.uint8)):
             out = os.path.join(self.tmp, f'o.{fmt}')

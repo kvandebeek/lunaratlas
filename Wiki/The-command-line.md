@@ -108,6 +108,7 @@ python3 $A batch ~/Pictures/session --max-size 2400 --format jpg --skip-existing
 
 ```
 find IMAGE NAME [NAME …] [--json|--csv] [--time UTC]
+find IMAGE --all [--layers LIST] [--json|--csv]
 ```
 
 Answers, for each name, where it is in your picture. An exact name wins; otherwise names that start with
@@ -118,6 +119,14 @@ cleanly. The exit status is 1 if any name was not found. `find` ignores the qual
 
 ```sh
 python3 $A find mosaic.tif "Rupes Recta" Tycho --csv
+```
+
+`--all` lists every feature whose centre lies in your picture instead, maria first and then by size, as the
+names are ranked; `--layers` limits it (`--layers crater,lettered`). With `--csv` it is a table you can open in
+a spreadsheet, with a `layer` column in place of `asked`: an index of everything your photo shows.
+
+```sh
+python3 $A find mosaic.tif --all --csv > features.csv
 ```
 
 ## info
