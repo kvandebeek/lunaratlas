@@ -82,6 +82,10 @@ drawn into exports.
 | `O` | Outline — click points, double-click to close |
 | `T` | Text |
 | `A` | Arrow |
+| `P` | Pin — click to mark a spot |
+
+A **pin** is the quickest mark: press `P` and click. It is a small ring with a dot, its label above it, and
+unlike an empty text it stays even with no label.
 
 Draw an arrow and a panel opens beside it, offering the names nearby as ready-made labels:
 

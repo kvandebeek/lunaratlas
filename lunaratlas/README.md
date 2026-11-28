@@ -126,7 +126,7 @@ A local server on 127.0.0.1 opens the page in the browser.
 - **Names** appear by zoom level: craters from 24 px across, one label colour. Crater outlines show for the selected crater only; a switch shows them all.
 - **Search and info:** search, an info card, and a lat/lon grid (G).
 - **Measuring:** km along the great circle.
-- **Your own drawings:** circles, ellipses, rectangles, outlines, arrows and text.
+- **Your own drawings:** circles, ellipses, rectangles, outlines, arrows, text and pins (`P`: a ring and a dot, label above).
 - **Several names and drawings at once:** hold Alt (⌥ on a Mac) and click names or drawings to add them to a selection or take them out
   again, or Alt-drag a box around an area. Delete hides the names and deletes the drawings in one undo step; Esc clears. Picked drawings
   move together (drag, arrow keys) and can be recoloured or duplicated (⌘D) from the bar.

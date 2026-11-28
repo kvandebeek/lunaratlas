@@ -493,6 +493,12 @@ class BrowserJourneys(Journey):
         lines = self.drive('fill')
         self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
 
+    def test_a_pin_marks_a_spot(self):
+        lines = self.drive('pin')
+        self.assertGreaterEqual(len(lines), 6, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
+                         'the pin journey must leave no drawings behind')
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

@@ -50,7 +50,7 @@ const J = {
   // ---------------------------------------------------------------- the tool bar
   async tools(b, ok) {
     await openViewer(b);
-    const tools = ['pan', 'measure', 'circle', 'ellipse', 'rect', 'outline', 'text', 'arrow'];
+    const tools = ['pan', 'measure', 'circle', 'ellipse', 'rect', 'outline', 'text', 'pin', 'arrow'];   // Arrow last: the click below must draw nothing
     for (const t of tools) {
       await b.hover(`#tools button[data-tool="${t}"]`);
       const tip = await b.js(`(() => { const t = document.getElementById('tip'); return getComputedStyle(t).display !== 'none' ? t.textContent : ''; })()`);
@@ -59,7 +59,7 @@ const J = {
       const pressed = await b.js(`[...document.querySelectorAll('#tools button[data-tool]')].filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.dataset.tool)`);
       await ok(pressed.length === 1 && pressed[0] === t, `clicking ${t} makes it the one pressed tool (${pressed})`);
     }
-    const keys = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow' };
+    const keys = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow', p: 'pin' };
     await b.clickAt(700, 450); await b.press('Escape');
     for (const [k, t] of Object.entries(keys)) {
       await b.press(k);

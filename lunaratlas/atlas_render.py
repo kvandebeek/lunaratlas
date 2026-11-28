@@ -608,7 +608,8 @@ def fmt_km(km):
 
 
 SHAPE_GEOMETRY = dict(circle=('cx', 'cy', 'r'), ellipse=('x0', 'y0', 'x1', 'y1'), rect=('x0', 'y0', 'x1', 'y1'),
-                      arrow=('x0', 'y0', 'x1', 'y1'), text=('x', 'y'), outline=(), measure=())
+                      arrow=('x0', 'y0', 'x1', 'y1'), text=('x', 'y'), pin=('x', 'y'), outline=(), measure=())
+PIN_R = 6                                         # a pin: a ring of this radius (px, times its size) and a dot (as the viewer)
 
 
 def _num(v):
@@ -747,7 +748,7 @@ def transform_edits(edits, M, b, anchors=None):
         elif k == 'arrow':
             s['x0'], s['y0'] = P(s['x0'], s['y0'])
             s['x1'], s['y1'] = P(s['x1'], s['y1'])
-        elif k == 'text':
+        elif k in ('text', 'pin'):
             s['x'], s['y'] = P(s['x'], s['y'])
         elif k == 'outline':
             s['pts'] = [P(x, y) for x, y in s['pts']]
@@ -807,7 +808,7 @@ def clean_label_override(v):
 
 def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
     """The viewer's drawings (image px, as saved in the sidecar's edits) in output px. fonts_for(family) -> Fonts.
-    Kinds: circle, ellipse, rect, outline, arrow, text, measure. Returns (lines, labels)."""
+    Kinds: circle, ellipse, rect, outline, arrow, text, pin, measure. Returns (lines, labels)."""
     to_out, scale = view_mapper(view)
     lines, labels = [], []
     for s in clean_shapes(shapes):                       # a damaged or unknown shape in the sidecar is skipped
@@ -841,6 +842,18 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                         b - h * np.array([math.cos(ang + 0.45), math.sin(ang + 0.45)])]
                 lines.append(dict(pts=np.array([a, b]), colour=col, width=width, dash=dash))
                 lines.append(dict(pts=np.array(head), colour=col, width=width))
+            elif kind == 'pin':
+                X, Y = (float(v) for v in to_out(s['x'], s['y']))
+                t = np.linspace(0, 2 * math.pi, 32, endpoint=False)
+                r, dot = PIN_R * size * font_scale, 2 * size * font_scale
+                ring = np.stack([X + r * np.cos(t), Y + r * np.sin(t)], 1)
+                lines.append(dict(pts=ring, colour=(0, 0, 0, int(round(128 * op))), width=width + 2, closed=True))
+                lines.append(dict(pts=ring, colour=col, width=width, closed=True))
+                lines.append(dict(pts=np.stack([X + dot * np.cos(t), Y + dot * np.sin(t)], 1), colour=col, width=1, closed=True, fill=col))
+                if s.get('label'):
+                    labels.append(text_label(fonts_for(s.get('font')), s['label'], X, Y - r - 11 * size * font_scale,
+                                             max(8, int(round(15 * size * font_scale))), col, weight=520))
+                continue
             elif kind == 'measure':
                 g, km = geodesic_px(geo, (s['a']['x'], s['a']['y']), (s['b']['x'], s['b']['y']))
                 if g is None:

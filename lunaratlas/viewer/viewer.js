@@ -518,6 +518,7 @@
     inp.addEventListener('input', () => go(false));
     inp.addEventListener('change', () => go(true));
   }
+  const PIN_R = 6;                             // a pin: a ring of this radius (screen px, times its size) with a dot (atlas_render.PIN_R)
   function shapePath(s, part) {    // part: 'shaft' or 'head' of an arrow, both when left out
     ctx.beginPath();
     if (s.kind === 'circle') { const [x, y] = scr(s.cx, s.cy); ctx.arc(x, y, s.r * view.s, 0, 2 * Math.PI); }
@@ -527,6 +528,7 @@
       s.pts.forEach(([px, py], i) => { const [x, y] = scr(px, py); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
       if (s.closed) ctx.closePath(); else if (s.hover) { const [x, y] = scr(s.hover[0], s.hover[1]); ctx.lineTo(x, y); }
     }
+    else if (s.kind === 'pin') { const [x, y] = scr(s.x, s.y); ctx.arc(x, y, PIN_R * (s.size || 1), 0, 2 * Math.PI); }
     else if (s.kind === 'arrow') {
       const [x0, y0] = scr(s.x0, s.y0), [x1, y1] = scr(s.x1, s.y1), a = Math.atan2(y1 - y0, x1 - x0), h = 11 * (s.size || 1);
       if (part !== 'head') { ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
@@ -538,13 +540,14 @@
     if (s.kind === 'ellipse' || s.kind === 'rect') { const [x, y] = scr((s.x0 + s.x1) / 2, Math.max(s.y0, s.y1)); return [x, y + 14]; }
     if (s.kind === 'outline') { let mx = 0, my = -1e9; for (const [px, py] of s.pts) { mx += px; my = Math.max(my, py); } const [x, y] = scr(mx / s.pts.length, my); return [x, y + 14]; }
     if (s.kind === 'arrow') { const [x, y] = scr(s.x0, s.y0); return [x, y + 14]; }
+    if (s.kind === 'pin') { const [x, y] = scr(s.x, s.y); return [x, y - PIN_R * (s.size || 1) - 11 * (s.size || 1) * set.fs]; }
     if (s.kind === 'measure') { const [x, y] = scr((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2); return [x, y]; }
     const [x, y] = scr(s.x, s.y); return [x, y];
   }
   function shapeCentre(s) {
     if (s.kind === 'circle') return [s.cx, s.cy];
     if (s.kind === 'outline') { let x = 0, y = 0; for (const p of s.pts) { x += p[0]; y += p[1]; } return [x / s.pts.length, y / s.pts.length]; }
-    if (s.kind === 'text') return [s.x, s.y];
+    if (s.kind === 'text' || s.kind === 'pin') return [s.x, s.y];
     if (s.kind === 'arrow') return [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2];
     if (s.kind === 'measure') return [(s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2];
     return [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2];
@@ -561,7 +564,7 @@
   function translate(s, dx, dy) {
     if (s.kind === 'circle') { s.cx += dx; s.cy += dy; }
     else if (s.kind === 'outline') for (const p of s.pts) { p[0] += dx; p[1] += dy; }
-    else if (s.kind === 'text') { s.x += dx; s.y += dy; }
+    else if (s.kind === 'text' || s.kind === 'pin') { s.x += dx; s.y += dy; }
     else if (s.kind === 'measure') { if (toLatLon(s.a.x + dx, s.a.y + dy) && toLatLon(s.b.x + dx, s.b.y + dy)) for (const p of [s.a, s.b]) { p.x += dx; p.y += dy; } }
     else { s.x0 += dx; s.x1 += dx; s.y0 += dy; s.y1 += dy; }
   }
@@ -576,6 +579,11 @@
     if (s.kind !== 'text') {
       ctx.strokeStyle = s.colour; ctx.lineWidth = 1.6 * size; ctx.setLineDash(s.dash ? [7, 5] : []);
       if (s.kind === 'arrow' && s.dash) { shapePath(s, 'shaft'); ctx.stroke(); ctx.setLineDash([]); shapePath(s, 'head'); ctx.stroke(); }   // the head stays solid
+      else if (s.kind === 'pin') {             // a dark edge under the ring, so it reads on bright ground, then the dot
+        ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1.6 * size + 2; shapePath(s); ctx.stroke(); ctx.restore();
+        shapePath(s); ctx.stroke();
+        const [x, y] = scr(s.x, s.y); ctx.fillStyle = s.colour; ctx.beginPath(); ctx.arc(x, y, 2 * size, 0, 2 * Math.PI); ctx.fill();
+      }
       else { shapePath(s); ctx.stroke(); }
       if (s === editing) { ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; shapePath(s); ctx.stroke(); }
     }
@@ -892,6 +900,7 @@
       const s = E.shapes[i];
       if (s.label) { const [x, y] = shapeAnchor(s); if (Math.abs(sx - x) < 60 && Math.abs(sy - y) < 10) return s; }
       if (s.kind === 'text') { const [x, y] = scr(s.x, s.y); if (Math.hypot(sx - x, sy - y) < 10) return s; continue; }
+      if (s.kind === 'pin') { const [x, y] = scr(s.x, s.y); if (Math.hypot(sx - x, sy - y) < PIN_R * (s.size || 1) + tol) return s; continue; }
       if (s.kind === 'circle') { const [x, y] = scr(s.cx, s.cy); if (Math.abs(Math.hypot(sx - x, sy - y) - s.r * view.s) < tol) return s; continue; }
       if (s.kind === 'ellipse') {
         const [x, y] = scr((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2), rx = Math.abs(s.x1 - s.x0) / 2 * view.s, ry = Math.abs(s.y1 - s.y0) / 2 * view.s;
@@ -947,7 +956,7 @@
   function shapeSize(s) {
     if (s.kind === 'circle') return 2 * s.r;
     if (s.kind === 'outline') { const [cx, cy] = shapeCentre(s); return 2 * Math.max(...s.pts.map((p) => Math.hypot(p[0] - cx, p[1] - cy))); }
-    if (s.kind === 'text') return 0;
+    if (s.kind === 'text' || s.kind === 'pin') return 0;
     if (s.kind === 'measure') return Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
     return Math.max(Math.abs(s.x1 - s.x0), Math.abs(s.y1 - s.y0));
   }
@@ -962,6 +971,7 @@
     if (s.kind === 'circle') pts = [[s.cx - s.r, s.cy - s.r], [s.cx + s.r, s.cy + s.r]];
     else if (s.kind === 'outline') pts = s.pts;
     else if (s.kind === 'text') pts = [[s.x, s.y]];
+    else if (s.kind === 'pin') { const r = (PIN_R + 2) * (s.size || 1) / view.s; pts = [[s.x - r, s.y - r], [s.x + r, s.y + r]]; }
     else if (s.kind === 'measure') pts = [[s.a.x, s.a.y], [s.b.x, s.b.y]];
     else pts = [[s.x0, s.y0], [s.x1, s.y1]];
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -981,7 +991,7 @@
     const names = s.kind === 'measure' ? [] : nearNames(s);
     const fonts = A.fonts && A.fonts.length ? A.fonts : ['IBM Plex Sans'];
     el.innerHTML = `
-      <h4>${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', measure: 'Measurement' }[s.kind]}</h4>
+      <h4>${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}</h4>
       ${s.kind === 'measure' ? `<p class="hint">${fmtKm((measureKm(s) || { km: 0 }).km)} · drag the end points to adjust. Saved with the image and included in exports.</p>` : `
       <div class="field"><span>Label</span><input type="text" id="aLabel" value="${esc(s.label || '')}" placeholder="Pick a name below or type your own">
         <div class="suggest">${names.map((f) => `<button class="chip" data-n="${esc(f.n)}">${esc(f.n)}</button>`).join('')}</div></div>`}
@@ -992,7 +1002,7 @@
         <label style="flex:1.3"><span>Font</span>
           <select id="aFont"><option value="">Same as the names</option>${fonts.map((f) => `<option>${esc(f)}</option>`).join('')}</select></label>
       </div>
-      ${s.kind !== 'text' ? `<div class="field checks2"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label>
+      ${s.kind !== 'text' && s.kind !== 'pin' ? `<div class="field checks2"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label>
         ${FILLABLE(s) ? `<label class="check"><input type="checkbox" id="aFill" ${s.fill ? 'checked' : ''}> Filled</label>` : ''}</div>` : ''}
       <div class="field opacity"><span>Opacity <b id="aOpV">${Math.round((s.opacity || 1) * 100)} %</b></span><input type="range" id="aOp" min="0.1" max="1" step="0.05" value="${s.opacity || 1}" aria-label="Opacity"></div>`}
       <p class="hint">Drag the shape to move it${handles(s).length ? ', the squares to reshape it' : ''}.</p>
@@ -1150,6 +1160,8 @@
       else { draft.b = { x: ix, y: iy }; const m = draft; draft = null; change(() => E.shapes.push(m)); toast(`${fmtKm(measureKm(m).km)} · saved; click the line to adjust or delete it (switches to Pan and select)`); }
     } else if (tool === 'text' && click) {
       addShape({ kind: 'text', x: ix, y: iy, colour: SH_COL[1], size: 1, label: '' });
+    } else if (tool === 'pin' && click) {
+      addShape({ kind: 'pin', x: ix, y: iy, colour: SH_COL[0], size: 1, label: '' });
     } else if (tool === 'outline' && click) {
       if (!draft) draft = { kind: 'outline', pts: [[ix, iy]], colour: SH_COL[0], size: 1 };
       else draft.pts.push([ix, iy]);
@@ -1205,7 +1217,7 @@
     b.addEventListener('mouseleave', off); b.addEventListener('blur', off); b.addEventListener('click', off);
   });
   $('#undoBtn').onclick = doUndo; $('#redoBtn').onclick = doRedo;
-  const TOOLKEY = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow' };
+  const TOOLKEY = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow', p: 'pin' };
   window.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { if (e.target.matches('input, textarea')) return; e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }

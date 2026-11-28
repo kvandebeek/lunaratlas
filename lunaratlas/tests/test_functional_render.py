@@ -128,6 +128,21 @@ class FilledAndFaint(unittest.TestCase):
         self.assertAlmostEqual(faint[100, 40:44].max() / rim, 0.5, delta=0.03)
         self.assertAlmostEqual(faint[100, 100] / 65535, 0.5 * ar.FILL_ALPHA, delta=0.02)
 
+    def test_a_pin(self):
+        img = np.zeros((200, 200, 3), np.uint16)
+        fonts = ar.Fonts('Roboto', S.quiet)
+        pin = ar.clean_shape(dict(kind='pin', x=100, y=120, colour='#00ff00', label='Here', junk=1))
+        self.assertEqual(set(pin), {'kind', 'x', 'y', 'colour', 'label'})
+        lines, labels = ar.shapes_overlay([pin], None, (0, 0, 1.0, 200, 200), lambda f: fonts)
+        ar.draw(img, labels, fonts, lines=lines)
+        g = img[..., 1]
+        self.assertGreater(g[120, 100], 60000, 'the dot, at the spot')
+        self.assertGreater(g[120, 100 + ar.PIN_R], 30000, 'the ring around it')
+        self.assertEqual([l['text'] for l in labels], ['Here'])
+        self.assertLess(labels[0]['y'], 120 - ar.PIN_R, 'its label above it')
+        turned = ar.transform_edits(dict(shapes=[pin]), np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([10.0, 20.0]))
+        self.assertEqual((turned['shapes'][0]['x'], turned['shapes'][0]['y']), (130.0, -80.0))
+
     def test_clean(self):
         c = ar.clean_shape(dict(kind='rect', x0=0, y0=0, x1=4, y1=2, fill=1, opacity=0.02))
         self.assertEqual((c['fill'], c['opacity']), (True, 0.1))

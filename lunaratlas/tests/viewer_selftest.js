@@ -508,6 +508,30 @@
       ok(T.edits.shapes.length === n0, 'undo takes both away');
       key('v');
     },
+
+    // a pin marks a spot with a click; it keeps its place with no label, takes a name from nearby, and moves
+    async pin() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, x = innerWidth / 2 - 150, y = innerHeight / 2;
+      key('p'); await click(x, y);
+      const s = T.edits.shapes[n0];
+      ok(!!s && s.kind === 'pin' && !document.getElementById('annot').hidden, 'P, then a click, places a pin and opens it');
+      if (!s) return;
+      const chip = document.querySelector('#annot .chip');
+      ok(!!chip, 'the names nearby are offered as its label');
+      if (chip) chip.click();
+      key('Escape'); await wait(60);
+      ok(T.edits.shapes[n0] === s && s.label === (chip ? chip.dataset.n : ''), `it keeps its label (${s.label})`);
+      key('v'); const x0 = s.x;
+      await drag(x, y, x + 40, y); await wait(60);
+      ok(Math.abs(s.x - x0 - 40 / T.view.s) < 1, 'dragging the pin moves it');
+      key('p'); await click(x, y + 80); key('Escape'); await wait(60);
+      ok(T.edits.shapes.length === n0 + 2 && T.edits.shapes[n0 + 1].kind === 'pin', 'a pin with no label is kept, unlike an empty text');
+      for (let i = 0; i < 4; i++) { key('z', { metaKey: true }); await wait(40); }
+      await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes both pins away');
+      key('v');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');
