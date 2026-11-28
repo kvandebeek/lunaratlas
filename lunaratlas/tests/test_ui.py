@@ -255,6 +255,29 @@ class UI(S.TempDir):
         self.assertTrue(os.path.exists(copy), os.listdir(self.folder))
         self.assertTrue(os.path.exists(sidecar_path(copy)), 'the copy was located')
 
+    def test_several_photos_make_a_queue(self):
+        """The queue's page and its routes; a stand-in batch writes the progress file as the real one does."""
+        fake = ("import json, sys, time\n"
+                "a = sys.argv[1:]; out = a[a.index('--results') + 1]; paths = [p for p in a if p.endswith('.tif')]\n"
+                "rows = []\n"
+                "for i, p in enumerate(paths):\n"
+                "    json.dump(dict(total=len(paths), current=p.split('/')[-1], results=rows, pending=[]), open(out, 'w')); time.sleep(0.4)\n"
+                "    rows.append(dict(path=p, name=p.split('/')[-1], status='exported' if i == 0 else 'failed',\n"
+                "                     detail='' if i == 0 else 'no limb and no capture time', seconds=0.4))\n"
+                "json.dump(dict(total=len(paths), current=None, results=rows, pending=[], done=True), open(out, 'w'))\n"
+                "sys.exit(1)\n")
+        started = []
+
+        def stand_in(*args):
+            started.append(args)
+            return [sys.executable, '-c', fake] + list(args)
+        a, b = self.source('2026-09-20-2130_0-a.tif'), self.source('2026-09-20-2131_0-b.tif')
+        with mock.patch.object(atlas_app, 'self_command', stand_in):
+            self.journey('queue', images=[a, b])
+        self.assertEqual(started[0][0], 'batch')
+        self.assertEqual(sorted(os.listdir(self.folder)), ['2026-09-20-2130_0-a.tif', '2026-09-20-2131_0-b.tif'],
+                         'both were copied into the work folder first')
+
     def test_drop_keyboard_and_refused_files(self):
         src = self.source()
         stamped = self.source('2026-09-20-2130_0-stamped.tif')

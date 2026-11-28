@@ -366,6 +366,18 @@ class Commands(S.TempDir, unittest.TestCase):
             self.assertEqual(ad.refresh_names(S.quiet), (3, 3))
             dl.assert_called_once()
 
+    def test_batch_of_photos_given_one_by_one_with_its_progress_file(self):
+        other = os.path.join(self.tmp, 'empty.png')
+        cv2.imwrite(other, np.zeros((40, 40), np.uint8))
+        res = os.path.join(self.tmp, 'progress.json')
+        code, out = S.run_main('batch', self.img, other, '--format', 'jpg', '--max-size', '300', '--results', res)
+        self.assertEqual(code, 1, 'one of them could not be done')
+        with open(res) as fh:
+            r = json.load(fh)
+        self.assertEqual((r['total'], r['done'], r['current']), (2, True, None))
+        self.assertEqual([(x['name'], x['status']) for x in r['results']], [('moon.tif', 'exported'), ('empty.png', 'failed')])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, 'moon_atlas.jpg')))
+
     def test_export_formats(self):
         for fmt, dtype in (('tiff', np.uint16), ('png', np.uint16), ('jpg', np.uint8)):
             out = os.path.join(self.tmp, f'o.{fmt}')

@@ -175,6 +175,7 @@ image", goes back.
   own (WebKit on macOS, Edge WebView2 on Windows) and closing it stops the launcher, including a locate or export
   that is still running. Without it (or with `--no-window`) the browser is used; `--idle-exit SECONDS` then stops the
   launcher that long after its last page was closed (the pages ping it every 20 s).
+- **Several photos:** dropping or choosing more than one makes a queue: each is uploaded as above (with its EXIF time when the name has none), then `POST /app/batch` runs `lunaratlas.py batch PHOTO… --results FILE` (the CLI's own engine); `GET /app/batch` reads that JSON progress file, `POST /app/batch/cancel` stops it. A single locate or open waits while a queue runs.
 - **One at a time:** a second start brings the running window forward (or opens a browser page on it). It finds the first one through a file only you can read (`running.json` in the data folder) and checks, with a proof that needs the token, that what answers on the port is that launcher.
   "Quit LunarAtlas" on the page stops it.
 

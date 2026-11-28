@@ -101,6 +101,20 @@ pre#log { background: var(--bg-0); border: 1px solid var(--line); border-radius:
 
 /* ---- earlier photos */
 ul.recent { list-style: none; padding: 0; margin: 0 -10px; }
+/* the queue of several photos */
+.bopts { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0; font-size: 14px; color: var(--text-2); }
+.bopts select, .bopts input { margin-left: 6px; height: 32px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text); padding: 0 8px; font: inherit; }
+.bopts input { width: 110px; }
+ul.bqueue { list-style: none; padding: 0; margin: 8px 0; max-height: 46vh; overflow-y: auto; }
+ul.bqueue li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+ul.bqueue li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.bqueue li .st { color: var(--text-2); font-variant-numeric: tabular-nums; }
+ul.bqueue li .dt { grid-column: 1 / -1; color: var(--text-3); font-size: 12.5px; }
+ul.bqueue li.exported .st, ul.bqueue li.skipped .st { color: var(--ok, #8fd8a8); }
+ul.bqueue li.failed .st, ul.bqueue li.refused .st { color: var(--danger, #ff967d); }
+ul.bqueue li.now .st { color: var(--accent); }
+ul.bqueue li.exported { cursor: pointer; }
+.bbar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 ul.recent li { display: flex; align-items: center; gap: 14px; padding: 9px 10px; border-radius: 10px; cursor: pointer; transition: background .12s; }
 ul.recent li + li { margin-top: 2px; }
 ul.recent li:hover { background: var(--bg-2); }
@@ -204,11 +218,11 @@ dialog#eqform::backdrop { background: var(--scrim); }
       <div class="txt">
         <b class="when-idle">Drop a Moon photo here</b>
         <b class="when-over">Release to open this photo</b>
-        <span class="hint">or click to choose one. Full Moon, any phase, mosaic or close-up.</span>
+        <span class="hint">or click to choose one. Full Moon, any phase, mosaic or close-up. Several at once: they are named and exported one after the other.</span>
         <div class="formats"><span>TIFF</span><span>PNG</span><span>JPEG</span></div>
       </div>
     </div>
-    <input type="file" id="file" accept=".tif,.tiff,.png,.jpg,.jpeg" hidden>
+    <input type="file" id="file" accept=".tif,.tiff,.png,.jpg,.jpeg" multiple hidden>
   </section>
 
   <section class="card" id="details" hidden>
@@ -254,6 +268,24 @@ dialog#eqform::backdrop { background: var(--scrim); }
     <details class="log" open><summary>Details</summary>
       <div class="logwrap"><pre id="log"></pre><button class="btn sm" id="copy">Copy</button></div>
     </details>
+  </section>
+
+  <section class="card" id="batch" hidden aria-live="polite">
+    <h2 id="btitle">Several photos</h2>
+    <p class="hint" id="bhint">Each is copied into your LunarAtlas folder, positioned and exported with all its names, one after the other.</p>
+    <div class="bopts" id="bopts">
+      <label>Format <select id="bfmt"><option value="jpg">JPEG</option><option value="png">PNG, 16-bit</option><option value="tiff">TIFF, 16-bit</option></select></label>
+      <label>Longest side <input id="bsize" type="number" min="256" step="256" placeholder="full size"> px</label>
+    </div>
+    <ul class="bqueue" id="bqueue"></ul>
+    <p class="hint" id="bsum"></p>
+    <div class="bbar">
+      <button class="btn primary" id="bgo">Name them all</button>
+      <button class="btn" id="bstop" hidden>Stop</button>
+      <button class="btn" id="bretry" hidden>Try the failed ones again</button>
+      <button class="btn" id="bshow" hidden>Show in the file manager</button>
+      <button class="btn ghost" id="bdone">Back</button>
+    </div>
   </section>
 
   <section class="card" id="recentbox" hidden>

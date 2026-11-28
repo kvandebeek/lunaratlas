@@ -1020,21 +1020,36 @@ def batch_images(folder, recursive=False):
     return out
 
 
+def write_results(path, images, results, current=None, done=False):
+    """batch --results: the progress as JSON, rewritten after every photo (the app's queue reads it)."""
+    if not path:
+        return
+    rows = [dict(path=img, name=r[0], status=r[1], detail=r[2], seconds=round(r[3], 1)) for img, r in zip(images, results)]
+    write_json_atomic(path, dict(total=len(images), done=done, current=current, results=rows,
+                                 pending=[os.path.basename(p) for p in images[len(results) + (current is not None):]]))
+
+
 def cmd_batch(a):
-    """Locate and export every photo of a folder, one after the other. A photo that cannot be done (damaged, refused by
-    the quality gate, not found) is reported and the others carry on; the exit status is 1 if any of them failed."""
-    if not os.path.isdir(a.folder):
-        raise SystemExit(f'{a.folder} is not a folder')
+    """Locate and export every photo of a folder (or the photos given), one after the other. A photo that cannot be
+    done (damaged, refused by the quality gate, not found) is reported and the others carry on; the exit status is 1
+    if any of them failed."""
+    paths = a.folder if isinstance(a.folder, list) else [a.folder]
+    for p in paths:
+        if not os.path.isdir(p) and not (os.path.isfile(p) and os.path.splitext(p)[1].lower() in IMAGE_EXT):
+            raise SystemExit(f'{p} is neither a folder nor a TIFF, PNG or JPEG image')
     if a.edits_from and load_geo(a.edits_from)[0] is None:
         raise SystemExit(f'--edits-from {a.edits_from}: that photo is not positioned yet; locate it first')
-    images = batch_images(a.folder, a.recursive)
+    images = [img for p in paths for img in (batch_images(p, a.recursive) if os.path.isdir(p) else [p])]
     if not images:
-        raise SystemExit(f'no images (tif, png, jpg) in {a.folder}')
+        raise SystemExit(f'no images (tif, png, jpg) in {" ".join(paths)}')
+    base = paths[0] if len(paths) == 1 and os.path.isdir(paths[0]) else None
     results, t_all = [], time.perf_counter()
+    results_file = getattr(a, 'results', None)
     for i, image in enumerate(images, 1):
         t0 = time.perf_counter()
-        name = os.path.relpath(image, a.folder)
+        name = os.path.relpath(image, base) if base else os.path.basename(image)
         log(f'[{i}/{len(images)}] {name}')
+        write_results(results_file, images, results, current=name)
         one = copy.copy(a)                            # cmd_export fills in a.font from the photo's own edits
         one.image, one.output = image, None
         try:
@@ -1070,6 +1085,7 @@ def cmd_batch(a):
         except Exception as e:                        # noqa: BLE001  (an odd file must not end the batch)
             results.append((name, 'failed', f'{e.__class__.__name__}: {e}'[:160], time.perf_counter() - t0))
             log(f'  {results[-1][2]}')
+    write_results(results_file, images, results, done=True)
     width = max(len(r[0]) for r in results)
     print(f'\n{"image":<{width}}  {"result":<9} {"seconds":>7}  detail')
     for name, status, detail, secs in results:
@@ -1206,9 +1222,10 @@ def main(argv=None):
     s.add_argument('--what', default='all', help=f"all (default), or a comma list of {','.join(CARRY)}")
     s.add_argument('--replace', action='store_true', help="replace each photo's own edits instead of adding to them")
     s.set_defaults(fn=cmd_copy_edits)
-    s = sub.add_parser('batch', help='locate and export every photo in a folder',
+    s = sub.add_parser('batch', help='locate and export every photo in a folder, or the photos given',
                        formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    s.add_argument('folder')
+    s.add_argument('folder', nargs='+', metavar='FOLDER_OR_PHOTO', help='a folder, or photos, or both')
+    s.add_argument('--results', metavar='FILE', help=argparse.SUPPRESS)          # the app's queue: progress as JSON
     s.add_argument('-r', '--recursive', action='store_true', help='the sub-folders too')
     s.add_argument('--skip-existing', action='store_true', help='leave a photo alone whose export is already there and not older')
     s.add_argument('--locate-only', action='store_true', help='only position the photos (their .atlas.json), no export')

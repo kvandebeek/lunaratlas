@@ -865,6 +865,24 @@ const J = {
     await ok(true, 'its Open button opens it again straight away');
   },
 
+  // several photos: dropped together they make a queue, named and exported one after the other
+  async queue(b, ok) {
+    await b.goto(BASE + '/app');
+    await b.until(`document.getElementById('folder').textContent.length > 0`, 5000, 'the launcher');
+    await b.chooseFile('#drop', args.images);
+    await b.until(`!document.getElementById('batch').hidden`, 3000, 'the queue');
+    await ok(/2 photos/.test(await b.text('#btitle')), `two photos make a queue ("${await b.text('#btitle')}")`);
+    await ok((await b.js(`document.querySelectorAll('#bqueue li').length`)) === 2, 'a row for each');
+    await b.click('#bgo');
+    await b.until(`/^(Finished|Stopped)/.test(document.getElementById('bsum').textContent)`, 60000, 'the queue to finish');
+    const sum = await b.text('#bsum');
+    await ok(/Finished: 1 exported, 1 not done/.test(sum), `the summary says what happened ("${sum}")`);
+    const rows = await b.js(`[...document.querySelectorAll('#bqueue li')].map((li) => li.className + ':' + li.textContent)`);
+    await ok(rows.some((r) => r.startsWith('exported')) && rows.some((r) => r.startsWith('failed') && /no limb/.test(r)), `each row its result (${rows.join(' | ')})`);
+    await ok(await b.visible('#bretry'), 'the failed one can be tried again');
+    await ok(await b.visible('#bshow'), 'and the exports shown in the file manager');
+  },
+
   async drop(b, ok) {
     await b.goto(BASE + '/app');
     const r = await b.target('#drop');

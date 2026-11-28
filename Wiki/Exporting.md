@@ -90,7 +90,16 @@ behind.
 
 ## Exporting many photos at once
 
-The app does one photo at a time. For a whole evening's session, the command line has `batch`:
+Drop several photos on the app's window at once (or choose several): they become a queue. Pick the format
+and, if you like, the longest side, then **Name them all**. Each photo is copied into your LunarAtlas folder
+(with the camera's capture time when its name has none), positioned and exported with all its names, one after
+the other, and its row says how it went. **Stop** ends the queue at once (the photo in hand is left as it was, and its export is never half written); **Try the failed
+ones again** runs only those; a click on an exported row opens it in the viewer.
+
+A close-up still needs its capture time and is searched at the scales of your equipment; one that cannot be
+found is reported in its row and the queue carries on.
+
+For a folder on disk, or scripts, the command line has `batch`, which is what the queue runs:
 
 ```sh
 python3 lunaratlas/lunaratlas.py batch ~/Pictures/session --max-size 2400

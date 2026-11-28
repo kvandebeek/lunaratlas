@@ -73,6 +73,7 @@ class App:
         self.phase, self.path, self.error, self.job = 'idle', None, None, None
         self.cancelled = False
         self.lines: list[str] = []
+        self.batch = None                           # the queue of several photos: dict(job, results, cancelled)
         self.server: Server | None = None
         self.window = None                          # the pywebview window, when there is one
         self.seen = time.monotonic()                # last request from a page (browser mode: the idle exit)
@@ -102,6 +103,8 @@ class App:
         elif p == '/app/data':
             import atlas_data
             h.json(atlas_data.datasets())
+        elif p == '/app/batch':
+            h.json(self.batch_status())
         else:
             return False
         return True
@@ -115,7 +118,7 @@ class App:
                 path = self.inside(o.get('path'))
             except (ValueError, AttributeError) as e:
                 return h.json(dict(error=str(e)), 400) or True
-            if self.phase in ('locating', 'opening'):
+            if self.phase in ('locating', 'opening') or (self.batch and self.batch['job'].proc.poll() is None):
                 return h.json(dict(error='busy with another image'), 409) or True
             s = self.server.session if self.server else None
             if s and s.job and s.job.state == 'running':
@@ -145,6 +148,28 @@ class App:
             except OSError as e:
                 return h.json(dict(error=f'could not save the equipment: {e.strerror or e}'), 500) or True
             h.json(dict(equipment_state(), setup=sid))
+        elif p == '/app/batch':                        # several photos: located and exported one after the other
+            try:
+                o = h.body()
+                paths = [self.inside(q) for q in (o.get('paths') or [])] if isinstance(o, dict) else []
+                if not paths:
+                    raise ValueError('no photos to do')
+                fmt = o.get('format') if o.get('format') in ('jpg', 'png', 'tiff') else 'jpg'
+                size = int(o['max_size']) if o.get('max_size') else None
+                if size is not None and not 256 <= size <= 100000:
+                    raise ValueError('the longest side must be between 256 and 100000 px')
+            except (ValueError, AttributeError, TypeError) as e:
+                return h.json(dict(error=str(e)), 400) or True
+            if self.busy():
+                return h.json(dict(error='LunarAtlas is busy with a photo or an export: try again when it is done'), 409) or True
+            self.start_batch(paths, fmt, size, bool(o.get('skip_existing')))
+            h.json(dict(ok=True))
+        elif p == '/app/batch/cancel':
+            b = self.batch
+            if b and b['job'].proc.poll() is None:
+                b['cancelled'] = True
+                b['job'].proc.terminate()
+            h.json(dict(ok=bool(b)))
         elif p == '/app/data':                         # Settings › Data on this computer
             import atlas_data
             try:
@@ -337,14 +362,42 @@ class App:
                 self.phase, self.error = 'failed', f'{e.__class__.__name__}: {e}' if str(e) else e.__class__.__name__
         threading.Thread(target=work, daemon=True).start()
 
+    def start_batch(self, paths, fmt, size, skip):
+        """lunaratlas.py batch over the photos, the CLI's own sequential engine: its --results file is the progress."""
+        import tempfile
+        private_dir(CACHE)
+        fd, results = tempfile.mkstemp(prefix='batch.', suffix='.json', dir=CACHE)
+        os.close(fd)
+        os.remove(results)                          # written by the batch itself, after each photo
+        cmd = self_command('batch', *paths, '--format', fmt, '--results', results) \
+            + (['--max-size', str(size)] if size else ['--max-size', '100000']) + (['--skip-existing'] if skip else [])
+        self.say(f'naming {len(paths)} photos')
+        self.batch = dict(job=ExportJob(cmd, results), results=results, cancelled=False, paths=paths)
+
+    def batch_status(self):
+        b = self.batch
+        if not b:
+            return dict(state='none')
+        job = b['job']
+        try:
+            with open(b['results'], encoding='utf-8') as fh:
+                r = json.load(fh)
+        except (OSError, ValueError):
+            r = dict(total=len(b['paths']), results=[], current=None, pending=[os.path.basename(p) for p in b['paths']])
+        running = job.proc.poll() is None or job.state == 'running'
+        state = 'running' if running else 'cancelled' if b['cancelled'] else 'done' if r.get('done') else 'failed'
+        return dict(r, state=state, lines=job.lines[-12:], error=None if running or r.get('done') else job.error)
+
     def busy(self):
         s = self.server.session if self.server else None
-        return self.phase in ('locating', 'opening') or bool(s and s.job and s.job.state == 'running')
+        b = self.batch
+        return (self.phase in ('locating', 'opening') or bool(s and s.job and s.job.state == 'running')
+                or bool(b and b['job'].proc.poll() is None))
 
     def stop_jobs(self):
         """A locate or export still running dies with the app, not orphaned in the background."""
         s = self.server.session if self.server else None
-        for job in (self.job, s.job if s else None):
+        for job in (self.job, s.job if s else None, self.batch['job'] if self.batch else None):
             if job is not None and job.proc.poll() is None:
                 job.proc.terminate()
 

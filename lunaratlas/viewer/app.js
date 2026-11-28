@@ -351,12 +351,12 @@ async function loadRecent() {
 // ------------------------------------------------------------ wiring
 $('#drop').onclick = () => $('#file').click();
 $('#drop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#file').click(); } };
-$('#file').onchange = (e) => choose(e.target.files[0]);
+$('#file').onchange = (e) => pickMany(e.target.files);
 let depth = 0;
 document.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; if (!$('#pick').hidden) $('#drop').classList.add('over'); });
 document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('dragleave', (e) => { e.preventDefault(); if (--depth <= 0) { depth = 0; $('#drop').classList.remove('over'); } });
-document.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; $('#drop').classList.remove('over'); if (!$('#pick').hidden) choose(e.dataTransfer.files[0]); });
+document.addEventListener('drop', (e) => { e.preventDefault(); depth = 0; $('#drop').classList.remove('over'); if (!$('#pick').hidden) pickMany(e.dataTransfer.files); });
 $('#go').onclick = upload;
 $('#cancel').onclick = reset;
 $('#when').oninput = () => show('#whenfrom', false);      // the user's own time: the camera note no longer applies
@@ -396,3 +396,92 @@ setInterval(() => fetch('/app/ping').catch(() => {}), 20000);
 // There a bare `path = x` from a test silently makes a new global instead of setting the page's own `path`
 // (so showPhoto() never saw it), hence the setters as well as the getter.
 window.__app = { get st() { return st; }, set path(v) { path = v; }, set file(v) { file = v; } };
+
+// ---------------------------------------------------------------- several photos: a queue, the CLI's own batch engine
+const IMG = /\.(tiff?|png|jpe?g)$/i;
+let queue = [], bTimer = null;
+function pickMany(files) {
+  const list = [...(files || [])].filter((f) => IMG.test(f.name));
+  if (!list.length) { if (files && files.length) alert('Please choose TIFF, PNG or JPEG images.'); return; }
+  if (list.length === 1) { choose(list[0]); return; }
+  queue = list.map((f) => ({ file: f, name: f.name, status: 'waiting', detail: '' }));
+  show('#pick', false); show('#details', false); show('#work', false); show('#recentbox', false); show('#batch');
+  $('#btitle').textContent = `${queue.length} photos`;
+  show('#bopts'); show('#bgo'); show('#bstop', false); show('#bretry', false); show('#bshow', false); show('#bdone');
+  $('#bgo').disabled = false; $('#bsum').textContent = '';
+  renderQueue(); $('#bgo').focus();
+}
+const LABEL = { waiting: 'waiting', copying: 'copying…', queued: 'queued', now: 'working…', exported: 'exported',
+                skipped: 'already done', refused: 'refused', failed: 'not found', located: 'positioned' };
+function renderQueue() {
+  const ul = $('#bqueue'); ul.textContent = '';
+  for (const q of queue) {
+    const li = document.createElement('li'); li.className = q.status;
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = q.name;
+    const st = document.createElement('span'); st.className = 'st'; st.textContent = (LABEL[q.status] || q.status) + (q.seconds ? ` · ${Math.round(q.seconds)} s` : '');
+    li.append(nm, st);
+    if (q.detail) { const dt = document.createElement('span'); dt.className = 'dt'; dt.textContent = q.detail; li.append(dt); }
+    if (q.status === 'exported' && q.path) { li.title = 'Open it in the viewer'; li.onclick = () => { path = q.path; show('#batch', false); start('/app/open'); }; }
+    ul.append(li);
+  }
+}
+function copyOne(q) {                          // the same copy into the work folder as one photo, its EXIF time with it
+  return new Promise(async (resolve) => {
+    let when = '';
+    if (!STAMP.test(q.name)) {
+      const t = await window.LA_EXIF.captureTime(q.file).catch(() => null);
+      if (t && t.when) when = new Date(t.when).toISOString().slice(0, 16);
+    }
+    const x = new XMLHttpRequest();
+    x.open('POST', '/app/upload?name=' + encodeURIComponent(q.name) + '&time=' + encodeURIComponent(when));
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { /* below */ }
+      if (x.status === 200) { q.path = j.path; q.status = 'queued'; } else { q.status = 'failed'; q.detail = j.error || 'the copy failed'; }
+      resolve(); };
+    x.onerror = () => { q.status = 'failed'; q.detail = 'the copy failed: is LunarAtlas still running?'; resolve(); };
+    x.send(q.file);
+  });
+}
+async function runQueue(rows) {
+  show('#bopts', false); show('#bgo', false); show('#bretry', false); show('#bshow', false); show('#bstop'); show('#bdone', false);
+  for (const q of rows) if (!q.path) { q.status = 'copying'; renderQueue(); await copyOne(q); renderQueue(); }
+  const todo = rows.filter((q) => q.path);
+  if (!todo.length) return finishQueue();
+  for (const q of todo) { q.status = 'queued'; q.detail = ''; q.seconds = 0; }
+  const size = +$('#bsize').value || null;
+  try {
+    const r = await post('/app/batch', { paths: todo.map((q) => q.path), format: $('#bfmt').value, max_size: size });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.statusText); }
+  } catch (e) { $('#bsum').textContent = 'Could not start: ' + e.message; show('#bstop', false); show('#bgo'); show('#bdone'); return; }
+  clearInterval(bTimer); bTimer = setInterval(pollQueue, 700); pollQueue();
+}
+async function pollQueue() {
+  let s; try { s = await (await fetch('/app/batch')).json(); } catch (e) { return; }
+  // the same photo by its path, else by its file name (a folder reached through a link has two spellings)
+  const base = (p) => String(p).split(/[\\/]/).pop();
+  const byPath = new Map(queue.filter((q) => q.path).map((q) => [q.path, q]));
+  const byName = new Map(queue.filter((q) => q.path).map((q) => [base(q.path), q]));
+  for (const r of s.results || []) {
+    const q = byPath.get(r.path) || byName.get(base(r.path));
+    if (q) Object.assign(q, { status: r.status, detail: r.detail, seconds: r.seconds });
+  }
+  if (s.current) { const q = byName.get(base(s.current)); if (q && q.status === 'queued') q.status = 'now'; }
+  renderQueue();
+  const done = (s.results || []).length, total = s.total || queue.length;
+  $('#bsum').textContent = s.state === 'running' ? `${done} of ${total} done${s.current ? ' · now ' + s.current : ''}` : '';
+  if (s.state !== 'running') { clearInterval(bTimer); finishQueue(s); }
+}
+function finishQueue(s) {
+  for (const q of queue) if (q.status === 'queued' || q.status === 'now') { q.status = 'failed'; q.detail = s && s.state === 'cancelled' ? 'stopped' : (s && s.error) || 'not done'; }
+  renderQueue();
+  const n = (k) => queue.filter((q) => q.status === k).length;
+  const parts = [[n('exported'), 'exported'], [n('skipped'), 'already done'], [n('refused'), 'refused by the quality check'], [n('failed'), 'not done']]
+    .filter(([c]) => c).map(([c, t]) => `${c} ${t}`);
+  $('#bsum').textContent = (s && s.state === 'cancelled' ? 'Stopped. ' : 'Finished: ') + parts.join(', ') + '.';
+  show('#bstop', false); show('#bdone'); show('#bshow', n('exported') > 0);
+  show('#bretry', n('failed') + n('refused') > 0);
+}
+$('#bgo').onclick = () => runQueue(queue);
+$('#bstop').onclick = () => { $('#bstop').disabled = true; post('/app/batch/cancel').finally(() => { $('#bstop').disabled = false; }); };
+$('#bretry').onclick = () => runQueue(queue.filter((q) => q.status === 'failed' || q.status === 'refused'));
+$('#bshow').onclick = () => post('/app/folder');
+$('#bdone').onclick = () => { clearInterval(bTimer); show('#batch', false); queue = []; reset(); };
