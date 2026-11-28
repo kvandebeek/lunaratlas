@@ -467,6 +467,12 @@ class BrowserJourneys(Journey):
         self.assertEqual(S.sidecar(self.img).get('edits', {}).get('hidden', []), [],
                          'the hidden journey must leave nothing hidden')
 
+    def test_a_name_can_say_something_else(self):
+        lines = self.drive('retext')
+        self.assertGreaterEqual(len(lines), 7, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('labels', {}), {},
+                         'the retext journey must leave the names as it found them')
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

@@ -364,6 +364,34 @@
       ok(T.hidden.size === 0, 'and the journey leaves nothing hidden');
       document.getElementById('infoClose') && document.getElementById('infoClose').click();
     },
+
+    // a name's own text: typed in its card, or the diameter added in one click; one undo per edit
+    async retext() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300);
+      key('v'); T.render();
+      const p = T.placed.find((q) => q.f.c === 'crater' && q.f.d > 0 && q.x > 150 && q.x < innerWidth - 450 && q.y > 150 && q.y < innerHeight - 150);
+      ok(!!p, 'a crater with a diameter');
+      if (!p) return;
+      const name = p.f.n;
+      await click(p.x, p.y);
+      const inp = document.getElementById('lText');
+      ok(!!inp && inp.placeholder === name, `${name}'s card has a text field, its name as the placeholder`);
+      inp.focus(); inp.value = 'My'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.value = 'My crater'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true })); T.render();
+      ok((T.placed.find((q) => q.f.n === name) || {}).text === 'My crater', 'the label says what was typed');
+      ok(T.edits.labels[name] && T.edits.labels[name].text === 'My crater', 'and it is kept with the photo');
+      key('z', { metaKey: true }); await wait(300); T.render();
+      ok(!T.edits.labels[name] && (T.placed.find((q) => q.f.n === name) || {}).text === name, 'one undo for all the typing');
+      await click(T.placed.find((q) => q.f.n === name).x, T.placed.find((q) => q.f.n === name).y);
+      document.getElementById('lDiam').click(); await wait(60); T.render();
+      const t = (T.placed.find((q) => q.f.n === name) || {}).text || '';
+      ok(t.startsWith(name + ' · ') && / km$/.test(t), `one click adds the diameter ("${t}")`);
+      document.getElementById('lName').click(); await wait(60); T.render();
+      ok(!T.edits.labels[name], 'and "The IAU name" puts it back');
+      document.getElementById('infoClose').click(); await wait(300);
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

@@ -253,6 +253,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
 }
 
 /* ---- label style in the info card */
+.info .labeltext { margin: 12px 0 0; }
+.info .labeltext .suggest:empty { display: none; }
 .labelstyle { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
 .labelstyle > span { color: var(--text-2); font-size: 12px; width: 100%; }
 .labelstyle .colours { flex-wrap: wrap; }

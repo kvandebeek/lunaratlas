@@ -97,7 +97,10 @@ stays honest.
 
 ![A moved name keeps a line to its feature](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-moved-name.jpg)
 
-You can also recolour or resize a single name from its card. All of this is kept, and used by the export.
+You can also recolour or resize a single name from its card, and change what it says: type into **Label text**
+(for example a nickname or a note), or click **+ 93 km** to add the crater's diameter to its name.
+**The IAU name** puts the original back; search always finds a feature by its IAU name. All of this is kept,
+and used by the export.
 
 **Your own colours.** Every row of colours — a name's card, a layer, a drawing — ends with a rainbow swatch that
 opens your system's colour picker. A colour you have used once in a photo appears as an ordinary swatch in every

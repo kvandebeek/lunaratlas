@@ -336,6 +336,7 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
             alpha = NIGHT_DIM
         k = math.log2(max(Dpx, 1e-3) / min_px + 1)
         track, italic, txt = 0.0, False, f['name']
+        own = ov.get('text')                             # the user's own text for this name, as they typed it
         if cls == 'area':
             if Dpx < min_px * 0.3:
                 continue
@@ -356,6 +357,8 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
             if Dpx < min_px * 1.5:
                 continue
             size, wt, col, italic, track = np.clip(11 + 2.5 * k, 12, 20), 430, C['relief'], True, 0.02
+        if own:
+            txt = own
         size = max(8, int(round(size * font_scale * float(ov.get('size') or 1))))
         if LAYER_OF.get(cls, 'relief') in colours:
             col = hex_rgba(colours[LAYER_OF.get(cls, 'relief')], col[3])
@@ -775,8 +778,12 @@ def clean_colours(v):
     return {k: c for k, given in v.items() if k in LAYERS and (c := clean_hex(given))}
 
 
+LABEL_TEXT_MAX = 120                            # a name's own text: one line, as long as a long caption
+
+
 def clean_label_override(v):
-    """A name's placement / style override from the viewer ({dx, dy, colour, size}), correctly typed, or None."""
+    """A name's placement / style override from the viewer ({dx, dy, colour, size, text}), correctly typed, or None.
+    text: what the label says instead of the gazetteer name (one line, at most LABEL_TEXT_MAX characters)."""
     if not isinstance(v, dict):
         return None
     out = {}
@@ -787,6 +794,8 @@ def clean_label_override(v):
         out['colour'] = colour
     if (size := _num(v.get('size'))) is not None:
         out['size'] = min(3.0, max(0.5, size))
+    if isinstance(v.get('text'), str) and (text := ' '.join(v['text'].split())[:LABEL_TEXT_MAX]):
+        out['text'] = text
     return out or None
 
 

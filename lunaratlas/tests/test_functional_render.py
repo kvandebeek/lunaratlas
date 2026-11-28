@@ -211,6 +211,16 @@ class Layout(unittest.TestCase):
         self.assertTrue(cols)
         self.assertEqual(set(cols.values()), {(255, 0, 0)})
 
+    def test_a_names_own_text(self):
+        """A name's label can say something else ("Copernicus · 93 km"); a mare's own text is kept as typed."""
+        ov = {'Copernicus': dict(text='  Copernicus ·\n 93 km '), 'Mare Imbrium': dict(text='Sea of Showers')}
+        texts = {self.feats[l['feature']]['name']: l['text'] for l in self.place(overrides=ov)}
+        self.assertEqual(texts['Copernicus'], 'Copernicus · 93 km', 'one line, spaces tidied')
+        self.assertEqual(texts['Mare Imbrium'], 'Sea of Showers', 'not turned into capitals')
+        self.assertEqual(ar.clean_label_override(dict(text='x' * 500))['text'], 'x' * ar.LABEL_TEXT_MAX)
+        for bad in ('', '   ', 5, None, ['a']):
+            self.assertIsNone(ar.clean_label_override(dict(text=bad)), bad)
+
     def test_detail_level(self):
         n = [len(self.place(min_px=m)) for m in (12, 24, 48, 96)]
         self.assertEqual(n, sorted(n, reverse=True))

@@ -294,6 +294,7 @@
       else if (f.c === 'lettered' || f.c === 'apollo') { if (D < minPx) continue; size = clamp(10 + 2 * k, 11, 16); w = 420; }
       else if (f.c === 'landing') { if (kmPerScreenPx > 3) continue; size = 13; w = 520; }
       else { if (D < minPx * 1.5) continue; size = clamp(11 + 2.5 * k, 12, 20); w = 430; it = true; track = 0.02; }
+      if (typeof ov.text === 'string' && ov.text.trim()) txt = ov.text;   // your own text for this name, as typed
       size = Math.round(size * fs * (ov.size || 1));
       const font = fontStr(w, size, it);
       ctx.font = font;
@@ -705,6 +706,8 @@
       <dl>${f.d > 0 ? `<dt>Diameter</dt><dd>${f.d >= 100 ? f.d.toFixed(0) : f.d.toFixed(1)} km</dd>` : ''}
         <dt>Position</dt><dd>${fmtLat(f.la)}, ${fmtLon(f.lo)}</dd>${size}</dl>
       ${nameAfter}
+      <div class="field labeltext"><span>Label text</span><input type="text" id="lText" maxlength="120" value="${esc(ov.text || '')}" placeholder="${esc(f.n)}" aria-label="What the label says">
+        <div class="suggest">${f.d > 0 ? `<button class="chip" id="lDiam">+ ${esc(fmtDiam(f.d))}</button>` : ''}${ov.text ? '<button class="chip" id="lName">The IAU name</button>' : ''}</div></div>
       <div class="labelstyle"><span>Label</span>
         <div class="colours">${colourRow([...new Set([layerColour(LAYER[f.c]), LABEL, ...SH_COL])], ov.colour || layerColour(LAYER[f.c]))}</div>
         <select id="lSize"><option value="0.8">Small</option><option value="1">Normal</option><option value="1.3">Large</option><option value="1.7">Extra large</option></select>
@@ -734,9 +737,23 @@
       if (selected === f) select(f);            // the card again, with this colour among your own
     });
     $('#lSize').onchange = (e) => change(() => styleLabel(f, { size: +e.target.value === 1 ? null : +e.target.value }));
+    // the label's own text: one undo step for all the typing, taken when the field is left or Enter is pressed
+    const txt = $('#lText');
+    let txtBefore = null;
+    const setText = (v) => { if (txtBefore == null) txtBefore = snap(); styleLabel(f, { text: v.trim() ? v.replace(/\s+/g, ' ').slice(0, 120) : null }); redraw(); };
+    const doneText = () => {
+      if (txtBefore != null && txtBefore !== snap()) { undo.push(txtBefore); if (undo.length > 200) undo.shift(); redo.length = 0; }
+      txtBefore = null; save();
+    };
+    txt.oninput = () => setText(txt.value);
+    txt.onchange = doneText;
+    txt.onkeydown = (e) => { if (e.key === 'Enter') { doneText(); txt.blur(); } };
+    if ($('#lDiam')) $('#lDiam').onclick = () => { txt.value = `${(E.labels[f.n] || {}).text || f.n} · ${fmtDiam(f.d)}`; setText(txt.value); doneText(); select(f); };
+    if ($('#lName')) $('#lName').onclick = () => { txt.value = ''; setText(''); doneText(); select(f); };
     if ($('#lReset')) $('#lReset').onclick = (e) => { e.preventDefault(); change(() => styleLabel(f, { dx: null, dy: null })); select(f); };
     redraw();
   }
+  const fmtDiam = (d) => `${d >= 100 ? d.toFixed(0) : d.toFixed(1)} km`;
   function styleLabel(f, patch) {
     const o = Object.assign({}, E.labels[f.n] || {}, patch);
     for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
