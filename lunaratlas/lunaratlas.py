@@ -194,9 +194,69 @@ def sun_elevation_light(image, feats):
     return (elev + rad > 0.0).astype(float)
 
 
+def exif_time(path):
+    """(the camera's capture time as written, a naive datetime, and its UTC offset text such as '+02:00' or None) from
+    the photo's EXIF (DateTimeOriginal, else DateTime, with OffsetTimeOriginal / OffsetTime); (None, None) without."""
+    from datetime import datetime
+    from PIL import Image
+    try:
+        with Image.open(path) as im:                 # the header only: no pixels are decoded
+            ex = im.getexif()
+            sub = ex.get_ifd(0x8769)
+    except Exception:                                # noqa: BLE001  (a file Pillow cannot read has no EXIF for us)
+        return None, None
+    for when_tag, off_tag, tags in ((0x9003, 0x9011, sub), (0x0132, 0x9010, ex)):
+        text = tags.get(when_tag) if tags else None
+        if isinstance(text, str):
+            try:
+                t = datetime.strptime(text.strip()[:19], '%Y:%m:%d %H:%M:%S')
+            except ValueError:
+                continue
+            off = (sub.get(off_tag) if sub else None) or ex.get(off_tag)
+            return t, (off.strip() if isinstance(off, str) and off.strip() else None)
+    return None, None
+
+
+def _utc_offset(text):
+    """'UTC', 'Z' or '+HH:MM' / '-HH:MM' as a timezone, else SystemExit."""
+    from datetime import timedelta, timezone
+    t = (text or '').strip().upper()
+    if t in ('UTC', 'Z', '+00:00', '-00:00'):
+        return timezone.utc
+    m = re.fullmatch(r'([+-])(\d{2}):?(\d{2})', t)
+    if not m or int(m[2]) > 14 or int(m[3]) > 59:
+        raise SystemExit(f'--exif-tz {text}: give UTC or an offset such as +02:00 or -05:00')
+    sign = 1 if m[1] == '+' else -1
+    return timezone(sign * timedelta(hours=int(m[2]), minutes=int(m[3])))
+
+
+def time_from_exif(a):
+    """--time-from-exif: the capture time from the photo's EXIF, in UTC. The camera's clock is local and usually says
+    nothing about its timezone: its own offset tag is used when it has one, else --exif-tz must say it; a guess would
+    tilt the Moon and move the Sun for every close-up. None (with a line in the log) when the photo has no EXIF time."""
+    from datetime import timezone
+    t, off = exif_time(a.image)
+    if t is None:
+        log(f'{os.path.basename(a.image)}: no capture time in its EXIF')
+        return None
+    tz = _utc_offset(off) if off else _utc_offset(a.exif_tz) if getattr(a, 'exif_tz', None) else None
+    if tz is None:
+        raise SystemExit(f'{os.path.basename(a.image)}: its EXIF time {t:%Y-%m-%d %H:%M} has no timezone; '
+                         'give --exif-tz (UTC, or the offset the camera clock was set to, e.g. +02:00)')
+    utc = t.replace(tzinfo=tz).astimezone(timezone.utc)
+    log(f'capture time from EXIF: {t:%Y-%m-%d %H:%M:%S} {off or a.exif_tz} = {utc:%Y-%m-%d %H:%M} UTC')
+    return utc
+
+
 def when_of(a):
-    """--time as a UTC datetime, or None. A name that already carries its time needs no --time."""
+    """--time as a UTC datetime (or, with --time-from-exif, the EXIF time), or None. A name that already carries its
+    time needs neither."""
     text = getattr(a, 'time', None)
+    if not text and getattr(a, 'time_from_exif', False):
+        from atlas_ephem import SHARPCAP, _sidecar_time
+        if SHARPCAP.search(os.path.basename(a.image)) or _sidecar_time(a.image):
+            return None                              # the name's own time, or one given before, comes first
+        return time_from_exif(a)
     if not text:
         return None
     from atlas_ephem import SHARPCAP, parse_when
@@ -985,11 +1045,11 @@ def cmd_batch(a):
                 if a.skip_existing and load_geo(image)[0] is not None:
                     results.append((name, 'skipped', 'already positioned', 0.0))
                     continue
-                geometry(image, force=a.force)
+                geometry(image, force=a.force, when=when_of(one))
                 results.append((name, 'located', '', time.perf_counter() - t0))
             else:
                 if a.edits_from and os.path.abspath(image) != os.path.abspath(a.edits_from):
-                    geometry(image, force=a.force)                     # positioned first: the edits are carried through it
+                    geometry(image, force=a.force, when=when_of(one))  # positioned first: the edits are carried through it
                     carried, report = carry_edits(a.edits_from, image, CARRY, replace=True)
                     if save_carried(image, carried):
                         log(f"  edits from {os.path.basename(a.edits_from)}: {', '.join(report)}")
@@ -1034,6 +1094,13 @@ def cmd_app(a):
     from atlas_app import run
     run(port=a.port, open_browser=a.open, folder=a.folder, log=log, window=a.window, idle=a.idle_exit,
         ingest=a.ingest)
+
+
+def add_exif_time(s):
+    s.add_argument('--time-from-exif', action='store_true',
+                   help='a photo whose name has no capture time: take it from its EXIF (with its own offset, or --exif-tz)')
+    s.add_argument('--exif-tz', metavar='TZ', help='with --time-from-exif: the timezone the camera clock was set to, '
+                                                    'UTC or an offset such as +02:00 (the EXIF offset tag wins)')
 
 
 def add_export_options(s, output=True):
@@ -1085,6 +1152,7 @@ def main(argv=None):
     s.add_argument('image')
     s.add_argument('--force', action='store_true', help='locate and annotate even if the quality gate refuses the image')
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM (UTC) for a close-up whose name has none')
+    add_exif_time(s)
     s.add_argument('--setup', metavar='ID', help='a close-up: the setup it was taken with (an id from the equipment)')
     s.add_argument('--any-scale', action='store_true', help='a close-up: search every scale, not the known optics')
     s.add_argument('--ask-equipment', action='store_true', help=argparse.SUPPRESS)      # the app: stop and ask
@@ -1096,6 +1164,7 @@ def main(argv=None):
     s.add_argument('--all', action='store_true', help='every feature whose centre is in the picture (with --csv or --json: a table of them)')
     s.add_argument('--layers', metavar='LIST', help=f"with --all: which features, a comma list of {','.join(LAYERS)} (default all)")
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
+    add_exif_time(s)
     out = s.add_mutually_exclusive_group()
     out.add_argument('--json', action='store_true', help='the answers as JSON')
     out.add_argument('--csv', action='store_true', help='the answers as CSV, one row per name')
@@ -1106,6 +1175,7 @@ def main(argv=None):
     s.add_argument('--open', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_VIEW_OPEN'), help='open the browser')
     s.add_argument('--force', action='store_true', help='view even if the quality gate refuses the image')
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
+    add_exif_time(s)
     s.set_defaults(fn=cmd_view)
     s = sub.add_parser('app', help='browser launcher: pick an image, locate it, view and export it')
     s.add_argument('--port', type=int, default=ts.get('LUNARATLAS_VIEW_PORT', 8766, int), help='first port to try (the next free one is used)')
@@ -1122,6 +1192,7 @@ def main(argv=None):
     s.add_argument('image')
     add_export_options(s)
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
+    add_exif_time(s)
     s.set_defaults(fn=cmd_export)
     s = sub.add_parser('data', help='the reference data on this computer: what, how big, which version; refresh or remove it')
     s.add_argument('--refresh-names', action='store_true', help='fetch the IAU list of names again (USGS updates it)')
@@ -1141,6 +1212,7 @@ def main(argv=None):
     s.add_argument('-r', '--recursive', action='store_true', help='the sub-folders too')
     s.add_argument('--skip-existing', action='store_true', help='leave a photo alone whose export is already there and not older')
     s.add_argument('--locate-only', action='store_true', help='only position the photos (their .atlas.json), no export')
+    add_exif_time(s)
     s.add_argument('--edits-from', metavar='PHOTO', help="give every photo this photo's edits (hidden and restyled names, "
                                                           "drawings on the same places, the look) in place of its own, "
                                                           "then export it")

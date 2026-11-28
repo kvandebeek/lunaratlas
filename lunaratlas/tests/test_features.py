@@ -97,6 +97,58 @@ class TimeFromTheSidecar(S.TempDir):
         self.assertIn('already carries', str(cm.exception))
 
 
+class TimeFromExif(S.TempDir):
+    """--time-from-exif: the camera's clock, read with its own offset or the one given; never a guessed timezone."""
+
+    def jpeg(self, name, when='2026:09:25 23:30:00', offset='+02:00', img=None):
+        from PIL import Image
+        p = os.path.join(self.tmp, name)
+        ex = Image.Exif()
+        sub = {0x9003: when}
+        if offset:
+            sub[0x9011] = offset
+        ex[0x8769] = sub
+        (img or Image.new('L', (16, 16))).save(p, exif=ex, quality=95)
+        return p
+
+    def args(self, image, tz=None):
+        return type('A', (), dict(image=image, time=None, time_from_exif=True, exif_tz=tz))
+
+    def test_with_the_cameras_own_offset(self):
+        p = self.jpeg('closeup.jpg')
+        self.assertEqual(la.exif_time(p), (datetime(2026, 9, 25, 23, 30), '+02:00'))
+        self.assertEqual(la.when_of(self.args(p)), datetime(2026, 9, 25, 21, 30, tzinfo=timezone.utc))
+        self.assertEqual(la.when_of(self.args(p, '-05:00')), datetime(2026, 9, 25, 21, 30, tzinfo=timezone.utc),
+                         "the camera's own offset wins over --exif-tz")
+
+    def test_without_an_offset_the_timezone_must_be_given(self):
+        p = self.jpeg('closeup.jpg', offset=None)
+        with self.assertRaises(SystemExit) as cm:
+            la.when_of(self.args(p))
+        self.assertIn('--exif-tz', str(cm.exception))
+        self.assertEqual(la.when_of(self.args(p, '-05:00')), datetime(2026, 9, 26, 4, 30, tzinfo=timezone.utc))
+        self.assertEqual(la.when_of(self.args(p, 'UTC')), datetime(2026, 9, 25, 23, 30, tzinfo=timezone.utc))
+        for bad in ('CEST', '+25:00', '2'):
+            with self.assertRaises(SystemExit):
+                la.when_of(self.args(p, bad))
+
+    def test_the_name_wins_and_no_exif_is_no_time(self):
+        self.assertIsNone(la.when_of(self.args(self.jpeg('2026-01-02-0304_0-x.jpg'))), 'the name\'s own time comes first')
+        plain = os.path.join(self.tmp, 'plain.png')
+        cv2.imwrite(plain, np.zeros((8, 8), np.uint8))
+        self.assertIsNone(la.when_of(self.args(plain)))
+
+    def test_locate_keeps_it_for_every_later_step(self):
+        from PIL import Image
+        src, _ = S.moon_image(self.tmp, 'm.tif')
+        im = Image.fromarray((cv2.imread(src, cv2.IMREAD_UNCHANGED) // 257).astype(np.uint8))
+        p = self.jpeg('moon.jpg', when='2026:09:25 21:00:00', offset='+00:00', img=im)
+        code, out = S.run_main('locate', p, '--time-from-exif')
+        self.assertIsNone(code, out)
+        self.assertIn('capture time from EXIF', out)
+        self.assertEqual(ae.capture_time(p), datetime(2026, 9, 25, 21, 0, tzinfo=timezone.utc))
+
+
 class FindMatches(unittest.TestCase):
     FEATS = [dict(name=n, cls='crater', type='Crater', lat=0, lon=0, diam=1.0, origin='', link='', x=1, y=2, z=1)
              for n in ('Copernicus', 'Copernicus A', 'Copernicus B', 'Tycho', 'Mare Imbrium', 'Mare Tranquillitatis')]

@@ -44,6 +44,7 @@ locate IMAGE [--force] [--time UTC] [--setup ID] [--any-scale]
 |---|---|
 | `--force` | Locate even if [the quality check](The-quality-check) refuses the photo. |
 | `--time YYYY-MM-DDTHH:MM` | The capture time in **UTC**, for a file whose name has none. |
+| `--time-from-exif` | Take the capture time from the photo's EXIF instead (a camera JPEG, for example). The camera's clock is local: its own offset tag is used when it wrote one, otherwise `--exif-tz` must say what the clock was set to (`UTC`, `+02:00`, `-05:00`). LunarAtlas never guesses a timezone. Also on `export`, `view`, `find` and `batch`, for photos that still need locating. |
 | `--setup ID` | For a close-up: the equipment it was taken with (an id from your equipment). |
 | `--any-scale` | For a close-up: search every scale instead of the known optics. |
 
