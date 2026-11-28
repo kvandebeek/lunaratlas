@@ -923,7 +923,7 @@ const J = {
     await b.click('#cancel');
     await b.chooseFile('#drop', [args.text]);
     await sleep(300);
-    await ok(b.dialogs.some((d) => /TIFF, PNG or JPEG/.test(d)), `a text file is refused with a message ("${b.dialogs.at(-1)}")`);
+    await ok(b.dialogs.some((d) => /TIFF, PNG, JPEG or FITS/.test(d)), `a text file is refused with a message ("${b.dialogs.at(-1)}")`);
     await ok(await b.visible('#drop'), 'and the drop zone stays');
   },
 
