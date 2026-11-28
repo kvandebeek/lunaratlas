@@ -276,6 +276,9 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
   z-index: 5; flex-wrap: wrap; max-width: calc(100vw - 32px); }
 .picks b { font-weight: 600; color: var(--accent); }
 .picks .hint { color: var(--text-2); font-size: 12px; margin: 0; }
+.picks .what { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.picks .colours { flex-wrap: nowrap; gap: 5px; }
+.picks .colours button, .picks .colours .own { width: 18px; height: 18px; }
 .picks:not([hidden]) ~ .toast { bottom: 128px; }
 .row.off > label:not(.switch), .row.off .n, .row.off .swatch { opacity: .4; }
 .row.off label { cursor: default; }

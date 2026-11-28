@@ -75,13 +75,23 @@
                 night: 'hide', minPx: 24, fs: 1, font: 'IBM Plex Sans', colours: {} };   // colours: layer -> chosen here
   const DEF = A.defaults || {};               // .env: the export dialog's starting choices, the starting colours
   const undo = [], redo = [];
+  let nudgeBefore = null, nudgeT = null;       // a run of arrow presses on picked drawings: one undo step
+  function endNudge() {
+    clearTimeout(nudgeT); nudgeT = null;
+    const b = nudgeBefore; nudgeBefore = null;
+    if (b != null && b !== snap()) { undo.push(b); if (undo.length > 200) undo.shift(); redo.length = 0; }
+  }
   const snap = () => JSON.stringify({ shapes: E.shapes, hidden: [...hiddenSet], labels: E.labels });
+  function pushUndo(before) {                 // an undo point taken earlier (a picker, typing, a run of arrow presses)
+    if (nudgeT) endNudge();                   // a run of arrow presses still open is its own step, before this one
+    undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0;
+  }
   function change(fn) {                       // every edit goes through here: undo point, apply, save
-    undo.push(snap()); if (undo.length > 200) undo.shift(); redo.length = 0;
+    pushUndo(snap());
     fn(); save(); redraw();
   }
-  function restore(json) { const o = JSON.parse(json); E.shapes = o.shapes; E.labels = o.labels; hiddenSet = new Set(o.hidden); save(); redraw(); }
-  function doUndo() { if (!undo.length) { toast('Nothing to undo'); return; } closeEditor(true); redo.push(snap()); restore(undo.pop()); if (selected) select(selected); toast('Undone'); }
+  function restore(json) { const o = JSON.parse(json); E.shapes = o.shapes; E.labels = o.labels; hiddenSet = new Set(o.hidden); shapePicks.clear(); showPicks(); save(); redraw(); }
+  function doUndo() { if (nudgeT) endNudge(); if (!undo.length) { toast('Nothing to undo'); return; } closeEditor(true); redo.push(snap()); restore(undo.pop()); if (selected) select(selected); toast('Undone'); }
   function doRedo() { if (!redo.length) { toast('Nothing to redo'); return; } closeEditor(true); undo.push(snap()); restore(redo.pop()); if (selected) select(selected); toast('Redone'); }
   let saveT = null, dirty = false, inflight = 0, chain = Promise.resolve();
   let rev = Date.now();                       // every save is numbered (later than any earlier page's): the server drops a late one
@@ -623,6 +633,14 @@
       ctx.restore();
     }
     if (set.mine) for (const s of E.shapes) drawShape(s);
+    if (set.mine && shapePicks.size) {          // picked drawings: a dashed amber trace over each, as picked names have
+      ctx.save(); ctx.setLineDash([5, 3]); ctx.strokeStyle = PICK; ctx.lineWidth = 1.2; ctx.shadowColor = C.halo; ctx.shadowBlur = 4 * dpr;
+      for (const s of shapePicks) {
+        if (s.kind === 'text' || s.kind === 'measure') { const b = shapeScreenBox(s); ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); }
+        else { shapePath(s); ctx.stroke(); }
+      }
+      ctx.restore();
+    }
     if (draft) drawShape(draft, true);
     status();
   }
@@ -732,7 +750,7 @@
       if (before == null) before = snap();
       styleLabel(f, { colour: c === layerColour(LAYER[f.c]) ? null : c });
       if (!final) { redraw(); return; }
-      if (before !== snap()) { undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0; }
+      if (before !== snap()) { pushUndo(before); }
       before = null; save(); redraw();
       if (selected === f) select(f);            // the card again, with this colour among your own
     });
@@ -742,7 +760,7 @@
     let txtBefore = null;
     const setText = (v) => { if (txtBefore == null) txtBefore = snap(); styleLabel(f, { text: v.trim() ? v.replace(/\s+/g, ' ').slice(0, 120) : null }); redraw(); };
     const doneText = () => {
-      if (txtBefore != null && txtBefore !== snap()) { undo.push(txtBefore); if (undo.length > 200) undo.shift(); redo.length = 0; }
+      if (txtBefore != null && txtBefore !== snap()) { pushUndo(txtBefore); }
       txtBefore = null; save();
     };
     txt.oninput = () => setText(txt.value);
@@ -761,39 +779,81 @@
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // ------------------------------------------------------------ several names at once (Alt/⌥ click or drag)
+  // ------------------------------------------------------------ several names and drawings at once (Alt/⌥ click or drag)
   const PICK = C.accent, ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt';
   const picks = new Map();                    // name -> feature
+  const shapePicks = new Set();               // your drawings, picked the same way: moved, recoloured, copied or deleted together
   let marquee = null;                         // screen box of an Alt-drag
   function pickAt(m, click) {
     if (selected && !picks.size) picks.set(selected.n, selected);    // the card's feature starts the selection
+    if (editing) { const s = editing; closeEditor(); if (!click || hitShape(m.x0, m.y0) !== s) shapePicks.add(s); }
     if (click) {
-      const f = hitFeature(m.x0, m.y0);
-      if (f) { if (picks.has(f.n)) picks.delete(f.n); else picks.set(f.n, f); }
+      const s = set.mine ? hitShape(m.x0, m.y0) : null;
+      if (s) { if (shapePicks.has(s)) shapePicks.delete(s); else shapePicks.add(s); }
+      else {
+        const f = hitFeature(m.x0, m.y0);
+        if (f) { if (picks.has(f.n)) picks.delete(f.n); else picks.set(f.n, f); }
+      }
     } else {
       const x0 = Math.min(m.x0, m.x1), x1 = Math.max(m.x0, m.x1), y0 = Math.min(m.y0, m.y1), y1 = Math.max(m.y0, m.y1);
-      for (const p of placed) { const [x, y] = scr(p.f.x, p.f.y); if (x >= x0 && x <= x1 && y >= y0 && y <= y1) picks.set(p.f.n, p.f); }
+      const inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      for (const p of placed) { const [x, y] = scr(p.f.x, p.f.y); if (inside(x, y)) picks.set(p.f.n, p.f); }
+      if (set.mine) for (const s of E.shapes) { const [x, y] = scr(...shapeCentre(s)); if (inside(x, y)) shapePicks.add(s); }
     }
     if (selected) select(null);
     showPicks();
   }
-  function clearPicks() { picks.clear(); showPicks(); redraw(); }
+  function clearPicks() { picks.clear(); shapePicks.clear(); showPicks(); redraw(); }
+  // Delete: the picked names are hidden and the picked drawings deleted, in one undo step
   function hidePicks() {
-    const n = picks.size; if (!n) return;
-    change(() => { for (const name of picks.keys()) hiddenSet.add(name); });
-    toast(`${n} label${n > 1 ? 's' : ''} hidden · ⌘Z undoes`);
+    const n = picks.size, d = shapePicks.size; if (!n && !d) return;
+    change(() => {
+      for (const name of picks.keys()) hiddenSet.add(name);
+      E.shapes = E.shapes.filter((s) => !shapePicks.has(s));
+    });
+    toast([n ? `${n} label${n > 1 ? 's' : ''} hidden` : '', d ? `${d} drawing${d > 1 ? 's' : ''} deleted` : ''].filter(Boolean).join(', ') + ' · ⌘Z undoes');
     clearPicks();
+  }
+  function duplicatePicks() {
+    if (!shapePicks.size) return;
+    const d = 24 / view.s, copies = [...shapePicks].map((s) => copyOf(s, d, d))
+      .filter((c) => c.kind !== 'measure' || (toLatLon(c.a.x, c.a.y) && toLatLon(c.b.x, c.b.y)));
+    change(() => E.shapes.push(...copies));
+    shapePicks.clear(); copies.forEach((c) => shapePicks.add(c));
+    toast(`${copies.length} duplicated · ⌘Z undoes`); showPicks();
   }
   function showPicks() {
     const el = $('#picks');
-    if (!picks.size) { el.hidden = true; return; }
-    const n = picks.size;
-    el.innerHTML = `<b>${n} selected</b>
-      <button class="btn" id="pHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide ${n > 1 ? n + ' labels' : 'label'}</button>
+    for (const s of [...shapePicks]) if (!E.shapes.includes(s)) shapePicks.delete(s);   // undone or deleted meanwhile
+    const n = picks.size, d = shapePicks.size;
+    if (!n && !d) { el.hidden = true; return; }
+    const what = [n ? `${n} name${n > 1 ? 's' : ''}` : '', d ? `${d} drawing${d > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+    el.innerHTML = `<b>${n + d} selected</b><span class="what">${what}</span>
+      ${n ? `<button class="btn" id="pHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide ${n > 1 ? n + ' labels' : 'label'}</button>` : ''}
+      ${d ? `<div class="colours" id="pCol">${colourRow(SH_COL, null)}</div>
+        <button class="btn" id="pDup">Duplicate</button><button class="btn" id="pDel">Delete ${d > 1 ? d + ' drawings' : 'drawing'}</button>` : ''}
       <button class="btn ghost" id="pClear">Clear</button>
-      <span class="hint">${ALT}-click adds or removes · ${ALT}-drag selects an area · Delete hides</span>`;
+      <span class="hint">${ALT}-click adds or removes · ${ALT}-drag selects an area · ${d ? 'drag or arrow keys move them · ' : ''}Delete ${n && d ? 'hides and deletes' : d ? 'deletes' : 'hides'}</span>`;
     el.hidden = false;
-    $('#pHide').onclick = hidePicks;
+    if ($('#pHide')) $('#pHide').onclick = () => {             // only the names: the drawings stay picked
+      const k = picks.size; change(() => { for (const name of picks.keys()) hiddenSet.add(name); });
+      picks.clear(); toast(`${k} label${k > 1 ? 's' : ''} hidden · ⌘Z undoes`); showPicks(); redraw();
+    };
+    if ($('#pDel')) $('#pDel').onclick = () => {
+      const k = shapePicks.size; change(() => { E.shapes = E.shapes.filter((s) => !shapePicks.has(s)); });
+      shapePicks.clear(); toast(`${k} drawing${k > 1 ? 's' : ''} deleted · ⌘Z undoes`); showPicks(); redraw();
+    };
+    if ($('#pDup')) $('#pDup').onclick = duplicatePicks;
+    if ($('#pCol')) {
+      let before = null;
+      wireColours($('#pCol'), (c, final) => {
+        if (before == null) before = snap();
+        for (const s of shapePicks) s.colour = c;
+        if (!final) { redraw(); return; }
+        if (before !== snap()) { pushUndo(before); }
+        before = null; save(); redraw();
+      });
+    }
     $('#pClear').onclick = clearPicks;
   }
 
@@ -910,6 +970,7 @@
   }
   function openEditor(s, fresh) {
     if (editing && editing !== s) closeEditor();
+    if (shapePicks.size) { shapePicks.clear(); showPicks(); }
     editing = s;
     editStart = fresh ? null : snap();
     const el = $('#annot');
@@ -974,7 +1035,7 @@
   function closeEditor(skipUndo) {
     if (editing) {
       if (editing.kind === 'text' && !editing.label) { const i = E.shapes.indexOf(editing); if (i >= 0) E.shapes.splice(i, 1); }
-      if (!skipUndo && editStart && editStart !== snap()) { undo.push(editStart); redo.length = 0; }   // one undo step per edit session
+      if (!skipUndo && editStart && editStart !== snap()) pushUndo(editStart);   // one undo step per edit session
     }
     editing = null; editStart = null; $('#annot').hidden = true; save(); redraw();
   }
@@ -1020,7 +1081,7 @@
       const h = hitHandle(e.offsetX, e.offsetY);
       if (h) { dragHandle = { h, before: snap() }; return; }
       const s = set.mine ? hitShape(e.offsetX, e.offsetY) : null;
-      if (s) { dragShape = { s, x: ix, y: iy, before: snap() }; return; }
+      if (s) { dragShape = { s, group: shapePicks.has(s) ? [...shapePicks] : null, x: ix, y: iy, before: snap() }; return; }
       const l = hitLabel(e.offsetX, e.offsetY);
       if (l) { dragLabel = { f: l.f, home: l.home, grab: [e.offsetX - l.x, e.offsetY - l.y], before: snap() }; return; }
       if (editing) closeEditor();
@@ -1037,7 +1098,7 @@
       if (Math.hypot(e.offsetX - down.sx, e.offsetY - down.sy) > 4) down.moved = true;
       if (marquee) { marquee.x1 = e.offsetX; marquee.y1 = e.offsetY; }
       else if (dragHandle) { if (down.moved) { dragHandle.h.set(ix, iy); dragHandle.h.x = ix; dragHandle.h.y = iy; } }
-      else if (dragShape) { if (down.moved) { translate(dragShape.s, ix - dragShape.x, iy - dragShape.y); dragShape.x = ix; dragShape.y = iy; } }
+      else if (dragShape) { if (down.moved) { for (const s of dragShape.group || [dragShape.s]) translate(s, ix - dragShape.x, iy - dragShape.y); dragShape.x = ix; dragShape.y = iy; } }
       else if (dragLabel) {
         if (down.moved) {
           const x = e.offsetX - dragLabel.grab[0], y = e.offsetY - dragLabel.grab[1];
@@ -1062,9 +1123,13 @@
     const [ix, iy] = img(e.offsetX, e.offsetY), click = !down.moved;
     down = null;
     if (marquee) { const m = marquee; marquee = null; pickAt(m, click); redraw(); return; }
-    const finishDrag = (d) => { if (!click && d.before !== snap()) { undo.push(d.before); redo.length = 0; save(); } };
+    const finishDrag = (d) => { if (!click && d.before !== snap()) { pushUndo(d.before); save(); } };
     if (dragHandle) { finishDrag(dragHandle); dragHandle = null; editStart = editing ? snap() : null; placeEditor(); redraw(); return; }
-    if (dragShape) { const s = dragShape.s; finishDrag(dragShape); dragShape = null; if (click) openEditor(s); else { editStart = editing ? snap() : null; placeEditor(); } redraw(); return; }
+    if (dragShape) {
+      const s = dragShape.s, group = dragShape.group; finishDrag(dragShape); dragShape = null;
+      if (click) openEditor(s); else if (!group) { editStart = editing ? snap() : null; placeEditor(); }
+      redraw(); return;
+    }
     if (dragLabel) { const f = dragLabel.f; finishDrag(dragLabel); dragLabel = null; if (click || selected === f) select(f); redraw(); return; }
     if (tool === 'pan' && click) select(hitFeature(e.offsetX, e.offsetY));
     else if (tool === 'measure' && click) {
@@ -1136,13 +1201,13 @@
     if (e.key === 'Escape') {                     // must work even with focus on a radio, checkbox or the label
       const exp = $('#export');                   // field inside the export dialog or the drawing editor (C-27)
       if (!exp.hidden) { if (!jobRunning) { exp.hidden = true; $('#exportBtn').focus(); } return; }
-      if (draft) draft = null; else if (editing) closeEditor(); else if (picks.size) clearPicks(); else select(null);
+      if (draft) draft = null; else if (editing) closeEditor(); else if (picks.size || shapePicks.size) clearPicks(); else select(null);
       redraw();
       return;
     }
     if (e.target.matches('input, select, textarea')) return;
     const k = e.key.toLowerCase();
-    if (mod && k === 'd') { e.preventDefault(); if (editing) duplicate(editing); return; }
+    if (mod && k === 'd') { e.preventDefault(); if (editing) duplicate(editing); else duplicatePicks(); return; }
     if (mod && k === 'c' && editing) { e.preventDefault(); clipboard = copyOf(editing, 0, 0); toast('Copied · ' + (MAC ? '⌘V' : 'Ctrl+V') + ' pastes it at the pointer'); return; }
     if (mod && k === 'v') { e.preventDefault(); paste(); return; }
     const NUDGE = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
@@ -1153,6 +1218,15 @@
       placeEditor(); save(); redraw();
       return;
     }
+    if (NUDGE[k] && shapePicks.size && !mod) {   // the picked drawings together: a run of presses is one undo step
+      e.preventDefault();
+      const step = (e.shiftKey ? 10 : 1) / view.s;
+      if (nudgeBefore == null) nudgeBefore = snap();
+      for (const s of shapePicks) translate(s, NUDGE[k][0] * step, NUDGE[k][1] * step);
+      clearTimeout(nudgeT); nudgeT = setTimeout(endNudge, 800);
+      save(); redraw();
+      return;
+    }
     if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
     else if (k === 'enter') closeOutline();
     else if (k === 'f') fit();
@@ -1161,7 +1235,7 @@
     else if (k === 'l') { const on = !set.crater; for (const l of LAYERS5) { set[l] = on; $('#l-' + l).checked = on; } syncLettered(); save(); redraw(); }
     else if (k === '+' || k === '=') zoomAt(VW / 2, VH / 2, 1.5);
     else if (k === '-') zoomAt(VW / 2, VH / 2, 1 / 1.5);
-    else if ((k === 'backspace' || k === 'delete') && !editing && picks.size) hidePicks();
+    else if ((k === 'backspace' || k === 'delete') && !editing && (picks.size || shapePicks.size)) hidePicks();
     else if ((k === 'backspace' || k === 'delete') && editing) { const s = editing, i = E.shapes.indexOf(s); closeEditor(); change(() => { if (i >= 0) E.shapes.splice(i, 1); }); }
     else if (TOOLKEY[k] && !mod) setTool(TOOLKEY[k]);
   });
@@ -1467,7 +1541,7 @@
     redraw();
   }
   window.addEventListener('hashchange', applyHash);
-  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, view, render, hitFeature };   // for tests/viewer_selftest.js
+  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, view, render, hitFeature };   // for tests/viewer_selftest.js
   resize();
   showGate();
   fetch('/edits').then((r) => r.json()).then((e) => {

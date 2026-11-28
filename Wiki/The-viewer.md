@@ -97,6 +97,12 @@ quickest way to circle five craters the same way.
 **Small moves.** With a drawing open, the arrow keys move it by one screen pixel, or ten with `⇧`. One `⌘Z`
 undoes the whole series of moves.
 
+**Several drawings at once.** The same ⌥-click (Alt on Windows and Linux) that picks names picks drawings:
+click on a drawing's outline or label. ⌥-drag a box to pick every drawing whose middle is inside it, along
+with the names. Picked drawings get a dashed amber trace. Drag one of them, or use the arrow keys, and they
+all move; the bar at the bottom gives them one colour, duplicates them (`⌘D`) or deletes them. `Delete`
+deletes the picked drawings and hides the picked names, in one step you can undo.
+
 ## Moving a name out of the way
 
 Drag a name and it moves; a thin dashed line stays, pointing at the feature it belongs to, so the picture

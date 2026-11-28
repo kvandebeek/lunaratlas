@@ -127,8 +127,9 @@ A local server on 127.0.0.1 opens the page in the browser.
 - **Search and info:** search, an info card, and a lat/lon grid (G).
 - **Measuring:** km along the great circle.
 - **Your own drawings:** circles, ellipses, rectangles, outlines, arrows and text.
-- **Several names at once:** hold Alt (⌥ on a Mac) and click names to add them to a selection or take them out
-  again, or Alt-drag a box around an area. Delete (or the Hide button) hides them all in one undo step; Esc clears.
+- **Several names and drawings at once:** hold Alt (⌥ on a Mac) and click names or drawings to add them to a selection or take them out
+  again, or Alt-drag a box around an area. Delete hides the names and deletes the drawings in one undo step; Esc clears. Picked drawings
+  move together (drag, arrow keys) and can be recoloured or duplicated (⌘D) from the bar.
 - **Copies:** Duplicate in a drawing's editor (⌘D) puts a copy beside it; ⌘C and ⌘V paste one at the pointer.
 - **Nudging:** the arrow keys move the open drawing by a screen pixel (Shift: ten), in one undo step with the rest of the edit.
 - **Hidden names:** the Layers panel counts them; its list shows one or all of them again, or flies to one (its card then offers Show label).

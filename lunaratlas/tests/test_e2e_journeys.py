@@ -483,6 +483,12 @@ class BrowserJourneys(Journey):
         lines = self.drive('nudge')
         self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
 
+    def test_several_drawings_are_picked_and_handled_together(self):
+        lines = self.drive('shapepicks')
+        self.assertGreaterEqual(len(lines), 11, '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
+                         'the shapepicks journey must leave no drawings behind')
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

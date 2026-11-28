@@ -447,6 +447,43 @@
       ok(T.edits.shapes.length === n0, 'and the next takes the rectangle away');
       key('v');
     },
+
+    // several drawings at once: Alt-click or Alt-drag picks them; they move, recolour, copy and go together
+    async shapepicks() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cy = innerHeight / 2, xs = [innerWidth / 2 - 260, innerWidth / 2 - 140];
+      for (const x of xs) { key('c'); await drag(x, cy, x + 30, cy); await wait(40); key('Escape'); await wait(30); }
+      key('v');
+      ok(T.edits.shapes.length === n0 + 2, 'two circles to pick');
+      const [a, b] = T.edits.shapes.slice(n0), alt = { altKey: true };
+      const altClick = async (x, y) => { ev('pointerdown', x, y, alt); ev('pointerup', x, y, alt); await wait(60); T.render(); };
+      await altClick(xs[0] + 30, cy); await altClick(xs[1] + 30, cy);    // on each circle's rim
+      const bar = document.getElementById('picks');
+      ok(T.shapePicks.size === 2 && !bar.hidden && /2 drawings/.test(bar.textContent), `Alt-click on their outlines picks both ("${bar.querySelector('.what').textContent}")`);
+      const ax = a.cx, bx = b.cx;
+      await drag(xs[0] + 30, cy, xs[0] + 30, cy + 50);
+      ok(Math.abs(a.cy - b.cy) < 1e-6 && a.cy > cy && Math.abs(a.cx - ax) < 2 && Math.abs(b.cx - bx) < 2, 'dragging one moves both');
+      const ay = a.cy;
+      key('ArrowUp', { shiftKey: true }); key('ArrowUp', { shiftKey: true }); await wait(30);
+      ok(Math.abs(a.cy - (ay - 20 / T.view.s)) < 1e-6 && Math.abs(b.cy - a.cy) < 1e-6, 'the arrow keys move both');
+      const inp = bar.querySelector('.own input'); inp.value = '#0a0b0c';
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); await wait(40);
+      ok(a.colour === '#0a0b0c' && b.colour === '#0a0b0c', 'one colour for both');
+      key('d', { metaKey: true }); await wait(60);
+      ok(T.edits.shapes.length === n0 + 4 && T.shapePicks.size === 2 && !T.shapePicks.has(a), '⌘D copies both, and picks the copies');
+      key('Delete'); await wait(60);
+      ok(T.edits.shapes.length === n0 + 2 && T.shapePicks.size === 0 && bar.hidden, 'Delete deletes the picked copies, in one step');
+      key('z', { metaKey: true }); await wait(60);
+      ok(T.edits.shapes.length === n0 + 4, 'one undo brings both copies back');
+      ev('pointerdown', 5, 5, alt);
+      for (let i = 1; i <= 6; i++) { ev('pointermove', 5 + (innerWidth - 10) * i / 6, 5 + (innerHeight - 10) * i / 6, alt); await wait(20); }
+      ev('pointerup', innerWidth - 5, innerHeight - 5, alt); await wait(60);
+      ok(T.shapePicks.size === n0 + 4, `an Alt-drag over everything picks every drawing (${T.shapePicks.size})`);
+      document.getElementById('pDel').click(); await wait(60);
+      ok(T.edits.shapes.length === 0 && T.picks.size > 0, 'Delete drawings leaves the picked names picked');
+      key('Escape'); await wait(400);
+      ok(T.edits.shapes.length === 0 && T.picks.size === 0, 'and the journey leaves no drawings behind');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');
