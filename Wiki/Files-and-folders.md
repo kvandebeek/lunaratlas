@@ -27,8 +27,16 @@ The sidecar is small, plain JSON, and safe to delete — you lose your edits and
 located again. Keep the two together when you move a photo, and the app and the command line will both
 pick up where you left off.
 
-Open the folder from the app: the link at the bottom of the home page shows it in Finder, Explorer or
-your Linux file manager.
+Open the folder from the app: the link at the bottom of the home page opens it in Finder, Explorer or
+your Linux file manager. **Settings → Where LunarAtlas keeps its files** opens this folder, the data
+folder and the cache folder; the last two are hidden on Linux.
+
+On Linux the work folder also holds `Open LunarAtlas.html`, the small private page the browser is sent to
+when the app starts (Ubuntu's Snap browsers cannot read `~/.local/share`). Opening it while LunarAtlas
+runs brings you back to the app.
+
+A work folder on an exFAT drive or a network share works too. On a Mac, such drives get a hidden
+`._NAME` file beside each photo; LunarAtlas ignores those.
 
 The command line does not copy anything: it works on the file you name, and writes the sidecar and
 exports beside it.

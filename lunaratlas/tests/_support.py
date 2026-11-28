@@ -266,6 +266,15 @@ def projected_features(geo):
 
 
 # ---------------------------------------------------------------- running the CLI
+def file_url_path(url):
+    """The local path a file:// URL names (percent-decoded; a Windows drive or UNC share included)."""
+    from urllib.parse import urlparse
+    from urllib.request import url2pathname
+    u = urlparse(url)
+    assert u.scheme == 'file', url
+    return url2pathname(('//' + u.netloc if u.netloc else '') + u.path)
+
+
 class TempDir(unittest.TestCase):
     """A test case with its own temporary folder, self.tmp (removed afterwards)."""
 

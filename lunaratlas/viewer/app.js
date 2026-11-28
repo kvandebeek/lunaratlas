@@ -376,13 +376,29 @@ $('#copy').onclick = async () => {
   catch (e) { const r = document.createRange(); r.selectNodeContents($('#log')); getSelection().removeAllRanges(); getSelection().addRange(r); $('#copy').textContent = 'Selected'; }
   setTimeout(() => { $('#copy').textContent = 'Copy'; }, 1500);
 };
-$('#folder').onclick = (e) => { e.preventDefault(); post('/app/folder'); };
+$('#folder').onclick = (e) => {                // no file manager (a minimal Linux): show the whole path instead
+  e.preventDefault();
+  post('/app/folder').then((r) => { if (!r.ok) { $('#folder').textContent = r.folder; $('#folder').title = 'No file manager could be opened'; } }).catch(() => {});
+};
 $('#quit').onclick = () => post('/app/quit').finally(() => {
   document.querySelector('main').innerHTML = '<header class="hero"><img src="/lunaratlas.svg" alt=""><div><h1>LunarAtlas has stopped</h1><p>You can close this tab.</p></div></header>';
 });
 
+// an image handed over by another Lunar app (--ingest), at start or while this page is open: this page takes it up
+// (once, whichever page asks first) unless it is busy with a photo of its own, and follows it as it would an upload
+function takeHandoff(s) {
+  if (!(s.handoff > s.handoff_shown) || xhr || (!$('#work').hidden && !st.failed)) return false;
+  post('/app/handoff/seen', { n: s.handoff }).catch(() => {});
+  file = null; path = s.path;
+  working(s.phase === 'opening' || s.phase === 'ready' ? 'Opening' : 'Finding where this is on the Moon');
+  poll();
+  return true;
+}
+setInterval(() => fetch('/app/status').then((r) => r.json()).then(takeHandoff).catch(() => {}), 2000);
+
 // back from the viewer while something runs: pick the progress up again
 fetch('/app/status').then((r) => r.json()).then((s) => {
+  if (takeHandoff(s)) return;
   if (s.phase === 'locating' || s.phase === 'opening' || s.phase === 'equipment') {
     path = s.path; working('Finding where this is on the Moon'); poll();
   }

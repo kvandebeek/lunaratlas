@@ -28,6 +28,8 @@ input:invalid { border-color: var(--danger); }
 .t .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 36px; }
 .b .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 36px; }
 .c .row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, .8fr) 200px 36px; }
+.row.folder { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
+.row.folder code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .head { color: var(--text-3); font-size: 12.5px; }
 .x { width: 36px; height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); font-size: 20px; cursor: pointer; }
 .x:hover { background: var(--danger-soft); color: var(--danger); }
@@ -67,6 +69,8 @@ tr.off td { color: var(--text-disabled); }
   .t .row, .b .row, .c .row { grid-template-columns: 1fr 1fr; }
   .head { display: none !important; }
   .site { grid-template-columns: 1fr; }
+  .row.folder { grid-template-columns: minmax(0, 1fr) auto; }
+  .row.folder span { grid-column: 1 / -1; }
 }
 </style>
 </head>
@@ -122,6 +126,11 @@ tr.off td { color: var(--text-disabled); }
       <thead><tr><th>Use</th><th>Telescope</th><th>Barlow</th><th>Camera</th><th class="n">Focal length</th><th class="n">Scale</th><th class="n">Field</th><th>Shows</th></tr></thead>
       <tbody></tbody>
     </table></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-f">
+    <h2 id="h-f">Where LunarAtlas keeps its files</h2>
+    <div class="rows" id="folders"></div>
   </section>
 
   <section class="card" aria-labelledby="h-r">

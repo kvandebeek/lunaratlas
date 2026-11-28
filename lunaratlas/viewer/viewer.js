@@ -706,10 +706,12 @@
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // ------------------------------------------------------------ several names at once (Alt/⌥ click or drag)
+  // ------------------------------------------------------------ several names at once (Alt/⌥ click or drag, Shift-drag)
+  // Shift-drag as well as Alt-drag: KWin can be set to take Alt+mouse for moving windows (review LNX-12). A Shift-click
+  // picks nothing, though: Shift-double-click is the zoom out, and its two clicks would add and remove a name.
   const PICK = C.accent, ALT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt';
   const picks = new Map();                    // name -> feature
-  let marquee = null;                         // screen box of an Alt-drag
+  let marquee = null;                         // screen box of an Alt- or Shift-drag (shift: started with Shift only)
   function pickAt(m, click) {
     if (selected && !picks.size) picks.set(selected.n, selected);    // the card's feature starts the selection
     if (click) {
@@ -736,7 +738,7 @@
     el.innerHTML = `<b>${n} selected</b>
       <button class="btn" id="pHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>Hide ${n > 1 ? n + ' labels' : 'label'}</button>
       <button class="btn ghost" id="pClear">Clear</button>
-      <span class="hint">${ALT}-click adds or removes · ${ALT}-drag selects an area · Delete hides</span>`;
+      <span class="hint">${ALT}-click adds or removes · ${ALT}- or Shift-drag selects an area · Delete hides</span>`;
     el.hidden = false;
     $('#pHide').onclick = hidePicks;
     $('#pClear').onclick = clearPicks;
@@ -936,7 +938,7 @@
       const s = hitHandle(e.offsetX, e.offsetY) ? editing : hitShape(e.offsetX, e.offsetY);
       if (s && s.kind === 'measure') setTool('pan');
     }
-    if (tool === 'pan' && e.altKey) { marquee = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY }; return; }
+    if (tool === 'pan' && (e.altKey || e.shiftKey)) { marquee = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY, shift: !e.altKey }; return; }
     if (tool === 'pan') {
       const h = hitHandle(e.offsetX, e.offsetY);
       if (h) { dragHandle = { h, before: snap() }; return; }
@@ -982,7 +984,7 @@
     if (!down) return;
     const [ix, iy] = img(e.offsetX, e.offsetY), click = !down.moved;
     down = null;
-    if (marquee) { const m = marquee; marquee = null; pickAt(m, click); redraw(); return; }
+    if (marquee) { const m = marquee; marquee = null; if (!(m.shift && click)) pickAt(m, click); redraw(); return; }
     const finishDrag = (d) => { if (!click && d.before !== snap()) { undo.push(d.before); redo.length = 0; save(); } };
     if (dragHandle) { finishDrag(dragHandle); dragHandle = null; editStart = editing ? snap() : null; placeEditor(); redraw(); return; }
     if (dragShape) { const s = dragShape.s; finishDrag(dragShape); dragShape = null; if (click) openEditor(s); else { editStart = editing ? snap() : null; placeEditor(); } redraw(); return; }

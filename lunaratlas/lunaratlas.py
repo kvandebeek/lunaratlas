@@ -24,6 +24,10 @@ import os
 import sys
 import time
 
+if sys.version_info < (3, 14):    # before anything newer-only is read: a clear message, not a confusing error (LNX-10)
+    sys.exit('LunarAtlas needs Python 3.14 or newer; this is Python %d.%d (%s). See "From a checkout" in README.md, '
+             'or use a packaged release, which brings its own Python.' % (sys.version_info[0], sys.version_info[1], sys.executable))
+
 import cv2
 import numpy as np
 

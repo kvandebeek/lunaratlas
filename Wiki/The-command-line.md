@@ -152,10 +152,11 @@ its own; `--no-window` forces the browser, and `--idle-exit SECONDS` then stops 
 last page was closed.
 
 `--ingest IMAGE` opens a photo handed over by another local app (LunarMosaic) where it is, without copying
-it to the work folder, so its sidecar and exports stay beside it.
+it to the work folder, so its sidecar and exports stay beside it. A photo that is not positioned yet is
+located first, as an upload would be.
 
 Starting it twice brings the running one forward instead of starting a second; with `--ingest`, the running
-one opens the photo.
+one takes the photo, and its open page follows it.
 
 ## Settings and precedence
 

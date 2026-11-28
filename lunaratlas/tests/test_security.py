@@ -441,7 +441,7 @@ class HandoffFile(unittest.TestCase):
         url = handoff_url(target)
         self.assertTrue(url.startswith('file://'), url)
         self.assertNotIn('SUPER-SECRET-TOKEN', url)
-        path = url[len('file://'):]
+        path = S.file_url_path(url)
         with open(path, encoding='utf-8') as fh:
             page = fh.read()
         self.assertIn('SUPER-SECRET-TOKEN', page)
@@ -664,7 +664,7 @@ class AnAddressWithoutTheKey(unittest.TestCase):
                     break
                 threading.Event().wait(0.05)
         self.assertEqual(opened.call_count, 1, 'pressed three times, one tab')
-        with open(opened.call_args[0][0].removeprefix('file://')) as fh:      # file:///x/open.html, file://C:\\x\\open.html
+        with open(S.file_url_path(opened.call_args[0][0])) as fh:
             self.assertIn(f'/app?t={self.srv.token}', fh.read(), 'the hand-off page carries the key, not the URL')
         code, _, _ = raw(self.url, 'POST', '/app/reopen', {'Origin': 'http://evil.example'}, b'')
         self.assertEqual(code, 403)

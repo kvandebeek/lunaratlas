@@ -159,3 +159,21 @@ window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault()
 // the launcher stops a while after its last page is gone (browser mode): this page counts too
 setInterval(() => fetch('/app/ping').catch(() => {}), 20000);
 load().catch((e) => say('Could not read the equipment: ' + e.message, true));
+
+// where things are kept: the photos, and the data and cache folders (hidden on Linux), each with a way to open it
+const FOLDERS = [['work', 'Your photos and exports'], ['data', 'Settings, equipment and Moon maps'], ['cache', 'Cache (safe to delete)']];
+fetch('/app/folders').then((r) => r.json()).then((f) => {
+  const box = $('#folders');
+  for (const [key, label] of FOLDERS) {
+    const r = document.createElement('div'); r.className = 'row folder';
+    const name = document.createElement('span'); name.textContent = label;
+    const path = document.createElement('code'); path.textContent = f[key]; path.title = f[key];
+    const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Open';
+    b.setAttribute('aria-label', 'Open ' + label.toLowerCase());
+    b.onclick = () => fetch('/app/folders/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ which: key }) })
+      .then((x) => x.json()).then((j) => { if (!j.ok) say('No file manager could be opened: the folder is ' + f[key], true); })
+      .catch(() => say('LunarAtlas is not running.', true));
+    r.append(name, path, b);
+    box.append(r);
+  }
+}).catch(() => {});

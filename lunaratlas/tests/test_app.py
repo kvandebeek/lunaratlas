@@ -94,6 +94,15 @@ class RecentPhotos(S.TempDir):
             fh.write(b'junk')
         self.assertIsNone(thumbnail(os.path.join(self.tmp, 'junk.png')))
 
+    def test_hidden_files_are_not_photos(self):
+        """macOS writes ._NAME metadata beside every file on exFAT and network shares (review MW-01): not a photo."""
+        folder = os.path.join(self.tmp, 'work')
+        os.makedirs(folder)
+        for name in ('moon.tif', '._moon.tif', '.hidden.png'):
+            with open(os.path.join(folder, name), 'wb') as fh:
+                fh.write(b'x')
+        self.assertEqual([r['name'] for r in App(folder, lambda *a: None).recent()], ['moon.tif'])
+
     def test_recent_lists_every_photo_with_its_status(self):
         import json as j
         folder = os.path.join(self.tmp, 'work')
@@ -395,57 +404,52 @@ class SamePhotoAgain(S.TempDir):
                 self.assertEqual(fh.read(), payload, f'{key} was not overwritten by the other upload')
         self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, 'work'))), ['moon (2).tif', 'moon.tif'])
 
-    def test_a_folder_without_hard_links_fails_the_upload_instead_of_replacing(self):
-        """The bounded safe default: no atomic claim is available, so the upload fails cleanly. Nothing already
-        in the work folder is touched and no temporary file is left behind."""
+    def test_a_folder_without_hard_links_still_takes_the_upload_and_replaces_nothing(self):
+        """Review MW-01: exFAT and many network shares have no hard links. The name is then claimed with an
+        exclusive create, so the upload is kept, the photo already there and its sidecar are untouched, and no
+        temporary file is left behind."""
         first, _ = self.upload(self.uncompressed(1))
         with open(sidecar_path(first['path']), 'w') as fh:
             fh.write('{"the": "first photo\'s positioning"}')
         before = open(first['path'], 'rb').read()
-        def no_links(src, dst, **kw):
-            raise OSError(errno.EOPNOTSUPP, os.strerror(errno.EOPNOTSUPP))
-        with mock.patch.object(os, 'link', no_links):
-            c = http.client.HTTPConnection('127.0.0.1', self.srv.server_port, timeout=30)
-            c.request('POST', '/app/upload?name=moon.tif&time=', self.uncompressed(2),
-                      {'Host': 'localhost', 'X-LA-Token': self.srv.token})
-            r = c.getresponse()
-            body = json.loads(r.read())
-            c.close()
-        self.assertEqual(r.status, 500)
-        self.assertIn('hard link', body['error'])
+        b = self.uncompressed(2)
+        with mock.patch.object(os, 'link', self.no_links):
+            second, kept = self.upload(b)
+            again, _ = self.upload(b)
+        self.assertTrue(second['path'].endswith(' (2).tif'), second['path'])
+        self.assertEqual(kept, b)
+        self.assertEqual(again['path'], second['path'], 'the same photo again is still recognised')
         with open(first['path'], 'rb') as fh:
             self.assertEqual(fh.read(), before, 'the photo already there is untouched')
         self.assertEqual(open(sidecar_path(first['path'])).read(), '{"the": "first photo\'s positioning"}')
-        self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, 'work'))), ['moon.tif', 'moon.tif.atlas.json'],
-                         'the photo and its sidecar only: no temporary file and no second copy')
+        self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, 'work'))),
+                         ['moon (2).tif', 'moon.tif', 'moon.tif.atlas.json'], 'no temporary file, no third copy')
 
     def test_racing_uploads_without_hard_links_lose_no_photo(self):
-        """The actual BUG-03 sequence: no hard links, so the old code checked that `moon.tif` was free and then
-        renamed onto it. Both uploads passed the check and the loser's pixels were destroyed. Now neither claims
-        the name, both are told so, and no half-published image appears in the work folder."""
+        """The BUG-03 sequence, with no hard links: the old fallback checked that `moon.tif` was free and then
+        renamed onto it, so both uploads passed the check and the loser's pixels were destroyed. The exclusive
+        create can be won only once: each photo keeps a name of its own."""
         a, b = self.uncompressed(1), self.uncompressed(2)
         gate = threading.Barrier(2, timeout=30)
         out = {}
-        def no_links(src, dst, **kw):
-            raise OSError(errno.EOPNOTSUPP, os.strerror(errno.EOPNOTSUPP))
         def send(key, payload):
             gate.wait()
-            c = http.client.HTTPConnection('127.0.0.1', self.srv.server_port, timeout=30)
-            c.request('POST', '/app/upload?name=moon.tif&time=', payload,
-                      {'Host': 'localhost', 'X-LA-Token': self.srv.token})
-            r = c.getresponse()
-            out[key] = (r.status, json.loads(r.read()))
-            c.close()
-        with mock.patch.object(os, 'link', no_links):
+            out[key] = self.upload(payload)
+        with mock.patch.object(os, 'link', self.no_links):
             threads = [threading.Thread(target=send, args=kv) for kv in (('a', a), ('b', b))]
             for t in threads: t.start()
             for t in threads: t.join(60)
         self.assertEqual(set(out), {'a', 'b'})
-        for key, (status, body) in out.items():
-            self.assertEqual(status, 500, f'{key} was not quietly published over the other')
-            self.assertIn('hard link', body['error'])
-        self.assertEqual(os.listdir(os.path.join(self.tmp, 'work')), [],
-                         'no photo, no partial copy and no temporary file')
+        paths = {k: v[0]['path'] for k, v in out.items()}
+        self.assertNotEqual(paths['a'], paths['b'])
+        for key, payload in (('a', a), ('b', b)):
+            with open(paths[key], 'rb') as fh:
+                self.assertEqual(fh.read(), payload, f'{key} was not overwritten by the other upload')
+        self.assertEqual(sorted(os.listdir(os.path.join(self.tmp, 'work'))), ['moon (2).tif', 'moon.tif'])
+
+    @staticmethod
+    def no_links(src, dst, **kw):
+        raise OSError(errno.EOPNOTSUPP, os.strerror(errno.EOPNOTSUPP))
 
     def test_a_permission_error_is_reported_as_itself_and_cleans_up(self):
         def denied(src, dst, **kw):
@@ -640,6 +644,74 @@ class Launcher(S.TempDir):
 
     def upload_bytes(self, name, body):
         return self.call('POST', f'/app/upload?name={name}&time=', body)
+
+
+class Ingest(S.TempDir):
+    """--ingest (review MW-02): an image handed over where it lies is located when it is not positioned yet and
+    opened when it is, the page can name it afterwards, and the status says a handoff is waiting to be taken up."""
+
+    def setUp(self):
+        super().setUp()
+        import cv2
+        import numpy as np
+        self.photo = os.path.join(self.tmp, 'mosaic', 'moon mosaic.tif')
+        os.makedirs(os.path.dirname(self.photo))
+        cv2.imwrite(self.photo, np.full((60, 80), 30000, np.uint16))
+        self.app = App(os.path.join(self.tmp, 'work'), S.quiet)
+        self.calls = []
+        self.app.locate = lambda path, force, *a: self.calls.append(('locate', path))
+        self.app.open = lambda path: self.calls.append(('open', path))
+        self.srv = start_server(S.free_port(), S.quiet, app=self.app)
+        self.app.server = self.srv
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def call(self, method, path, obj=None):
+        c = http.client.HTTPConnection('127.0.0.1', self.srv.server_port, timeout=30)
+        c.request(method, path, json.dumps(obj).encode() if obj is not None else b'',
+                  {'Host': 'localhost', 'X-LA-Token': self.srv.token, 'Content-Type': 'application/json'})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        try:
+            return r.status, json.loads(data)
+        except ValueError:
+            return r.status, data
+
+    def test_an_unpositioned_image_is_located_where_it_lies(self):
+        self.assertEqual(self.call('POST', '/app/ingest', dict(path=self.photo))[0], 200)
+        real = os.path.realpath(self.photo)
+        self.assertEqual(self.calls, [('locate', real)])
+        st = self.call('GET', '/app/status')[1]
+        self.assertEqual((st['path'], st['handoff'], st['handoff_shown']), (real, 1, 0))
+        self.assertEqual(os.listdir(os.path.dirname(self.photo)), ['moon mosaic.tif'], 'not copied, not moved')
+
+    def test_a_positioned_image_opens(self):
+        with mock.patch.object(App, 'located', staticmethod(lambda p: True)):
+            self.app.ingest(self.photo)
+        self.assertEqual(self.calls, [('open', os.path.realpath(self.photo))])
+
+    def test_the_page_may_name_the_handed_over_image_and_no_other(self):
+        self.call('POST', '/app/ingest', dict(path=self.photo))
+        self.assertEqual(self.call('POST', '/app/locate', dict(path=self.photo))[0], 200, 'after the equipment question')
+        self.assertEqual(self.call('GET', '/app/thumb?path=' + self.photo.replace(' ', '%20'))[0], 200)
+        other = os.path.join(self.tmp, 'mosaic', 'other.tif')
+        shutil.copy(self.photo, other)
+        self.assertEqual(self.call('POST', '/app/open', dict(path=other))[0], 400, 'only what was handed over')
+
+    def test_one_page_takes_a_handoff_up(self):
+        self.call('POST', '/app/ingest', dict(path=self.photo))
+        self.assertEqual(self.call('POST', '/app/handoff/seen', dict(n=5))[0], 200)
+        st = self.call('GET', '/app/status')[1]
+        self.assertEqual((st['handoff'], st['handoff_shown']), (1, 1), 'never past the last handoff')
+        self.assertEqual(self.call('POST', '/app/handoff/seen', dict(n='x'))[0], 400)
+
+    def test_a_busy_app_refuses_a_handoff(self):
+        self.app.phase = 'locating'
+        self.assertEqual(self.call('POST', '/app/ingest', dict(path=self.photo))[0], 409)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.call('GET', '/app/status')[1]['handoff'], 0)
 
 
 if __name__ == '__main__':
