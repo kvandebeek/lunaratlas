@@ -760,6 +760,150 @@ def export_metadata(image, geo, box, scale, named, title=None):
                 created=f'{taken:%Y-%m-%dT%H:%M:%S}Z' if taken else None, moon=moon)
 
 
+# ---------------------------------------------------------------- one photo's edits on another
+CARRY = ('names', 'drawings', 'style')          # what copy-edits can carry: hidden/restyled names, drawings, the look
+
+
+def _carry_point(src, dst, x, y):
+    """A source image point in the destination image, through the Moon: (x, y), or None when it is off either disk."""
+    la, lo, ok = src.to_latlon(x, y)
+    if not ok:
+        return None
+    X, Y, z = dst.to_image(la, lo)
+    return (float(X), float(Y)) if float(z) > 0 else None
+
+
+def _local_map(src, dst, x, y, h=4.0):
+    """The 2x2 map from source to destination image px near (x, y) (finite differences), or None."""
+    c, ex, ey = (_carry_point(src, dst, x + dx, y + dy) for dx, dy in ((0, 0), (h, 0), (0, h)))
+    if None in (c, ex, ey):
+        return None
+    return np.array([[ex[0] - c[0], ey[0] - c[0]], [ex[1] - c[1], ey[1] - c[1]]]) / h
+
+
+def carry_shape(s, src, dst):
+    """One drawing of the source photo in the destination photo, on the same place on the Moon; None when any of it
+    falls off the destination's disk. Points are carried exactly; a circle's radius by the local scale; an ellipse or
+    a rectangle that the other photo shows turned or mirrored becomes a closed outline, as for --north-up."""
+    s = dict(s)
+    k = s['kind']
+    P = lambda x, y: _carry_point(src, dst, x, y)                                         # noqa: E731
+    if k == 'circle':
+        c, J = P(s['cx'], s['cy']), _local_map(src, dst, s['cx'], s['cy'])
+        if c is None or J is None:
+            return None
+        s['cx'], s['cy'], s['r'] = c[0], c[1], s['r'] * math.sqrt(abs(np.linalg.det(J)))
+    elif k in ('ellipse', 'rect'):
+        cx, cy = (s['x0'] + s['x1']) / 2, (s['y0'] + s['y1']) / 2
+        J = _local_map(src, dst, cx, cy)
+        if J is None:
+            return None
+        turned = abs(J[0, 1]) + abs(J[1, 0]) > 0.02 * (abs(J[0, 0]) + abs(J[1, 1])) or J[0, 0] < 0 or J[1, 1] < 0
+        if not turned:
+            a, b = P(s['x0'], s['y0']), P(s['x1'], s['y1'])
+            if a is None or b is None:
+                return None
+            s.update(x0=a[0], y0=a[1], x1=b[0], y1=b[1])
+        else:
+            t = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+            rx, ry = abs(s['x1'] - s['x0']) / 2, abs(s['y1'] - s['y0']) / 2
+            src_pts = ([(cx + rx * math.cos(v), cy + ry * math.sin(v)) for v in t] if k == 'ellipse'
+                       else [(s['x0'], s['y0']), (s['x1'], s['y0']), (s['x1'], s['y1']), (s['x0'], s['y1'])])
+            pts = [P(x, y) for x, y in src_pts]
+            if None in pts:
+                return None
+            s = {key: v for key, v in s.items() if key not in ('x0', 'y0', 'x1', 'y1')}
+            s.update(kind='outline', pts=[list(p) for p in pts], closed=True)
+    elif k in ('arrow',):
+        a, b = P(s['x0'], s['y0']), P(s['x1'], s['y1'])
+        if a is None or b is None:
+            return None
+        s.update(x0=a[0], y0=a[1], x1=b[0], y1=b[1])
+    elif k in ('text', 'pin'):
+        a = P(s['x'], s['y'])
+        if a is None:
+            return None
+        s['x'], s['y'] = a
+    elif k == 'outline':
+        pts = [P(x, y) for x, y in s['pts']]
+        if None in pts:
+            return None
+        s['pts'] = [list(p) for p in pts]
+    elif k == 'measure':
+        a, b = P(s['a']['x'], s['a']['y']), P(s['b']['x'], s['b']['y'])
+        if a is None or b is None:
+            return None
+        s['a'], s['b'] = dict(x=a[0], y=a[1]), dict(x=b[0], y=b[1])
+    return s
+
+
+def carry_edits(src_image, dst_image, what=CARRY, replace=False):
+    """The source photo's edits made to fit the destination photo, merged into its own (or replacing them):
+    names hidden or restyled (a moved name's offset turned and scaled as the other photo shows it), drawings on the
+    same places on the Moon, and the look (layers, colours, font, night side, title). Returns (edits, report)."""
+    src_geo, src_side = load_geo(src_image)
+    dst_geo, dst_side = load_geo(dst_image)
+    for img, g, d in ((src_image, src_geo, src_side), (dst_image, dst_geo, dst_side)):
+        if g is None:
+            raise SystemExit(f'{os.path.basename(img)} is not positioned yet: locate it first'
+                             + (f" ({d['problem']})" if isinstance(d, dict) and d.get('problem') else ''))
+    from atlas_view import clean_edits
+    src = clean_edits((src_side or {}).get('edits'))
+    out = {} if replace else clean_edits((dst_side or {}).get('edits'))
+    out.setdefault('shapes', []); out.setdefault('hidden', []); out.setdefault('labels', {}); out.setdefault('style', {})
+    report = []
+    if 'names' in what:
+        out['hidden'] = sorted(set(out['hidden']) | set(src['hidden']))
+        feats = {f['name']: f for f in project(load_features(lambda *a: None, sites=True), src_geo)}
+        for name, ov in src['labels'].items():
+            ov = dict(ov)
+            if 'dx' in ov and name in feats:                 # the offset, as the other photo shows that direction
+                J = _local_map(src_geo, dst_geo, feats[name]['x'], feats[name]['y'])
+                if J is None:
+                    ov.pop('dx'); ov.pop('dy')
+                else:
+                    ov['dx'], ov['dy'] = (float(v) for v in J @ [ov['dx'], ov['dy']])
+            out['labels'][name] = ov
+        report.append(f"{len(src['hidden'])} hidden names, {len(src['labels'])} restyled names")
+    if 'drawings' in what:
+        moved = [c for c in (carry_shape(sh, src_geo, dst_geo) for sh in src['shapes']) if c is not None]
+        out['shapes'] = out['shapes'] + moved
+        lost = len(src['shapes']) - len(moved)
+        report.append(f"{len(moved)} drawings" + (f' ({lost} not on this photo\'s disk, left out)' if lost else ''))
+    if 'style' in what:
+        out['style'] = dict(out['style'], **src['style'])
+        if src.get('title'):
+            out['title'] = src['title']
+        report.append('the look' + (' and the title' if src.get('title') else ''))
+    return out, report
+
+
+def save_carried(dst_image, edits):
+    """Write carried edits into the destination's sidecar, as the viewer writes its own; not when they are what it
+    already has, so a batch run again leaves a current export current (--skip-existing)."""
+    import threading
+    from atlas_view import clean_edits, write_edits
+    old = (load_geo(dst_image)[1] or {}).get('edits')
+    same = lambda e: {k: v for k, v in clean_edits(e).items() if k != 'saved'}         # noqa: E731
+    if isinstance(old, dict) and same(old) == same(edits):
+        return False
+    write_edits(dst_image, edits, threading.Lock())
+    return True
+
+
+def cmd_copy_edits(a):
+    what = CARRY if a.what == 'all' else tuple(w.strip() for w in a.what.split(','))
+    bad = set(what) - set(CARRY)
+    if bad:
+        raise SystemExit(f"--what: unknown {', '.join(sorted(bad))} (use all, or a comma list of {','.join(CARRY)})")
+    for dst in a.to:
+        if os.path.abspath(dst) == os.path.abspath(a.source):
+            continue
+        edits, report = carry_edits(a.source, dst, what, a.replace)
+        save_carried(dst, edits)
+        log(f"{os.path.basename(dst)}: {'replaced with' if a.replace else 'added'} {', '.join(report)}")
+
+
 def batch_images(folder, recursive=False):
     """The photos in a folder, in name order: no hidden files, none of LunarAtlas's own exports (IMAGE_atlas….ext,
     shared with the launcher's recent-photos list as atlas_paths.is_export_name -- bugs-overview BUG-13)."""
@@ -778,6 +922,8 @@ def cmd_batch(a):
     the quality gate, not found) is reported and the others carry on; the exit status is 1 if any of them failed."""
     if not os.path.isdir(a.folder):
         raise SystemExit(f'{a.folder} is not a folder')
+    if a.edits_from and load_geo(a.edits_from)[0] is None:
+        raise SystemExit(f'--edits-from {a.edits_from}: that photo is not positioned yet; locate it first')
     images = batch_images(a.folder, a.recursive)
     if not images:
         raise SystemExit(f'no images (tif, png, jpg) in {a.folder}')
@@ -799,6 +945,11 @@ def cmd_batch(a):
                 geometry(image, force=a.force)
                 results.append((name, 'located', '', time.perf_counter() - t0))
             else:
+                if a.edits_from and os.path.abspath(image) != os.path.abspath(a.edits_from):
+                    geometry(image, force=a.force)                     # positioned first: the edits are carried through it
+                    carried, report = carry_edits(a.edits_from, image, CARRY, replace=True)
+                    if save_carried(image, carried):
+                        log(f"  edits from {os.path.basename(a.edits_from)}: {', '.join(report)}")
                 fmt, out = output_plan(one)
                 # bugs-overview BUG-11: a published manifest, not an mtime guess -- a saved drawing, a changed
                 # font/night/scale/region, or a changed source signature all correctly invalidate it, and a
@@ -929,12 +1080,21 @@ def main(argv=None):
     add_export_options(s)
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
     s.set_defaults(fn=cmd_export)
+    s = sub.add_parser('copy-edits', help="one photo's edits on others: hidden and restyled names, drawings, the look")
+    s.add_argument('source', help='the photo whose edits to copy')
+    s.add_argument('to', nargs='+', metavar='PHOTO', help='the photos to copy them to (each positioned already)')
+    s.add_argument('--what', default='all', help=f"all (default), or a comma list of {','.join(CARRY)}")
+    s.add_argument('--replace', action='store_true', help="replace each photo's own edits instead of adding to them")
+    s.set_defaults(fn=cmd_copy_edits)
     s = sub.add_parser('batch', help='locate and export every photo in a folder',
                        formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     s.add_argument('folder')
     s.add_argument('-r', '--recursive', action='store_true', help='the sub-folders too')
     s.add_argument('--skip-existing', action='store_true', help='leave a photo alone whose export is already there and not older')
     s.add_argument('--locate-only', action='store_true', help='only position the photos (their .atlas.json), no export')
+    s.add_argument('--edits-from', metavar='PHOTO', help="give every photo this photo's edits (hidden and restyled names, "
+                                                          "drawings on the same places, the look) in place of its own, "
+                                                          "then export it")
     add_export_options(s, output=False)
     s.set_defaults(fn=cmd_batch, time=None)
     a = p.parse_args(argv)

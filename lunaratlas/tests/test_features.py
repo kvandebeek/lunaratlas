@@ -517,3 +517,72 @@ class RecentExcludesExports(S.TempDir):
 
 if __name__ == '__main__':
     unittest.main()
+
+class CopyEdits(S.TempDir):
+    """One photo's edits on another: the same places on the Moon, whatever the second photo's turn, size or mirroring."""
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.ga = S.moon_image(self.tmp, 'a.tif')
+        self.b, self.gb = S.moon_image(self.tmp, 'b.tif', theta=-60.0, R=380.0, cx=520.0, mirror=True, lat0=-2.0, lon0=5.0)
+
+    def put(self, img, edits):
+        d = S.sidecar(img); d['edits'] = edits
+        with open(ag.sidecar_path(img), 'w') as fh:
+            json.dump(d, fh)
+
+    def test_drawings_land_on_the_same_places(self):
+        x, y, _ = self.ga.to_image(9.621, -20.079)                   # Copernicus in a
+        X, Y, _ = self.gb.to_image(9.621, -20.079)                   # and in b
+        x, y, X, Y = map(float, (x, y, X, Y))
+        self.put(self.a, dict(shapes=[dict(kind='circle', cx=x, cy=y, r=30.0, colour='#ff0000', label='Cop'),
+                                      dict(kind='rect', x0=x - 20, y0=y - 10, x1=x + 20, y1=y + 10),
+                                      dict(kind='pin', x=x, y=y), dict(kind='measure', a=dict(x=x, y=y), b=dict(x=x + 40, y=y)),
+                                      dict(kind='pin', x=2.0, y=2.0)],                   # off the disk: left out
+                              hidden=['Tycho'], labels={'Kepler': dict(colour='#00ff00', text='K', dx=10.0, dy=0.0)},
+                              style=dict(colours={'area': '#ff967d'}, night='show'), title='Night one'))
+        self.put(self.b, dict(hidden=['Plato']))
+        code, out = S.run_main('copy-edits', self.a, self.b)
+        self.assertIsNone(code, out)
+        e = S.sidecar(self.b)['edits']
+        by = {}
+        for sh in e['shapes']:
+            by.setdefault(sh['kind'], []).append(sh)
+        c = by['circle'][0]
+        self.assertLess(math.hypot(c['cx'] - X, c['cy'] - Y), 0.5, 'the circle is round Copernicus in b too')
+        size = lambda t: float(t.split(' km')[0].replace(' ', ''))                         # noqa: E731
+        self.assertAlmostEqual(size(ar.shape_size(c, self.gb)) / size(ar.shape_size(dict(kind='circle', cx=x, cy=y, r=30.0), self.ga)),
+                               1, delta=0.03, msg='as big on the Moon')
+        self.assertEqual((c['label'], c['colour']), ('Cop', '#ff0000'))
+        self.assertEqual(len(by['outline']), 1, 'b is turned and mirrored: the rectangle becomes an outline')
+        self.assertEqual(len(by['pin']), 1, 'the pin off the disk is left out')
+        m = by['measure'][0]
+        km = lambda g, p, q: ar.geodesic_px(g, p, q)[1]                                     # noqa: E731
+        self.assertAlmostEqual(km(self.gb, (m['a']['x'], m['a']['y']), (m['b']['x'], m['b']['y'])),
+                               km(self.ga, (x, y), (x + 40, y)), delta=0.2, msg='the same distance on the Moon')
+        self.assertEqual(e['hidden'], ['Plato', 'Tycho'], 'added to b\'s own')
+        k = e['labels']['Kepler']
+        self.assertEqual((k['colour'], k['text']), ('#00ff00', 'K'))
+        self.assertAlmostEqual(math.hypot(k['dx'], k['dy']), 10 * 380 / 450, delta=0.5, msg='the move, at b\'s scale')
+        self.assertEqual((e['style']['colours'], e['style']['night'], e['title']), ({'area': '#ff967d'}, 'show', 'Night one'))
+        self.assertIn('4 drawings (1 not on this photo', out)
+
+    def test_only_some_and_replacing(self):
+        self.put(self.a, dict(hidden=['Tycho'], shapes=[dict(kind='pin', x=560.0, y=490.0)]))
+        self.put(self.b, dict(hidden=['Plato'], shapes=[dict(kind='pin', x=500.0, y=500.0)]))
+        S.run_main('copy-edits', self.a, self.b, '--what', 'names')
+        e = S.sidecar(self.b)['edits']
+        self.assertEqual((e['hidden'], len(e['shapes'])), (['Plato', 'Tycho'], 1), 'names only: the drawings stay b\'s')
+        S.run_main('copy-edits', self.a, self.b, '--replace')
+        e = S.sidecar(self.b)['edits']
+        self.assertEqual((e['hidden'], len(e['shapes'])), (['Tycho'], 1), '--replace: a\'s edits only')
+        self.assertIn('unknown', str(S.run_main('copy-edits', self.a, self.b, '--what', 'colour')[0]))
+
+    def test_batch_gives_every_photo_the_same_edits_and_stays_current(self):
+        self.put(self.a, dict(hidden=['Copernicus']))
+        out = S.run_main('batch', self.tmp, '--edits-from', self.a, '--max-size', '300', '--format', 'jpg')[1]
+        self.assertEqual(S.sidecar(self.b)['edits']['hidden'], ['Copernicus'])
+        self.assertIn('edits from a.tif', out)
+        again = S.run_main('batch', self.tmp, '--edits-from', self.a, '--max-size', '300', '--format', 'jpg', '--skip-existing')[1]
+        self.assertEqual(again.count('is already current'), 2, again)
+

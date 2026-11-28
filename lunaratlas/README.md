@@ -4,7 +4,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 
 | File | What it does |
 |---|---|
-| `lunaratlas.py` | The CLI: `locate`, `export`, `batch`, `info`, `find`, `view`, `app`. |
+| `lunaratlas.py` | The CLI: `locate`, `export`, `batch`, `copy-edits`, `info`, `find`, `view`, `app`. |
 | `atlas_geo.py` | Positioning of full disks: limb fit, orientation candidates verified by terrain matching, perspective sphere model with a smooth correction, and sidecar I/O. |
 | `atlas_closeup.py` | Close-ups without a limb: optics, the lit LOLA relief reference, and the blind search. |
 | `atlas_equipment.py`, `viewer/settings.html`, `viewer/cameras.json` | The equipment and observing site (`equipment.json`), the Settings page and the camera list. |
@@ -101,6 +101,12 @@ python3 lunaratlas.py batch FOLDER [-r] [--skip-existing] [--locate-only] [any e
 ```
 
 Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is already there and not older. Each photo uses its own viewer edits.
+
+`batch --edits-from PHOTO` gives every photo that photo's edits in place of its own before it is exported (written only when they differ, so `--skip-existing` still skips a current export).
+
+### One photo's edits on others: `copy-edits`
+
+`copy-edits SOURCE PHOTO… [--what names,drawings,style] [--replace]` carries the source's edits through the Moon (`carry_edits`): every drawing point goes source px → lat/lon → destination px, a circle's radius by the local scale, an ellipse or rectangle that the destination shows turned or mirrored becomes a closed outline; a moved name's offset goes through the local 2×2 map. Drawings off the destination's disk are left out and counted.
 
 ### Finding features: `find`
 

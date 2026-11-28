@@ -18,6 +18,7 @@ The packaged app ships the same thing as `lunaratlas-cli` beside the app binary.
 | `info IMAGE` | The geometry and quality of a photo already located. |
 | `find IMAGE NAME …` | Where named features are in the image. |
 | `batch FOLDER` | Locate and export every photo in a folder, then a table of what happened. |
+| `copy-edits PHOTO PHOTO …` | One photo's edits on others: hidden and restyled names, drawings on the same places, the look. |
 | `view IMAGE` | The browser viewer and editor. |
 | `app` | The launcher: pick a photo, locate it, view and export it. |
 
@@ -105,6 +106,27 @@ on. A table at the end lists every photo's result, and the exit status is 1 if a
 ```sh
 python3 $A batch ~/Pictures/session --max-size 2400 --format jpg --skip-existing
 ```
+
+`--edits-from PHOTO` gives every photo in the folder that photo's edits, in place of its own, before it is
+exported: annotate one frame of a night in the viewer, then export them all the same way.
+
+```sh
+python3 $A batch ~/Pictures/session --edits-from ~/Pictures/session/best.tif --format jpg
+```
+
+## copy-edits
+
+```
+copy-edits PHOTO PHOTO [PHOTO …] [--what all|names,drawings,style] [--replace]
+```
+
+Puts the first photo's edits on the others, which must be positioned already. Drawings go through the Moon,
+not through pixels: a circle round Copernicus is round Copernicus on the other photo too, however it is turned,
+sized or mirrored. A drawing that falls off the other photo's disk is left out and counted. A moved name keeps
+its move, turned and scaled as that photo shows it.
+
+`--what` picks the parts: `names` (hidden and restyled names), `drawings`, `style` (layers, colours, font,
+night side, the title). The edits are added to each photo's own; `--replace` puts them in their place.
 
 ## find
 
