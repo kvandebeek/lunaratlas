@@ -35,8 +35,8 @@ from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, lo
 from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa: E402
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
-from atlas_render import (DEFAULT_FONT, LAYERS, Fonts, box_of, capture_time, draw, grid_overlay, info_block,  # noqa: E402
-                          label_anchor, layout, light_levels, shapes_overlay, transform_edits)
+from atlas_render import (DEFAULT_FONT, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
+                          info_block, label_anchor, layout, light_levels, shapes_overlay, transform_edits)
 
 T0 = time.perf_counter()
 
@@ -341,12 +341,22 @@ def _resolve_font(a, image):
     return str((style_font if isinstance(style_font, str) else None) or ts.get('LUNARATLAS_FONT') or DEFAULT_FONT)
 
 
+def _resolve_colours(image):
+    """The name colour per layer an export of image uses: LUNARATLAS_COLOURS, with the colours chosen in the viewer
+    for this image (its sidecar's style.colours) over it, layer by layer (issue #4)."""
+    edits = (load_geo(image)[1] or {}).get('edits')
+    style = edits.get('style') if isinstance(edits, dict) else None
+    return {**clean_colours(ts.get('LUNARATLAS_COLOURS')),
+            **clean_colours(style.get('colours') if isinstance(style, dict) else None)}
+
+
 def _effective_export_options(a, fmt, image):
     """Every export option that can change what gets rendered, at its ACTUAL resolved value (not just what was
     typed): a changed .env default must invalidate a cached export exactly as a changed flag would."""
     keys = ('scale', 'max_size', 'region', 'around', 'size', 'north_up', 'layers', 'lettered', 'landing', 'rims',
            'grid', 'drawings', 'info', 'night', 'min_size', 'font_scale', 'fit', 'quality', 'time')
-    return dict({k: getattr(a, k, None) for k in keys}, format=fmt, font=_resolve_font(a, image))
+    return dict({k: getattr(a, k, None) for k in keys}, format=fmt, font=_resolve_font(a, image),
+                colours=_resolve_colours(image))
 
 
 def _export_fingerprint(image, side, options):
@@ -633,7 +643,8 @@ def cmd_export(a):
     reserved += [box_of(l) for l in grid_labels]
     labels = layout(feats, geo, vw, fonts, min_px=a.min_size, font_scale=a.font_scale,
                     rims=a.rims, night=a.night, light=light, layers=layers,
-                    hidden=edits.get('hidden', ()), overrides=edits.get('labels'), reserved=reserved)
+                    hidden=edits.get('hidden', ()), overrides=edits.get('labels'), reserved=reserved,
+                    colours=_resolve_colours(a.image))
     log(f'{len(labels)} labels placed' + (f" ({len(edits.get('hidden', []))} hidden in the viewer)" if edits.get('hidden') else ''))
 
     view = raw[y0:y0 + sh, x0:x0 + sw]

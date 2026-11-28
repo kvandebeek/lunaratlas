@@ -183,6 +183,25 @@ class Layout(unittest.TestCase):
     def test_one_label_colour(self):
         self.assertEqual({l['colour'][:3] for l in self.place()}, {ar.LABEL_RGB})
 
+    def test_a_whole_layer_in_its_own_colour(self):
+        """Issue #4: all maria, lakes and bays in one colour; the other layers keep theirs."""
+        labels = self.place(colours={'area': '#FF967D', 'crater': 'red', 'bogus': '#000000'})
+        by_cls = {}
+        for l in labels:
+            by_cls.setdefault(self.feats[l['feature']]['cls'], set()).add(l['colour'][:3])
+        self.assertEqual(by_cls['area'], {(255, 150, 125)})
+        self.assertEqual(by_cls['crater'], {ar.LABEL_RGB}, 'not a #rrggbb colour: ignored')
+        look = lambda labels: [(l['text'], l['colour']) for l in labels]
+        self.assertEqual(look(self.place(colours='nonsense')), look(self.place()), 'a damaged sidecar value changes nothing')
+
+    def test_a_names_own_colour_wins_over_its_layers(self):
+        ov = {'Copernicus': dict(colour='#00ff00')}
+        labels = self.place(colours={'crater': '#ff0000'}, overrides=ov)
+        cols = {l['text']: l['colour'][:3] for l in labels if self.feats[l['feature']]['cls'] == 'crater'}
+        self.assertEqual(cols.pop('Copernicus'), (0, 255, 0))
+        self.assertTrue(cols)
+        self.assertEqual(set(cols.values()), {(255, 0, 0)})
+
     def test_detail_level(self):
         n = [len(self.place(min_px=m)) for m in (12, 24, 48, 96)]
         self.assertEqual(n, sorted(n, reverse=True))

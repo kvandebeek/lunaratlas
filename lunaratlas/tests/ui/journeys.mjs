@@ -472,6 +472,28 @@ const J = {
   },
 
   // ---------------------------------------------------------------- several names at once
+  // ---------------------------------------------------------------- a whole layer's colour, and the .env defaults (issue #4)
+  async layercolour(b, ok) {
+    await openViewer(b);
+    await b.wheel(700, 450, -500);
+    await b.click('[data-colour="area"]');
+    await b.until(`!!document.getElementById('layerCol')`, 2000, 'the colours of the layer');
+    await ok(true, 'the dot beside "Maria, lakes, bays" opens its colours');
+    await b.click('#layerCol [data-c="#ff967d"]');
+    await serverHas(b, (e) => e.style.colours && e.style.colours.area === '#ff967d', 'the layer colour in the saved style');
+    const cols = await b.js(`(__atlas.render(), [...new Set(__atlas.placed.map((q) => q.f.c + ' ' + q.colour))])`);
+    await ok(cols.includes('area #ff967d') && cols.every((c) => !c.startsWith('area ') || c === 'area #ff967d'), `every mare in the colour: ${cols.join(', ')}`);
+    await ok(cols.some((c) => c.startsWith('crater ') && c !== 'crater #ff967d'), 'the craters keep theirs');
+    await ok(await b.js(`getComputedStyle(document.querySelector('[data-colour="area"]')).backgroundColor === 'rgb(255, 150, 125)'`), 'and the dot shows it');
+    await b.click('[data-colour="area"]');
+    await ok(!(await b.js(`!!document.getElementById('layerCol')`)), 'a second click on the dot closes the colours');
+    await b.click('#exportBtn');
+    await b.until(`!document.getElementById('export').hidden`, 2000, 'the export dialog');
+    await ok(await b.js(`document.querySelector('[name=fmt][value=png]').checked`), 'the dialog starts on LUNARATLAS_FORMAT=png');
+    await ok(!(await b.js(`document.getElementById('xGrid').checked`)), 'and without the grid (LUNARATLAS_GRID=0)');
+    await ok(await b.js(`document.getElementById('xRims').checked`), 'the crater outlines as by default');
+  },
+
   async picks(b, ok) {
     await openViewer(b);
     const two = await b.js(`(() => { __atlas.render(); const ok = (q) => q.x > 120 && q.x < innerWidth - 420 && q.y > 100 && q.y < innerHeight - 140 && document.elementFromPoint(q.x, q.y).id === 'map';

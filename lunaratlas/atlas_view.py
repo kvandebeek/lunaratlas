@@ -35,7 +35,7 @@ from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, 
 from atlas_names import load_features
 from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
                          self_command, temp_beside, user_dir)
-from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_label_override, clean_shapes, light_levels, rim_polygons
+from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_label_override, clean_shapes, light_levels, rim_polygons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, 'viewer')
@@ -415,8 +415,19 @@ def page_data(image, load_raw, geo, side, levels, log):
                 geometry=geo.as_dict(), radius_px=geo.radius_px, km_per_px=geo.km_per_px, R_moon=R_MOON,
                 quality=side.get('quality', {}), gate=(side.get('quality_gate') or {}).get('line'),
                 globe=2 * geo.radius_px > 1.15 * max(W, H),      # a close-up: the Moon is far bigger than the
-                features=rows, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)])
+                features=rows, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
+                defaults=export_defaults())
                 # frame, so there is a real globe to zoom out onto (see Session.disk)
+
+
+def export_defaults():
+    """What the export dialog starts with, and the starting name colours: .env / the environment, as for
+    `lunaratlas.py export` (issue #4: LUNARATLAS_FORMAT=png still opened the dialog on TIFF). The dialog then sends
+    every choice explicitly, so what it shows is what is exported."""
+    import tool_settings as ts
+    return dict(format=ts.get('LUNARATLAS_FORMAT'), max_size=ts.get('LUNARATLAS_MAX_SIZE'),
+                rims=ts.get('LUNARATLAS_RIMS'), grid=ts.get('LUNARATLAS_GRID'), drawings=ts.get('LUNARATLAS_DRAWINGS'),
+                info=ts.get('LUNARATLAS_INFO'), colours=clean_colours(ts.get('LUNARATLAS_COLOURS')))
 
 
 # ---------------------------------------------------------------- fonts
@@ -475,6 +486,8 @@ def clean_edits(e):
     out['style'] = {k: st[k] for k in ('font', 'minPx', 'fs', 'night', 'layers', 'grid', 'rims') if k in st}
     if not isinstance(out['style'].get('font', ''), str):
         del out['style']['font']
+    if colours := clean_colours(st.get('colours')):           # the name colour of a whole layer (issue #4)
+        out['style']['colours'] = colours
     return out
 
 

@@ -12,6 +12,7 @@ allowed range, so the tools, their --help and .env.example agree.
 """
 import math
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +50,8 @@ SPECS = [
         S('LUNARATLAS_LETTERED', 'bool', True, 'lettered satellite craters (Copernicus A, …)'),
         S('LUNARATLAS_LANDING', 'bool', True, 'landing sites'),
         S('LUNARATLAS_GRID', 'bool', True, 'lat/lon grid in exports'),
+        S('LUNARATLAS_COLOURS', 'colours', '', 'name colour per layer, e.g. area=#ff967d,landing=#8fd8ec; a layer left '
+          'out keeps the cream of the others (also the viewer\'s starting colours)', choices=LAYER_NAMES),
         S('LUNARATLAS_DRAWINGS', 'bool', True, "the viewer's drawings and measurements in exports"),
         S('LUNARATLAS_INFO', 'bool', True, 'info block (date, optics, scale bar, N/E arrows) in exports'),
         S('LUNARATLAS_JPEG_QUALITY', 'int', 92, 'JPEG quality', 0, 100, typical='85–95'),
@@ -201,6 +204,8 @@ def range_text(s):
         return ('one or more of ' if s['kind'] == 'list' else 'one of ') + ' | '.join(s['choices'])
     if s['kind'] == 'bool':
         return '1 or 0'
+    if s['kind'] == 'colours':
+        return 'LAYER=#rrggbb, comma-separated; LAYER one of ' + ' | '.join(s['choices'])
     if s['lo'] is None and s['hi'] is None:
         return ''
     a = ('>' if s['lo_open'] else '≥') + f" {s['lo']:g}" if s['lo'] is not None else ''
@@ -230,6 +235,16 @@ def _convert(s, v):
         if v not in s['choices']:
             raise ValueError(range_text(s))
         return v
+    if k == 'colours':
+        out = {}
+        for part in (p.strip() for p in v.split(',')):
+            if not part:
+                continue
+            layer, _, col = (t.strip() for t in part.partition('='))
+            if layer not in s['choices'] or not re.fullmatch(r'#[0-9a-fA-F]{6}', col):
+                raise ValueError(f'{part}: {range_text(s)}')
+            out[layer] = col.lower()
+        return out
     if k == 'list':
         items = [p.strip() for p in v.split(',') if p.strip()]
         bad = [p for p in items if p not in s['choices']]
@@ -252,7 +267,7 @@ def get(key, default=None, kind=None):
         except ValueError:
             return default
     base = s['default']
-    if s['kind'] == 'list' and isinstance(base, str):
+    if s['kind'] in ('list', 'colours') and isinstance(base, str):
         base = _convert(s, base)
     if raw is None or (raw[0] == '' and s['kind'] != 'str'):
         return base

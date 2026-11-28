@@ -111,6 +111,12 @@ You can also recolour or resize a single name from its card. All of this is kept
 
 The counts on the right tell you how many of each are in this picture.
 
+**Colour of a whole layer** — click the coloured dot in front of a name layer, for example to make all
+maria, lakes and bays one colour and all landing sites another. Click the same dot again to close the
+colours; the first colour in the row is the default. The choice is kept with the photo and used by the
+export. A colour given to a single name from its card still wins. To start every photo with your own
+colours, set `LUNARATLAS_COLOURS` in `.env` (see [Settings reference](Settings-reference)).
+
 ![The lat/lon grid](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-grid.jpg)
 
 **Names on the night side** — hide, dim, or show. The default is hide: LunarAtlas knows where the Sun

@@ -365,6 +365,50 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual((empty['shapes'], empty['hidden'], empty['labels'], empty['style']), ([], [], {}, {}))
         self.assertEqual(av.clean_edits(dict(shapes='x', hidden='abc', labels=[1], style=[]))['hidden'], [])
 
+    def test_layer_colours_are_kept_with_the_edits(self):
+        e = av.clean_edits(dict(style=dict(colours={'area': '#FF967D', 'landing': '#8fd8ec', 'crater': 'red',
+                                                    'evil': '#000000'})))
+        self.assertEqual(e['style'], dict(colours={'area': '#ff967d', 'landing': '#8fd8ec'}))
+        self.assertNotIn('colours', av.clean_edits(dict(style=dict(colours='red')))['style'])
+
+    def settings(self, **env):
+        """tool_settings as if only these variables were set (never the developer's own .env)."""
+        old = ts._raw
+        ts._raw = {k: (v, 'environment') for k, v in env.items()}
+        self.addCleanup(setattr, ts, '_raw', old)
+
+    def test_the_export_dialog_starts_from_the_env(self):
+        """Issue #4: LUNARATLAS_FORMAT=png and LUNARATLAS_GRID=0 were shown by --check but the dialog opened on TIFF,
+        with the grid."""
+        self.settings(LUNARATLAS_FORMAT='png', LUNARATLAS_GRID='0', LUNARATLAS_MAX_SIZE='2048',
+                      LUNARATLAS_COLOURS='landing=#8FD8EC')
+        d = av.export_defaults()
+        self.assertEqual(d, dict(format='png', max_size=2048, rims=True, grid=False, drawings=True, info=True,
+                                 colours={'landing': '#8fd8ec'}))
+        self.settings()
+        self.assertEqual(av.export_defaults(), dict(format='tiff', max_size=0, rims=True, grid=True, drawings=True,
+                                                    info=True, colours={}))
+
+    def test_colours_from_the_env_with_the_photos_own_over_them(self):
+        img = os.path.join(self.tmp, 'a.tif')
+        cv2.imwrite(img, np.zeros((10, 10), np.uint8))
+        self.settings(LUNARATLAS_COLOURS='area=#ff967d,landing=#8fd8ec')
+        side = dict(edits=dict(style=dict(colours={'area': '#c4daff'})))
+        with mock.patch.object(ma, 'load_geo', lambda p: (None, side)):
+            self.assertEqual(ma._resolve_colours(img), {'area': '#c4daff', 'landing': '#8fd8ec'})
+        with mock.patch.object(ma, 'load_geo', lambda p: (None, None)):
+            self.assertEqual(ma._resolve_colours(img), {'area': '#ff967d', 'landing': '#8fd8ec'})
+
+    def test_layer_colours_in_the_settings(self):
+        self.settings(LUNARATLAS_COLOURS=' area = #FF967D , landing=#8fd8ec,')
+        self.assertEqual(ts.get('LUNARATLAS_COLOURS'), {'area': '#ff967d', 'landing': '#8fd8ec'})
+        for bad in ('seas=#ff967d', 'area=red', 'area=#ff967'):
+            self.settings(LUNARATLAS_COLOURS=bad)
+            with redirect_stderr(io.StringIO()) as err:
+                ts._warned = set()
+                self.assertEqual(ts.get('LUNARATLAS_COLOURS'), {}, bad)
+            self.assertIn('LAYER=#rrggbb', err.getvalue())
+
     def test_edits_round_trip_keeps_the_geometry(self):
         img = os.path.join(self.tmp, 'a.tif')
         cv2.imwrite(img, np.zeros((10, 10), np.uint8))

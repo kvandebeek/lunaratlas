@@ -72,7 +72,8 @@
   let hiddenSet = new Set();
   const view = { s: 1, x: A.width / 2, y: A.height / 2 };
   const set = { area: true, crater: true, lettered: true, relief: true, landing: true, rims: false, grid: false, mine: true,
-                night: 'hide', minPx: 24, fs: 1, font: 'IBM Plex Sans' };
+                night: 'hide', minPx: 24, fs: 1, font: 'IBM Plex Sans', colours: {} };   // colours: layer -> chosen here
+  const DEF = A.defaults || {};               // .env: the export dialog's starting choices, the starting colours
   const undo = [], redo = [];
   const snap = () => JSON.stringify({ shapes: E.shapes, hidden: [...hiddenSet], labels: E.labels });
   function change(fn) {                       // every edit goes through here: undo point, apply, save
@@ -89,7 +90,7 @@
   function body() {
     E.hidden = [...hiddenSet];
     E.style = { font: set.font, minPx: set.minPx, fs: set.fs, night: set.night, grid: set.grid, rims: set.rims,
-                layers: LAYERS5.filter((l) => set[l]) };
+                layers: LAYERS5.filter((l) => set[l]), colours: set.colours };
     return JSON.stringify({ ...E, rev: ++rev, sid: A.tiles_v });
   }
   function clearPending() { try { localStorage.removeItem(PENDING); } catch { /* no storage */ } }
@@ -176,6 +177,8 @@
   for (const f of FE) f.dpx = f.d / RM * A.radius_px;
   const ORDER = FE.slice().sort((a, b) => (RANK[a.c] - RANK[b.c]) || (b.d - a.d));
   const LABEL = '#fff4e2';                  // one colour for every name; maria differ by size and spacing
+  // a whole layer's colour (issue #4): chosen in the Layers panel, else LUNARATLAS_COLOURS, else the cream
+  const layerColour = (l) => set.colours[l] || (DEF.colours || {})[l] || LABEL;
   const TYPE_NAME = { area: 'Mare / lake / bay', crater: 'Crater', lettered: 'Satellite crater', apollo: 'Apollo site feature', relief: 'Relief', site: 'Statio', landing: 'Landing site' };
   const count = {};
   for (const f of FE) { const l = LAYER[f.c]; count[l] = (count[l] || 0) + 1; }
@@ -324,7 +327,7 @@
           if (busy) continue;
         }
         block(bx0, by0, bx1, by1);
-        out.push({ f, text: txt, font, size, track, x: sx, y: sy, w: tw, h: th, colour: ov.colour || LABEL, alpha, D, home, moved,
+        out.push({ f, text: txt, font, size, track, x: sx, y: sy, w: tw, h: th, colour: ov.colour || layerColour(layer), alpha, D, home, moved,
                    box: [bx0, by0, bx1, by1] });
         break;
       }
@@ -674,7 +677,7 @@
         <dt>Position</dt><dd>${fmtLat(f.la)}, ${fmtLon(f.lo)}</dd>${size}</dl>
       ${nameAfter}
       <div class="labelstyle"><span>Label</span>
-        <div class="colours">${[LABEL, ...SH_COL].map((c) => `<button data-c="${c}" style="background:${c}" class="${(ov.colour || LABEL) === c ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div>
+        <div class="colours">${[...new Set([layerColour(LAYER[f.c]), LABEL, ...SH_COL])].map((c) => `<button data-c="${c}" style="background:${c}" class="${(ov.colour || layerColour(LAYER[f.c])) === c ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div>
         <select id="lSize"><option value="0.8">Small</option><option value="1">Normal</option><option value="1.3">Large</option><option value="1.7">Extra large</option></select>
       </div>
       <p class="hint">Drag the name to move it${ov.dx != null ? ' · <a href="#" id="lReset">back to its place</a>' : ''}</p>
@@ -689,7 +692,7 @@
     $('#infoClose').onclick = () => select(null);
     $('#infoZoom').onclick = () => flyToFeature(f);
     $('#infoHide').onclick = () => { change(() => hiddenSet.add(f.n)); toast(`“${f.n}” hidden · ⌘Z undoes`); select(null); };
-    el.querySelectorAll('.colours button').forEach((b) => b.onclick = () => { change(() => styleLabel(f, { colour: b.dataset.c === LABEL ? null : b.dataset.c })); select(f); });
+    el.querySelectorAll('.colours button').forEach((b) => b.onclick = () => { change(() => styleLabel(f, { colour: b.dataset.c === layerColour(LAYER[f.c]) ? null : b.dataset.c })); select(f); });
     $('#lSize').onchange = (e) => change(() => styleLabel(f, { size: +e.target.value === 1 ? null : +e.target.value }));
     if ($('#lReset')) $('#lReset').onclick = (e) => { e.preventDefault(); change(() => styleLabel(f, { dx: null, dy: null })); select(f); };
     redraw();
@@ -1077,6 +1080,36 @@
     inp.disabled = !on; inp.closest('.row').classList.toggle('off', !on);
   }
   document.querySelectorAll('[data-layer]').forEach((inp) => inp.onchange = () => { set[inp.dataset.layer] = inp.checked; syncLettered(); save(); redraw(); });
+  // the colour of every name in a layer (issue #4): its dot opens a row of colours under it
+  function syncLayerColours() {
+    document.querySelectorAll('[data-colour]').forEach((b) => {
+      const c = layerColour(b.dataset.colour);
+      if (b.classList.contains('ring')) b.style.borderColor = c; else b.style.background = c;
+    });
+  }
+  function closeLayerColours() {
+    const open = $('#layerCol'); if (!open) return;
+    const b = document.querySelector(`[data-colour="${open.dataset.layer}"]`);
+    open.remove(); if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  document.querySelectorAll('[data-colour]').forEach((btn) => btn.onclick = () => {
+    const l = btn.dataset.colour, was = $('#layerCol') && $('#layerCol').dataset.layer;
+    closeLayerColours();
+    if (was === l) return;
+    const base = (DEF.colours || {})[l] || LABEL;        // what the layer has when nothing is chosen here
+    const row = document.createElement('div');
+    row.className = 'colours layercol'; row.id = 'layerCol'; row.dataset.layer = l;
+    row.setAttribute('role', 'group'); row.setAttribute('aria-label', btn.getAttribute('aria-label'));
+    row.innerHTML = [...new Set([base, LABEL, ...SH_COL])].map((c) => `<button data-c="${c}" style="background:${c}" class="${layerColour(l) === c ? 'on' : ''}" aria-label="${c}${c === base ? ' (default)' : ''}"></button>`).join('');
+    row.querySelectorAll('button').forEach((b) => b.onclick = () => {
+      if (b.dataset.c === base) delete set.colours[l]; else set.colours[l] = b.dataset.c;
+      row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      syncLayerColours(); save(); redraw();
+    });
+    btn.closest('.row').after(row); btn.setAttribute('aria-expanded', 'true');
+    row.querySelector('.on, button').focus();
+  });
+  syncLayerColours();
   document.querySelectorAll('#night button').forEach((b) => b.onclick = () => {
     set.night = b.dataset.v; document.querySelectorAll('#night button').forEach((x) => x.classList.toggle('on', x === b)); save(); redraw();
   });
@@ -1103,6 +1136,8 @@
   function openExport() {
     const el = $('#export');
     const [vx0, vy0] = img(0, 0), [vx1, vy1] = img(VW, VH);
+    // the starting choices are LUNARATLAS_FORMAT, _MAX_SIZE, _RIMS, _GRID, _DRAWINGS and _INFO (issue #4)
+    const fmt0 = ['tiff', 'png', 'jpg'].includes(DEF.format) ? DEF.format : 'tiff', on = (k) => DEF[k] === false ? '' : 'checked';
     const vr = [Math.max(0, Math.round(vx0)), Math.max(0, Math.round(vy0)), Math.min(A.width, Math.round(vx1)), Math.min(A.height, Math.round(vy1))];
     el.innerHTML = `<div class="dialog" role="dialog" aria-label="Export" aria-modal="true" tabindex="-1">
       <div class="top"><div>
@@ -1115,21 +1150,21 @@
         <label class="opt"><input type="radio" name="reg" value="feature" ${selected ? '' : 'disabled'}><span>Around feature<small>${selected ? esc(selected.n) : 'select one first'}</small></span></label>
       </div></fieldset>
       <fieldset><legend>Scale</legend><div class="opts">
-        <label class="opt"><input type="radio" name="sc" value="1" checked><span>1:1<small>captured resolution</small></span></label>
+        <label class="opt"><input type="radio" name="sc" value="1" ${DEF.max_size > 0 ? '' : 'checked'}><span>1:1<small>captured resolution</small></span></label>
         <label class="opt"><input type="radio" name="sc" value="half"><span>1:2<small>half size</small></span></label>
-        <label class="opt"><input type="radio" name="sc" value="max"><span>Longest side<small><input type="number" id="maxSide" value="4096" min="256" step="256" class="num"> px</small></span></label>
+        <label class="opt"><input type="radio" name="sc" value="max" ${DEF.max_size > 0 ? 'checked' : ''}><span>Longest side<small><input type="number" id="maxSide" value="${DEF.max_size > 0 ? DEF.max_size : 4096}" min="256" step="256" class="num"> px</small></span></label>
       </div></fieldset>
       <fieldset><legend>Format</legend><div class="opts">
-        <label class="opt"><input type="radio" name="fmt" value="tiff" checked><span>TIFF<small>16-bit</small></span></label>
-        <label class="opt"><input type="radio" name="fmt" value="png"><span>PNG<small>16-bit</small></span></label>
-        <label class="opt"><input type="radio" name="fmt" value="jpg"><span>JPEG<small>8-bit, quality 92</small></span></label>
+        <label class="opt"><input type="radio" name="fmt" value="tiff" ${fmt0 === 'tiff' ? 'checked' : ''}><span>TIFF<small>16-bit</small></span></label>
+        <label class="opt"><input type="radio" name="fmt" value="png" ${fmt0 === 'png' ? 'checked' : ''}><span>PNG<small>16-bit</small></span></label>
+        <label class="opt"><input type="radio" name="fmt" value="jpg" ${fmt0 === 'jpg' ? 'checked' : ''}><span>JPEG<small>8-bit, quality 92</small></span></label>
       </div></fieldset>
       <fieldset><legend>Include</legend><div class="checks">
         <label><input type="checkbox" id="xNames" checked> Names (as in Layers)</label>
-        <label><input type="checkbox" id="xRims" checked> Crater outlines</label>
-        <label><input type="checkbox" id="xGrid" checked> Lat/lon grid</label>
-        <label><input type="checkbox" id="xMine" checked> My drawings and measurements (${E.shapes.length})</label>
-        <label><input type="checkbox" id="xInfo" checked> Info block (date, scale bar, north)</label>
+        <label><input type="checkbox" id="xRims" ${on('rims')}> Crater outlines</label>
+        <label><input type="checkbox" id="xGrid" ${on('grid')}> Lat/lon grid</label>
+        <label><input type="checkbox" id="xMine" ${on('drawings')}> My drawings and measurements (${E.shapes.length})</label>
+        <label><input type="checkbox" id="xInfo" ${on('info')}> Info block (date, scale bar, north)</label>
         <label><input type="checkbox" id="xNorth"> North up, east right <small>(turns the picture; not with the current view)</small></label>
       </div></fieldset>
       <div class="outsize"><span>Output</span><b id="outSize"></b></div>
@@ -1301,6 +1336,7 @@
     if (st.night) { set.night = st.night; document.querySelectorAll('#night button').forEach((x) => x.classList.toggle('on', x.dataset.v === st.night)); }
     if (Array.isArray(st.layers)) { for (const l of LAYERS5) { set[l] = st.layers.includes(l); $('#l-' + l).checked = set[l]; } syncLettered(); }
     for (const k of ['grid', 'rims']) if (typeof st[k] === 'boolean') { set[k] = st[k]; $('#l-' + k).checked = st[k]; }
+    if (st.colours && typeof st.colours === 'object') { set.colours = { ...st.colours }; syncLayerColours(); }
   }
   function applyHash() {
     const h = new URLSearchParams(location.hash.slice(1));

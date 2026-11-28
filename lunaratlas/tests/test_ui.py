@@ -163,6 +163,16 @@ class UI(S.TempDir):
         self.assertEqual(st['night'], 'hide')
         self.assertEqual(sorted(st['layers']), ['area', 'crater', 'landing', 'lettered', 'relief'])
 
+    def test_a_whole_layer_in_one_colour_and_the_dialog_from_the_env(self):
+        """Issue #4: all maria in one colour from the Layers panel; LUNARATLAS_FORMAT/_GRID start the export dialog."""
+        import tool_settings as ts
+        old = ts._raw
+        ts._raw = {'LUNARATLAS_FORMAT': ('png', 'environment'), 'LUNARATLAS_GRID': ('0', 'environment')}
+        self.addCleanup(setattr, ts, '_raw', old)
+        img = self.open_image()
+        self.journey('layercolour')
+        self.assertEqual(self.edits(img)['style']['colours'], {'area': '#ff967d'})
+
     def test_picking_several_names(self):
         img = self.open_image()
         self.journey('picks')

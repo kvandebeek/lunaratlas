@@ -273,12 +273,14 @@ def view_mapper(view):
 
 
 def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, lettered=True, landing=True,
-           night='hide', light=None, keep_on_disk=True, layers=LAYERS, hidden=(), overrides=None, reserved=()):
+           night='hide', light=None, keep_on_disk=True, layers=LAYERS, hidden=(), overrides=None, reserved=(),
+           colours=None):
     """Place labels for one output view. view = (x0, y0, scale, w, h), scale a number or (sx, sy): the
     source crop at x0, y0 resized by cv2 to w x h, so output px = (src - x0 + 0.5) * scale - 0.5.
     hidden: feature names not to label. overrides: name -> {dx, dy (source px, from the automatic spot), colour
     ('#rrggbb'), size (factor)} from the viewer's editor; a moved label stays where it was put. reserved: output
-    boxes (x0, y0, x1, y1) no automatic label may cover (the user's own texts, the info block).
+    boxes (x0, y0, x1, y1) no automatic label may cover (the user's own texts, the info block). colours: layer ->
+    '#rrggbb', the colour of every name in that layer (issue #4); a name's own colour in overrides still wins.
     Returns a list of label dicts in output px, drawn in order."""
     x0, y0, scale, W, H = view
     to_out, scale = view_mapper(view)
@@ -297,6 +299,7 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
                 light = None
 
     C = STYLE['colours']
+    colours = clean_colours(colours)
     R = geo.radius_px * scale
     cx, cy = to_out(geo.t[0], geo.t[1])
     cell = 4                                             # as the viewer's layout (viewer.js layout()): same grid, same room
@@ -350,6 +353,8 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
                 continue
             size, wt, col, italic, track = np.clip(11 + 2.5 * k, 12, 20), 430, C['relief'], True, 0.02
         size = max(8, int(round(size * font_scale * float(ov.get('size') or 1))))
+        if LAYER_OF.get(cls, 'relief') in colours:
+            col = hex_rgba(colours[LAYER_OF.get(cls, 'relief')], col[3])
         if ov.get('colour'):
             col = hex_rgba(ov['colour'], col[3])
         font = fonts.get(wt, size, italic)
@@ -756,6 +761,15 @@ def transform_edits(edits, M, b, anchors=None):
                 moved[name] = v
         out['labels'] = moved
     return out
+
+
+def clean_colours(v):
+    """A layer -> '#rrggbb' map (the viewer's style.colours, or LUNARATLAS_COLOURS), correctly typed: anything
+    else in a shared sidecar is dropped."""
+    if not isinstance(v, dict):
+        return {}
+    return {k: c.lower() for k, c in v.items()
+            if k in LAYERS and isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c)}
 
 
 def clean_label_override(v):
