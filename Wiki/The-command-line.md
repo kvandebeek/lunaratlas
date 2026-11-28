@@ -73,6 +73,7 @@ export IMAGE [-o FILE] [--format tiff|png|jpg] [options]
 | `--layers LIST` | `area,crater,lettered,relief,landing`, or `none`. |
 | `--no-rims` / `--no-lettered` / `--no-landing` | Drop crater outlines, satellite craters, landing sites. |
 | `--no-grid` / `--no-drawings` / `--no-info` | Drop the grid, your viewer drawings, the info block. |
+| `--overlay` | Only the markings, on a transparent background (16-bit PNG or TIFF with alpha), the same size as the export: a layer to lay over the photo. Named `IMAGE_atlas_overlay.EXT` by default. |
 | `--title TEXT` | A title at the top of the info block. Default: the one typed in the viewer's export dialog; `--title ""` for none. |
 | `--night hide\|dim\|show` | Names on the unlit side (default `dim`). |
 | `--font FAMILY` | IBM Plex Sans, Source Sans 3, Roboto (bundled) or any Google Fonts family (downloaded once). |

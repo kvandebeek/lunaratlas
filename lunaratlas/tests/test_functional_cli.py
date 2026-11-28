@@ -295,6 +295,27 @@ class Commands(S.TempDir, unittest.TestCase):
                 self.assertEqual(tags, sorted(tags), 'IFD entries stay in tag order')
                 self.assertTrue({270, 700, 256, 257} <= set(tags), tags)
 
+    def test_an_overlay_is_the_markings_alone_on_transparency(self):
+        """--overlay: the same picture size, transparent where the photo was; laid over the photo, it is the export."""
+        full, over = os.path.join(self.tmp, 'full.png'), os.path.join(self.tmp, 'over.png')
+        self.export('-o', full, '--format', 'png', '--overwrite')
+        log = self.export('-o', over, '--format', 'png', '--overwrite', '--overlay')
+        self.assertIn('overlay drawn, transparent', log)
+        o = cv2.imread(over, cv2.IMREAD_UNCHANGED)
+        self.assertEqual((o.shape, o.dtype), ((1000, 1100, 4), np.uint16))
+        a = o[..., 3].astype(float) / 65535
+        self.assertGreater((a == 0).mean(), 0.5, 'mostly transparent')
+        self.assertGreater((a > 0.9).sum(), 500, 'and the letters opaque')
+        raw = cv2.imread(self.img, cv2.IMREAD_UNCHANGED).astype(float)
+        raw = raw if raw.ndim == 3 else np.dstack([raw] * 3)
+        raw = raw * 257 if raw.max() <= 255 else raw
+        laid = o[..., :3].astype(float) * a[..., None] + raw * (1 - a[..., None])
+        f = cv2.imread(full, cv2.IMREAD_UNCHANGED).astype(float)
+        self.assertLess(np.abs(laid - f).max(), 300, 'laid over the photo, the overlay gives the export (to rounding)')
+        code, _ = S.run_main('export', self.img, '--overlay', '-o', os.path.join(self.tmp, 'x.jpg'))
+        self.assertIn('transparent', str(code))
+        self.assertTrue(self.export('--overlay', '--format', 'tiff').count('_overlay.tif'), 'its own default name')
+
     def test_metadata_never_spoils_a_file_it_does_not_know(self):
         import atlas_meta as am
         p = os.path.join(self.tmp, 'odd.bin')
@@ -517,6 +538,15 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--night') + 1], 'dim')
         self.assertEqual(cmd[cmd.index('--font') + 1], 'Source Sans 3')
         self.assertTrue(out.endswith('moon_atlas_region_10_21.jpg'))
+
+    def test_export_command_overlay(self):
+        img = os.path.join(self.tmp, 'moon.tif')
+        cmd, out = av.export_command(img, dict(format='png', overlay=True))
+        self.assertIn('--overlay', cmd)
+        self.assertTrue(out.endswith('moon_atlas_overlay.png'), 'its own name: it never replaces the full export')
+        with self.assertRaises(ValueError):
+            av.export_command(img, dict(format='jpg', overlay=True))
+        self.assertNotIn('--overlay', av.export_command(img, dict(format='png'))[0])
 
     def test_export_command_feature_and_defaults(self):
         img = os.path.join(self.tmp, 'moon.tif')

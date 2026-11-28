@@ -467,6 +467,10 @@ def output_plan(a):
                          f'use a {EXTENSIONS[a.format][0]} name or drop --format')
     fmt = a.format or from_ext or ts.get('LUNARATLAS_FORMAT')
     tag = '_' + re.sub(r'[^\w.-]+', '_', a.around).strip('_') if a.around else ''    # "Luna 17 / Lunokhod 1" is one name
+    if getattr(a, 'overlay', False):
+        if fmt == 'jpg' and not a.format and not a.output:
+            fmt = 'png'                                   # a .env default of JPEG: the overlay needs transparency
+        tag += '_overlay'
     out = a.output
     if out is None:
         # a same-stem sibling (moon.tif vs moon.jpg) must not share a default output name (bugs-overview BUG-05's
@@ -542,6 +546,8 @@ def cmd_export(a):
     if a.around is not None and not a.around.strip():          # before locating, downloading, or writing output
         raise SystemExit('--around needs a feature name')      # (bugs-overview BUG-17): a blank one must not
                                                                  # silently export around whatever feature sorts first
+    if getattr(a, 'overlay', False) and (a.format == 'jpg' or (a.output or '').lower().endswith(('.jpg', '.jpeg'))):
+        raise SystemExit('--overlay is transparent: use a PNG or TIFF (a JPEG has no transparency)')
     if a.north_up and a.region:
         raise SystemExit('--north-up shows the whole picture or --around; --region counts pixels of the picture as it was taken')
     fmt, out = output_plan(a)
@@ -678,18 +684,25 @@ def cmd_export(a):
                     colours=_resolve_colours(a.image))
     log(f'{len(labels)} labels placed' + (f" ({len(edits.get('hidden', []))} hidden in the viewer)" if edits.get('hidden') else ''))
 
-    view = raw[y0:y0 + sh, x0:x0 + sw]
-    img = view if (ow, oh) == (sw, sh) else cv2.resize(view, (ow, oh), interpolation=cv2.INTER_AREA)
-    if img.ndim == 2:         # draw() marks up in colour: only the (already cropped and resized) output needs it
-        img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-    if fmt == 'jpg':          # 16-bit -> 8-bit keeps your tonality (value / 257)
-        img = cv2.convertScaleAbs(img, alpha=1 / 257.0) if img.dtype == np.uint16 else img
+    def mark_up(img):
+        draw(img, grid_labels, fonts, a.font_scale, lines=grid_lines)
+        draw(img, labels, fonts, a.font_scale)
+        draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
+        return img
+    if a.overlay:             # the markings alone: drawn over black and over white, the difference is their alpha
+        img = overlay_rgba(mark_up(np.zeros((oh, ow, 3), np.uint16)), mark_up(np.full((oh, ow, 3), 65535, np.uint16)))
     else:
-        img = img.astype(np.uint16) * 257 if img.dtype == np.uint8 else img   # drawn in place: raw is not reused
-    draw(img, grid_labels, fonts, a.font_scale, lines=grid_lines)
-    draw(img, labels, fonts, a.font_scale)
-    draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
-    log('labels drawn' + (' · lat/lon grid' if grid_lines else '') + (' · info block' if a.info else ''))
+        view = raw[y0:y0 + sh, x0:x0 + sw]
+        img = view if (ow, oh) == (sw, sh) else cv2.resize(view, (ow, oh), interpolation=cv2.INTER_AREA)
+        if img.ndim == 2:     # draw() marks up in colour: only the (already cropped and resized) output needs it
+            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+        if fmt == 'jpg':      # 16-bit -> 8-bit keeps your tonality (value / 257)
+            img = cv2.convertScaleAbs(img, alpha=1 / 257.0) if img.dtype == np.uint16 else img
+        else:
+            img = img.astype(np.uint16) * 257 if img.dtype == np.uint8 else img   # drawn in place: raw is not reused
+        mark_up(img)
+    log(('overlay drawn, transparent' if a.overlay else 'labels drawn') + (' · lat/lon grid' if grid_lines else '')
+        + (' · info block' if a.info else ''))
 
     params = {'jpg': [cv2.IMWRITE_JPEG_QUALITY, a.quality], 'png': [cv2.IMWRITE_PNG_COMPRESSION, 3]}.get(fmt, [cv2.IMWRITE_TIFF_COMPRESSION, 1])
 
@@ -704,6 +717,17 @@ def cmd_export(a):
     write_atomic(out, write)
     write_export_manifest(a.image, out, a, fmt)    # published only now: a crash before this leaves no fresh record
     log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB)')
+
+
+def overlay_rgba(on_black, on_white):
+    """The markings alone, as 16-bit BGRA, from the same markings drawn over black and over white: over black a pixel
+    is c·a, over white c·a + (1 - a), so a = 1 - (white - black) and c = black / a. Exact for every shade and soft
+    shadow draw() makes, with no second drawing code to keep in step."""
+    b, w = on_black.astype(np.float64) / 65535, on_white.astype(np.float64) / 65535
+    alpha = np.clip(1 - (w - b).mean(axis=2), 0, 1)
+    colour = np.where(alpha[..., None] > 1e-4, b / np.maximum(alpha[..., None], 1e-4), 0)
+    out = np.dstack([np.clip(colour, 0, 1), alpha]) * 65535 + 0.5
+    return out.astype(np.uint16)
 
 
 def export_metadata(image, geo, box, scale, named, title=None):
@@ -835,6 +859,9 @@ def add_export_options(s, output=True):
     s.add_argument('--quality', type=int, default=ts.get('LUNARATLAS_JPEG_QUALITY', 92, int), help='JPEG quality')
     s.add_argument('--force', action='store_true', help='annotate even if the quality gate refuses the image')
     s.add_argument('--overwrite', action='store_true', help='with -o: replace the file if it already exists (the default name is always replaced)')
+    s.add_argument('--overlay', action='store_true', help='only the names, drawings, grid and info block, on a transparent '
+                                                        'background (PNG or TIFF, 16-bit with alpha): the same size as '
+                                                        'the export, to lay over the photo in an editor')
     s.add_argument('--north-up', action='store_true', help='turn the picture so lunar north is up and east right (never mirrored); with the whole picture or --around')
     s.add_argument('--fit', action='store_true', help='with --around: size the view from the feature\'s own diameter (--size gives the shape)')
 

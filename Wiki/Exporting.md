@@ -48,6 +48,11 @@ Tick what belongs in the picture:
   other than a right angle makes the canvas larger, with black corners. It works on the whole picture or
   around a feature, but not with "current view".
 
+- **Only the markings, on transparency** — the names, drawings, grid and info block with nothing behind
+  them, as a 16-bit PNG or TIFF with transparency, the same size as the normal export. Lay it over your photo
+  as a layer in Photoshop, Affinity, GIMP or darktable to keep editing the photo underneath. It gets its own
+  file name (`…_atlas_overlay.png`), so it never replaces a normal export.
+
 The **Output** line at the bottom always says exactly what you will get.
 
 ## What the file says about itself

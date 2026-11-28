@@ -633,6 +633,11 @@ def export_command(image, o):
             args += [flag, str(min(hi, max(lo, float(o[key]))))]
     if isinstance(o.get('font'), str) and o['font'] in VIEWER_FONTS:
         args += ['--font', o['font']]
+    if o.get('overlay'):
+        if fmt == 'jpg':
+            raise ValueError('a transparent overlay needs PNG or TIFF')
+        args.append('--overlay')
+        tag += '_overlay'
     if o.get('force'):
         args.append('--force')
     out = f"{os.path.splitext(image)[0]}_atlas{tag}{EXT[fmt]}"

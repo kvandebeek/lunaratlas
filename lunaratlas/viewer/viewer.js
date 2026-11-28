@@ -1486,6 +1486,7 @@
         <label><input type="checkbox" id="xInfo" ${on('info')}> Info block (date, scale bar, north)</label>
         <label class="xtitle"><span>Title in the info block</span><input type="text" id="xTitle" maxlength="120" value="${esc(E.title || '')}" placeholder="e.g. Moon, 25 September, from my garden"></label>
         <label><input type="checkbox" id="xNorth"> North up, east right <small>(turns the picture; not with the current view)</small></label>
+        <label><input type="checkbox" id="xOver"> Only the markings, on transparency <small>(to lay over your photo in an editor; PNG or TIFF)</small></label>
       </div></fieldset>
       <div class="outsize"><span>Output</span><b id="outSize"></b></div>
       <div class="progress" id="xProg" hidden><div class="bar"><div></div></div><pre id="xLog"></pre></div>
@@ -1515,10 +1516,14 @@
                   layers: LAYERS5.filter(shown), rims: $('#xRims').checked, grid: $('#xGrid').checked,
                   drawings: $('#xMine').checked, info: $('#xInfo').checked, night: set.night, min_px: set.minPx, font_scale: set.fs, font: set.font };
       if (north) o.north_up = true;
+      const over = $('#xOver').checked, jpg = el.querySelector('[name=fmt][value=jpg]');
+      jpg.disabled = over;                         // a JPEG has no transparency
+      if (over && jpg.checked) { el.querySelector('[name=fmt][value=png]').checked = true; o.format = 'png'; }
+      if (over) o.overlay = true;
       if (reg === 'view') { w = vr[2] - vr[0]; h = vr[3] - vr[1]; o.region = 'view'; o.box = [vr[0], vr[1], w, h]; }
       if (reg === 'feature' && selected) { w = Math.min(A.width, Math.max(600, Math.round(selected.dpx * 3))); h = Math.round(w * 2 / 3); o.region = 'feature'; o.name = selected.n; o.size = [w, h]; }
       const s = sc === 'half' ? 0.5 : sc === 'max' ? Math.min(1, o.max_size / Math.max(w, h)) : 1;
-      $('#outSize').textContent = `${Math.round(w * s)} × ${Math.round(h * s)} px · ${fmt === 'jpg' ? 'JPEG' : '16-bit ' + fmt.toUpperCase()}${north ? ' · turned: the canvas grows to hold it' : ''}`;
+      $('#outSize').textContent = `${Math.round(w * s)} × ${Math.round(h * s)} px · ${o.format === 'jpg' ? 'JPEG' : '16-bit ' + o.format.toUpperCase()}${over ? ' with transparency, markings only' : ''}${north ? ' · turned: the canvas grows to hold it' : ''}`;
       const box = reg === 'view' ? vr.slice() : reg === 'feature' && selected
         ? [selected.x - w / 2, selected.y - h / 2, selected.x + w / 2, selected.y + h / 2] : [0, 0, A.width, A.height];
       schedulePreview(box, s, o);
