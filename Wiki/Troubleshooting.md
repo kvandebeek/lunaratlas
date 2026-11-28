@@ -14,7 +14,9 @@ the page and start it again.
 ## "The Moon maps could not be downloaded"
 
 The first run needs an internet connection, once, for about 145 MB (plus 530 MB at the first close-up).
-Check the connection and try again — an interrupted download is resumed, not restarted from zero.
+Check the connection and try again — an interrupted download of the Moon maps (the albedo mosaic, the
+elevation models, the mare outlines) is resumed where it stopped, not restarted from zero, and is checked
+against its known checksum when it is complete. The list of names, which USGS updates, is fetched whole.
 
 If you are behind a strict proxy or firewall, the downloads go to NASA and USGS hosts only.
 
