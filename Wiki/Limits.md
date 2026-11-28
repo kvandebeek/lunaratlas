@@ -11,23 +11,20 @@ there, LunarAtlas says it cannot place the photo.
 
 The cost is that some legitimate photos are refused.
 
-## Known: steeply oblique views of the limb
+## Long focal lengths
 
-Photos showing the Moon's edge at a grazing angle — mosaic panels or single-channel frames near the pole,
-often near the terminator too — do not locate. In the test set, 7 of 101 unedited originals were of this
-kind.
+At 3000–4000 mm and beyond, the Moon is 12 000 px or more across, and a close-up is a small piece of it.
+Two kinds of frame needed care, and both are now handled:
 
-Two things compound:
+- **A frame with the Moon's edge in it.** The edge is then only a gently curved arc, and almost all of
+  the terrain lies very close to the limb. LunarAtlas places such a frame from the arc itself, with the
+  capture time, and checks it against the terrain right up to the edge. Two 3000 mm limb panels that
+  used to be refused, one of them near the north pole, now locate in about 25 seconds.
+- **A small region of interest.** A 640 × 480 crop at 4000 mm covers less than 100 km of the Moon. Such a
+  frame is searched more finely. One that covers too little to search at all (under about 70 km across
+  at its scale) is refused with that reason.
 
-1. **The circle fit is unstable on a shallow arc.** When the visible limb is only gently curved across
-   the frame, fitting a circle to it is ill-conditioned: small noise swings the fitted centre and radius
-   wildly. LunarAtlas detects this and refuses, rather than returning nonsense.
-2. **The close-up fallback does not rescue it.** The blind search comes back with no terrain matches on
-   these frames; extreme foreshortening near the limb plus partial shadow is a harder matching problem
-   than a normal tight crop.
-
-Status: observed, not fixed. It refuses cleanly, so it is safe — but it means some good photos never
-auto-locate.
+A frame of a featureless stretch of mare can still be impossible to place, at any focal length.
 
 ## Very thin crescents without a timestamp
 

@@ -24,8 +24,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import atlas_equipment as eq  # noqa: E402
 from atlas_ephem import capture_time, ephemeris  # noqa: E402
-from atlas_geo import (DATA, R_MOON, Geometry, Reference, download, fit_correction, fit_global, load_gray, match_patches,
-                       resize, sky_to_latlon, unit)
+from atlas_geo import (DATA, PARTIAL_DISK, R_MOON, Geometry, NoUsableLimb, Reference, centre_for_radius,
+                       disk_in_frame, download, fit_correction, fit_global, fit_limb, limb_contour, load_gray,
+                       match_patches, partial_pose, resize, similarity, sky_to_latlon, unit, unresize)
 
 OPTICS_FILE = 'lunaratlas_optics.json'
 OLD_OPTICS_FILES = ('moon_atlas_optics.json',)   # the same file, written before the rename; still read
@@ -34,6 +35,11 @@ BROAD_ARCSEC = (0.1, 2.0)  # every common scale, for unknown optics: ~100 mm ref
 KNOWN_SPREAD = (0.87, 0.93, 1.0, 1.07, 1.15)   # a known setup ± 15 %: a barlow's real factor depends on its spacing
 KM_PER_ARCSEC_PER_KM = math.pi / 180 / 3600      # km on the Moon per arcsec per km of distance
 MAX_SCALE_STEP = 1.10     # unknown optics: no scale is more than ~5 % from a searched one (10 % off loses the place)
+VERIFY_RMAX = 0.97        # terrain matched out to this share of the disk radius: a long-focus frame with the limb in it
+                          # lies almost wholly beyond the full-disk fit's 0.88 (13 % of a 3000 mm limb panel is inside)
+LIMB_RADII = (1.0, 1.04, 0.96, 1.08)   # a shallow arc's fitted radius is a few % off; matches hold from 0.98 to 1.10
+COARSE_MIN_SIDE = 26      # px a close-up keeps in the coarse pass (view_template needs 24); a smaller frame gets a finer pass
+LIMB_MIN_ARC = 0.3        # a stretch of limb at least this share of the frame's long side is worth placing the frame from
 
 
 # ---------------------------------------------------------------- optics
@@ -305,11 +311,55 @@ def verify(gray, geo, relief, ref, sun, target_px=1100, fixed=True):
     gi, (sx, sy) = (gray, (1.0, 1.0)) if s >= 0.999 else resize(gray, s)
     gs = geo.resized(sx, sy)
     rr, ok = render_shaded(gs, gi.shape[1], gi.shape[0], relief, ref, sun)
-    P, L, _ = match_patches(gi, rr * 255, ok, gs, 48, 20, 36)
+    P, L, _ = match_patches(gi, rr * 255, ok, gs, 48, 20, 36, rmax=VERIFY_RMAX)
     if len(P) < 8:
         return 0, None, None
     g, res, keep = fit_affine(P, L, geo.lat0, geo.lon0) if fixed else fit_global(P, L, gs)
     return int(keep.sum()), g.resized(1 / sx, 1 / sy), float(np.sqrt((res[keep] ** 2).mean()) / s) if keep.any() else None
+
+
+def limb_pose(gray, lat0, lon0, sun, relief16, relief64, ref):
+    """A close-up with a stretch of limb in it, as every long-focus frame near the edge has: the arc gives where the
+    disk is and its size, the capture time the libration and the Sun, atlas_geo.partial_pose the turn. Each turn it
+    proposes is checked by verify() (terrain out to VERIFY_RMAX) within ±2° and over LIMB_RADII: a shallow arc fixes
+    where the limb runs far better than its curvature, and the full-disk path's check (r < 0.88 on a disk reduced to
+    1024 px) sees almost none of such a frame. Returns (matches, geometry, rms, turn score) of the best pose that
+    passes the close-up gates, else None."""
+    H, W = gray.shape
+    g0, (sx, sy) = resize(gray, 1024.0 / max(W, H))
+    try:
+        cx, cy, R, share, span = fit_limb(g0, arc=True)
+    except NoUsableLimb:
+        return None
+    # the arc's length, not its angle: at a long focus the whole frame's diagonal holds only ~20° of limb (12° on a
+    # 3000 mm panel)
+    if share < 0.1 or math.radians(span) * R < LIMB_MIN_ARC * max(g0.shape) or \
+            disk_in_frame(cx, cy, R, g0.shape[1], g0.shape[0]) >= PARTIAL_DISK:
+        return None
+    pts = limb_contour(g0)
+    pts = unresize(pts[np.abs(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - R) < 3], sx, sy)
+    c0, R0 = np.asarray(unresize((cx, cy), sx, sy)), R / math.sqrt(sx * sy)
+    inward = (c0 - pts.mean(0)) / max(np.linalg.norm(c0 - pts.mean(0)), 1e-9)
+    circles = [(r, centre_for_radius(pts, r, c0 + inward * (r - R0))) for r in (R0 * k for k in LIMB_RADII)]
+    best = None
+
+    def check(o):
+        nonlocal best
+        top = 0
+        for r, (ccx, ccy) in circles:
+            for d in (-2, -1, 0, 1, 2):
+                n, g, rms = verify(gray, Geometry(lat0, lon0, *similarity(ccx, ccy, r, o['theta'] + d, o['mirror'])),
+                                   relief64, ref, sun)
+                if n >= 15 and rms is not None and rms <= MAX_CLOSEUP_RMS_PX:
+                    top = max(top, n)
+                    if best is None or n > best[0]:
+                        best = (n, g, rms, o['score'])
+        return top
+
+    gp, (spx, spy) = resize(g0, 512.0 / max(g0.shape))
+    partial_pose(gp, (cx + 0.5) * spx - 0.5, (cy + 0.5) * spy - 0.5, R * math.sqrt(spx * spy), lat0, lon0,
+                 lambda g, w, h: render_shaded(g, w, h, relief16, ref, sun), check)
+    return best
 
 
 def km_candidates(path, optics, dist_km):
@@ -358,6 +408,11 @@ def locate_closeup(path, log=print, optics=None, when=None, any_scale=False):
     def fits(n, rms):
         return n >= 15 and rms is not None and rms <= MAX_CLOSEUP_RMS_PX
 
+    def refine(n, geo, rms):
+        """At full resolution (or 2400 px): patches against the 64 px/deg relief, affine with libration held."""
+        n2, g2, rms2 = verify(gray, geo, relief64, ref, sun, target_px=min(2400, max(H, W)))
+        return (n2, g2, rms2) if n2 >= max(15, n // 2) and fits(n2, rms2) else (n, geo, rms)
+
     def search(optics):
         """((matches, geometry, rms, hit, n candidates), None) for the best fit that passes both gates, else
         (None, why)."""
@@ -367,7 +422,18 @@ def locate_closeup(path, log=print, optics=None, when=None, any_scale=False):
         log(f"{len(kms)} candidate scales {kms[0]:.3f}–{kms[-1]:.3f} km/px "
             + (f"({optics['text']})" if optics else f"(every scale: {len(setups())} setups of yours and "
                                                      f"{BROAD_ARCSEC[0]:g}–{BROAD_ARCSEC[1]:g}″/px)"))
-        cands, geo_w = blind_search(gray, kms, lat0, lon0, sun, relief16, ref, log)
+        # a small frame (a region of interest at a long focus) that not even the coarsest scale keeps searchable at
+        # 4.8 km/px (view_template needs 24 px: 128 km across) gets a finer coarse pass, down to the work scale; a
+        # frame that one scale keeps is searched as ever (verify corrects the scale from a neighbouring one)
+        short_km = min(H, W) * kms[-1]
+        work_km = 2.4
+        if 0.9 * short_km / work_km < COARSE_MIN_SIDE:
+            return None, (f'close-up not found: the frame shows only {short_km:.0f} km of the Moon across, too little to '
+                          f'search (at least {COARSE_MIN_SIDE * work_km / 0.9:.0f} km)')
+        coarse_km = min(4.8, max(work_km, 0.9 * short_km / COARSE_MIN_SIDE))
+        if coarse_km < 4.8:
+            log(f'a small frame ({short_km:.0f} km across): coarse search at {coarse_km:.1f} km/px')
+        cands, geo_w = blind_search(gray, kms, lat0, lon0, sun, relief16, ref, log, work_km=work_km, coarse_km=coarse_km)
         best, worst = None, (0, None)
         for i, c in enumerate(cands):
             geo = solve_hit(c, geo_w)
@@ -388,13 +454,16 @@ def locate_closeup(path, log=print, optics=None, when=None, any_scale=False):
             return None, (f'close-up not found: the best position had {n} terrain matches'
                           + (f' but {rms:.1f} px rms — too poor a fit to trust' if n >= 15 and rms is not None else ''))
         n, geo, rms, c = best
-        # refine at full resolution (or 2400 px): patches against the 64 px/deg relief, affine with libration held
-        n2, g2, rms2 = verify(gray, geo, relief64, ref, sun, target_px=min(2400, max(H, W)))
-        if n2 >= max(15, n // 2) and fits(n2, rms2):
-            geo, n, rms = g2, n2, rms2
+        n, geo, rms = refine(n, geo, rms)
         return (n, geo, rms, c, len(cands)), None
 
-    found, why = search(optics)
+    hit = limb_pose(gray, lat0, lon0, sun, relief16, relief64, ref)
+    if hit is not None:
+        n, geo, rms, score = hit
+        log(f'a stretch of limb in view: placed from it, {n} terrain matches, {rms:.1f} px rms')
+        found = refine(n, geo, rms) + (dict(score=score), 1)
+    else:
+        found, why = search(optics)
     if found is None and had_optics:
         # one night's setup: a frame binned, or with another barlow, is at another scale
         log(f"{why} at the scale of {optics['text']}: trying every scale")

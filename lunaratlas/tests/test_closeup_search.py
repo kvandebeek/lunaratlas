@@ -88,8 +88,8 @@ class Choice(S.TempDir):
             with open(os.path.join(self.tmp, ac.OPTICS_FILE), 'w') as fh:
                 json.dump(optics_file, fh)
         lines = []
-        search = lambda gray, kms, *a: ([dict(km=kms[0], score=0.5, angle=0, mirror=False, hit=h) for h in hits_for(kms)], None)
-        with mock.patch.object(ac, 'load_gray', lambda p: (np.zeros((100, 200), np.float32),)), \
+        search = lambda gray, kms, *a, **k: ([dict(km=kms[0], score=0.5, angle=0, mirror=False, hit=h) for h in hits_for(kms)], None)
+        with mock.patch.object(ac, 'load_gray', lambda p: (np.zeros((1000, 2000), np.float32),)), \
              mock.patch.object(ac, 'Relief', lambda *a: None), mock.patch.object(ac, 'Reference', lambda *a: None), \
              mock.patch.object(ac, 'blind_search', search), \
              mock.patch.object(ac, 'solve_hit', lambda c, gw: FakeGeo(*c['hit'])), \

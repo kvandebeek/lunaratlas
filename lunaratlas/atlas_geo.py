@@ -397,11 +397,8 @@ def _circle3(p):
     return cx, cy, np.hypot(x1 - cx, y1 - cy)
 
 
-def fit_limb(gray, tol=1.5, arc=False):
-    """Circle through the sunlit limb. RANSAC: many contour points ON the circle and almost none
-    OUTSIDE it (the terminator always lies inside the true limb, so it cannot win).
-    Returns (cx, cy, R, share of the contour on the circle); with arc, also the angle in degrees the points on the
-    circle span (a frame with only a stretch of limb has a small share but still a long, clean arc)."""
+def limb_contour(gray):
+    """The outline of the largest sunlit area, frame edges left out: the points a limb is fitted to."""
     g = cv2.GaussianBlur(gray, (0, 0), 1.5)
     lo, top = np.percentile(g, [2, 99.5])
     if not top > lo + 1e-3 * max(abs(top), 1.0):
@@ -420,6 +417,30 @@ def fit_limb(gray, tol=1.5, arc=False):
     pts = pts[(pts[:, 0] > 2) & (pts[:, 0] < w - 3) & (pts[:, 1] > 2) & (pts[:, 1] < h - 3)]
     if len(pts) < 20:
         raise NoUsableLimb('could not find the limb (is the whole Moon, or a large part of its edge, in the image?)')
+    return pts
+
+
+def centre_for_radius(pts, R, c0):
+    """The centre of the circle of radius R through the limb points pts, starting from c0. A shallow arc fixes where
+    the limb runs but hardly its curvature; with the radius given, the centre is well determined."""
+    c = np.asarray(c0, float)
+    for _ in range(30):
+        d = pts - c
+        r = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)
+        step = np.linalg.lstsq(-d / r[:, None], r - R, rcond=None)[0]
+        c = c - step
+        if math.hypot(*step) < 1e-3:
+            break
+    return c
+
+
+def fit_limb(gray, tol=1.5, arc=False):
+    """Circle through the sunlit limb. RANSAC: many contour points ON the circle and almost none
+    OUTSIDE it (the terminator always lies inside the true limb, so it cannot win).
+    Returns (cx, cy, R, share of the contour on the circle); with arc, also the angle in degrees the points on the
+    circle span (a frame with only a stretch of limb has a small share but still a long, clean arc)."""
+    pts = limb_contour(gray)
+    h, w = gray.shape
     rng = np.random.default_rng(1)
     cx, cy, R = _circle3(pts[rng.integers(0, len(pts), (3000, 3))])
     good = np.isfinite(R) & (R > 0.03 * max(h, w)) & (R < 1.5 * max(h, w))      # a small Moon in a wide frame too
@@ -575,8 +596,8 @@ def partial_pose(img, cx, cy, R, lat0, lon0, render, verify, n_verify=6):
     return o
 
 
-def usable_centres(img, ok, geo, patch, search, step, target=300):
-    """Patch centres on the sunlit, reference-covered disk (r < 0.88), on a grid whose step shrinks
+def usable_centres(img, ok, geo, patch, search, step, target=300, rmax=0.88):
+    """Patch centres on the sunlit, reference-covered disk (r < rmax), on a grid whose step shrinks
     (down to patch / 2) until about `target` centres fit: a crescent holds a tenth of a full disk's
     patches on the full-disk grid (measured: 11 at a 4096 px disk), too few to fit the pose."""
     h, w = img.shape
@@ -596,7 +617,7 @@ def usable_centres(img, ok, geo, patch, search, step, target=300):
         ys, xs = np.mgrid[half + S:h - half - S:st, half + S:w - half - S:st]
         ys, xs = ys.ravel(), xs.ravel()
         sx, sy = geo.to_sky(xs.astype(float), ys.astype(float))
-        keep = (np.hypot(sx, sy) <= 0.88) & okw[ys, xs]
+        keep = (np.hypot(sx, sy) <= rmax) & okw[ys, xs]
         return xs[keep], ys[keep], lit[ys[keep], xs[keep]]
 
     # the sunlit test only sets the step: dim terrain near the terminator still matches (on the 25 Sep mosaic
@@ -611,12 +632,13 @@ def usable_centres(img, ok, geo, patch, search, step, target=300):
     return xs, ys
 
 
-def match_patches(img, rr, ok, geo, patch, search, step):
-    """NCC patch matching image -> rendered reference: image xy <-> lat/lon pairs."""
+def match_patches(img, rr, ok, geo, patch, search, step, rmax=0.88):
+    """NCC patch matching image -> rendered reference: image xy <-> lat/lon pairs (patch centres within rmax of the
+    disk's radius)."""
     a, b = _highpass(img, patch / 4), _highpass(rr, patch / 4)
     half, S = patch // 2, search
     pts, lls, scores = [], [], []
-    for xc, yc in zip(*usable_centres(img, ok, geo, patch, search, step)):
+    for xc, yc in zip(*usable_centres(img, ok, geo, patch, search, step, rmax=rmax)):
         xc, yc = int(xc), int(yc)
         tpl = a[yc - half:yc + half, xc - half:xc + half]
         if tpl.std() < 1e-3:
