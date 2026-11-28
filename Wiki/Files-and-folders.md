@@ -10,6 +10,8 @@ Where LunarAtlas puts things, so you can find them, back them up, or delete them
 
 When you drop a photo on the app, a **copy** lands here. Your original is never touched or moved.
 (A web page is handed a file's contents, not its path, so there is no way for the app to work in place.)
+The one exception is a photo handed over by LunarMosaic: that one is opened where it is, so its sidecar
+and exports go beside it, in LunarMosaic's folder.
 
 Each photo here is joined by:
 
@@ -19,6 +21,7 @@ Each photo here is joined by:
 | `NAME.tif.atlas.json` | Its position on the Moon, the quality of the fit, and all your viewer edits. |
 | `NAME_atlas.tif` | An export of the whole picture. |
 | `NAME_atlas_Copernicus.jpg` | An export around a feature. |
+| `NAME_atlas.tif.export.json` | Beside each export: what it was made from, so `batch --skip-existing` can tell whether it is still current. Safe to delete; the next such batch makes the export again. |
 
 The sidecar is small, plain JSON, and safe to delete — you lose your edits and the photo has to be
 located again. Keep the two together when you move a photo, and the app and the command line will both
@@ -76,5 +79,10 @@ Everything above is on your own computer.
   never written into an exported image, its metadata, or the info block. "Use my location" rounds it to
   0.1°, about 10 km.
 - Nothing about your photos, your account or your usage is sent anywhere. The only network traffic
-  LunarAtlas ever makes is downloading the reference data listed above, from NASA and USGS, each file
-  checked against a known SHA-256 and fetched only from an explicit list of allowed hosts.
+  LunarAtlas makes is downloading, and only from an explicit list of allowed hosts:
+  - the maps (LROC albedo, LOLA elevation) from NASA's archives, each file checked against a known
+    SHA-256;
+  - the IAU nomenclature from USGS. USGS updates it, so it has no fixed checksum; it is checked for size
+    and for being a valid archive with the expected table;
+  - only if you ask for a font that is not bundled (`--font` or `LUNARATLAS_FONT`): that font's files from
+    Google Fonts on GitHub.

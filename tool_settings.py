@@ -50,8 +50,9 @@ SPECS = [
         S('LUNARATLAS_LETTERED', 'bool', True, 'lettered satellite craters (Copernicus A, …)'),
         S('LUNARATLAS_LANDING', 'bool', True, 'landing sites'),
         S('LUNARATLAS_GRID', 'bool', True, 'lat/lon grid in exports'),
-        S('LUNARATLAS_COLOURS', 'colours', '', 'name colour per layer, e.g. area=#ff967d,landing=#8fd8ec; a layer left '
-          'out keeps the cream of the others (also the viewer\'s starting colours)', choices=LAYER_NAMES),
+        S('LUNARATLAS_COLOURS', 'colours', '', 'name colour per layer, in quotes because # starts a comment, e.g. '
+          'LUNARATLAS_COLOURS="area=#ff967d,landing=#8fd8ec"; a layer left out keeps the cream of the others (also the '
+          'viewer\'s starting colours)', choices=LAYER_NAMES),
         S('LUNARATLAS_DRAWINGS', 'bool', True, "the viewer's drawings and measurements in exports"),
         S('LUNARATLAS_INFO', 'bool', True, 'info block (date, optics, scale bar, N/E arrows) in exports'),
         S('LUNARATLAS_JPEG_QUALITY', 'int', 92, 'JPEG quality', 0, 100, typical='85–95'),

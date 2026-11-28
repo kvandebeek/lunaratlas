@@ -597,10 +597,17 @@ const J = {
     await b.click('[name=fmt][value=tiff]');
     await b.click('#xNorth');
     await ok(await b.js(`document.querySelector('[name=reg][value=view]').disabled`), 'North up switches "Current view" off (its box counts pixels of the picture as it was taken)');
-    await ok(/turned/.test(await b.text('#outSize')), 'and the size line says the canvas grows');
+    const said = await b.text('#outSize');
+    await ok(/turned/.test(said), 'and the size line says the picture is turned');
     await b.click('#xGo');
     const d3 = await exported(b, 'tiff?');
     await ok(/Written: .*\.tiff?/.test(d3), `a close-up around ${p.n} exports as TIFF ("${d3}")`);
+    // the Output line is the size the export really wrote, turned and cut to the picture included
+    const st3 = await b.js(`fetch('/export/status').then((r) => r.json())`);
+    const wrote = ((st3.lines || []).find((l) => /view: x/.test(l)) || '').match(/-> (\d+) x (\d+) px output/);
+    const shown = said.match(/^(\d+) × (\d+) px/);
+    await ok(!!wrote && !!shown && wrote[1] === shown[1] && wrote[2] === shown[2],
+      `the Output line (${shown && shown[0]}) is the size written (${wrote && wrote[0]})`);
     await b.click('#xCancel');
     await ok(await b.js(`document.getElementById('export').hidden`), 'Close closes the dialog');
   },

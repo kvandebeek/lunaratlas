@@ -59,7 +59,7 @@ Measured on 2026-09-28 with the lit-relief reference, via `experiments/quality/b
 | 23 Sep | 353 | 0.58 px |
 | 22 Sep | 464 | 0.62 px |
 
-On the 200-megapixel mosaic that is 621 terrain matches at 1.56 px RMS — **0.43 km** on the Moon.
+On the 200-megapixel mosaic that is 620 terrain matches at 1.55 px RMS — **0.43 km** on the Moon.
 
 Across a batch of 590+ test files, including about 38 folders of deliberately damaged variants, there
 were **zero** cases of "solved, but more than 1° from the truth". When LunarAtlas is unsure, it refuses.
@@ -79,7 +79,7 @@ about a photo.
 | `atlas_closeup.py` | Close-ups: optics, the lit LOLA reference, the blind search. |
 | `atlas_ephem.py` | Ephemeris (Meeus): libration, subsolar point, Earth–Moon distance. |
 | `atlas_quality.py` | The quality gate's measures and verdict. |
-| `atlas_names.py` | The IAU nomenclature (9087 features) and landing sites. |
+| `atlas_names.py` | The IAU nomenclature (9087 features in the current download) and landing sites. |
 | `atlas_render.py` | Label layout, drawing, the grid, the info block. |
 | `atlas_view.py`, `viewer/` | The viewer and editor. |
 | `atlas_app.py` | The launcher. |

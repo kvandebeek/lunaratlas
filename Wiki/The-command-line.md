@@ -50,7 +50,7 @@ The result is saved beside the photo as `IMAGE.atlas.json`, and every later comm
 ## export
 
 ```
-export IMAGE [-o FILE] [--format tiff|png|jpg] [options]
+export IMAGE [-o FILE] [--format tiff|png|jpg] [--time UTC] [options]
 ```
 
 **How much, and how big**
@@ -79,25 +79,32 @@ export IMAGE [-o FILE] [--format tiff|png|jpg] [options]
 | `--quality Q` | JPEG quality (default 92). |
 | `--force` | Export despite the quality check. |
 | `--overwrite` | With `-o`: replace a file that is already there. The default name is always replaced. |
+| `--time YYYY-MM-DDTHH:MM` | The capture time in UTC, for a file whose name has none — used if the photo must be located first. |
 
 Every on/off option has both forms, for example `--rims` / `--no-rims`, so you can override a `.env`
 default from the command line.
 
-Your viewer edits — hidden names, moved names, colours, drawings, measurements — are used automatically.
+Your viewer edits are used automatically: hidden names, moved names, the colour and size of single names,
+layer colours, the font, drawings and measurements. The viewer's display settings are not: which layers
+are on, night side, detail, label size, grid and outlines come from the options above and `.env`.
 
 ## batch
 
 ```
-batch FOLDER [-r] [--skip-existing] [--locate-only] [any export option]
+batch FOLDER [-r] [--skip-existing] [--locate-only] [export options]
 ```
 
 Locates (when needed) and exports every TIFF, PNG and JPEG in the folder, in name order. `-r` includes
-sub-folders. Hidden files and earlier exports (`IMAGE_atlas….ext`) are skipped.
+sub-folders. Hidden files and earlier exports (`IMAGE_atlas….ext`) are skipped. Every export option
+works except `-o` (each photo gets its default name) and `--time` (each photo's time comes from its name).
 
 One photo that cannot be done — damaged, refused, no limb and no time — is reported and the rest carry
 on. A table at the end lists every photo's result, and the exit status is 1 if any failed.
 
-`--skip-existing` leaves alone photos whose export is already there and not older than the source.
+`--skip-existing` leaves a photo alone when its export is still current: the same photo, the same viewer
+edits and the same effective options (including `.env` defaults) as last time. That is recorded in a small
+`EXPORT.export.json` beside each export; without it, or if the export file was changed since, the photo is
+exported again. With `--locate-only`, it leaves alone photos that are already positioned.
 
 ```sh
 python3 $A batch ~/Pictures/session --max-size 2400 --format jpg --skip-existing
@@ -136,7 +143,7 @@ Starts a local server on 127.0.0.1 and opens the page. `--no-open` prints the ad
 ## app
 
 ```
-app [--port PORT] [--no-open] [--folder FOLDER] [--no-window] [--idle-exit SECONDS]
+app [--port PORT] [--no-open] [--folder FOLDER] [--no-window] [--idle-exit SECONDS] [--ingest IMAGE]
 ```
 
 The launcher — what the packaged app runs. `--folder` changes the work folder (default
@@ -144,7 +151,11 @@ The launcher — what the packaged app runs. `--folder` changes the work folder 
 its own; `--no-window` forces the browser, and `--idle-exit SECONDS` then stops it that long after the
 last page was closed.
 
-Starting it twice brings the running one forward instead of starting a second.
+`--ingest IMAGE` opens a photo handed over by another local app (LunarMosaic) where it is, without copying
+it to the work folder, so its sidecar and exports stay beside it.
+
+Starting it twice brings the running one forward instead of starting a second; with `--ingest`, the running
+one opens the photo.
 
 ## Settings and precedence
 
@@ -154,4 +165,5 @@ Options can be given defaults in a `.env` file; see [Settings reference](Setting
 command-line option  >  environment variable  >  .env  >  built-in default
 ```
 
-`--help` on any command shows the value actually in effect.
+`--help` on `export`, `batch`, `view` and `app` shows the value actually in effect for each option that
+has a setting.

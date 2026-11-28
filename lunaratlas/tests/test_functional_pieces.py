@@ -189,7 +189,10 @@ class ExportOptions(S.TempDir, unittest.TestCase):
         b = self.args(scale='max', max_size=2000)
         self.assertEqual(b[b.index('--max-size') + 1], '2000')
         self.assertNotIn('--scale', self.args(), 'no scale means 1:1, not a flag')
-        self.assertNotIn('--max-size', self.args(scale='half'), 'the two are not sent together')
+        half = self.args(scale='half')
+        self.assertEqual(half[half.index('--max-size') + 1], '100000',
+                         '1:2 is half size even when a smaller LUNARATLAS_MAX_SIZE is set in the environment')
+        self.assertNotIn('--scale', self.args(scale='max', max_size=2000), 'longest side is not also halved')
         self.assertIn('--max-size', self.args())
         self.assertEqual(self.args()[self.args().index('--max-size') + 1], '100000',
                          "full size neutralizes a nonzero LUNARATLAS_MAX_SIZE in the environment (BUG-01)")

@@ -22,8 +22,11 @@ command line reads exactly the same file. See [Close-ups and your equipment](Clo
 
 ## Export defaults: `.env`
 
-Create a `.env` in the repository root. `.env.example` lists every key with its default, and is generated
-from the single declaration of each setting, so its documented ranges are the ones actually enforced:
+`.env` lives in the repository root when you run from a checkout. The packaged app reads it from its
+data folder instead — `~/Library/Application Support/LunarAtlas` on macOS,
+`%LOCALAPPDATA%\LunarAtlas\Data` on Windows, `~/.local/share/lunaratlas` on Linux (see
+[Files and folders](Files-and-folders)). `.env.example` lists every key with its default, and is generated from the single declaration
+of each setting, so its documented ranges are the ones actually enforced:
 
 ```sh
 python3 tool_settings.py --example     # regenerate .env.example
@@ -46,7 +49,7 @@ python3 tool_settings.py --check       # the value in effect for every setting, 
 | `LUNARATLAS_LETTERED` | `1` | Lettered satellite craters (Copernicus A, …). |
 | `LUNARATLAS_LANDING` | `1` | Landing sites. |
 | `LUNARATLAS_GRID` | `1` | Lat/lon grid in exports. |
-| `LUNARATLAS_COLOURS` | (empty) | Name colour per layer, e.g. `area=#ff967d,landing=#8fd8ec`. Layers: area, crater, lettered, relief, landing; one left out stays cream. Also the viewer's starting colours. |
+| `LUNARATLAS_COLOURS` | (empty) | Name colour per layer, e.g. `LUNARATLAS_COLOURS="area=#ff967d,landing=#8fd8ec"`. Keep the quotes: without them `#` starts a comment and the setting is refused. Layers: area, crater, lettered, relief, landing; one left out stays cream. Also the viewer's starting colours. |
 | `LUNARATLAS_DRAWINGS` | `1` | Your viewer drawings and measurements in exports. |
 | `LUNARATLAS_INFO` | `1` | Info block: date, optics, scale bar, N/E arrows. |
 | `LUNARATLAS_JPEG_QUALITY` | `92` | JPEG quality. 0–100; 85–95 is typical. |
@@ -79,7 +82,8 @@ choice is saved with the photo and wins over `LUNARATLAS_COLOURS`; a colour give
 command-line option  >  environment variable  >  .env  >  built-in default
 ```
 
-`--help` on any command shows the value in effect, not just the built-in default.
+`--help` on `export`, `batch`, `view` and `app` shows the value in effect for each option that has a
+setting, not just the built-in default. (`locate`, `info` and `find` have no settings.)
 
 On/off settings have both forms on the command line (`--rims` / `--no-rims`), so a `.env` default can
 always be overridden either way.

@@ -14,9 +14,11 @@ the page and start it again.
 ## "The Moon maps could not be downloaded"
 
 The first run needs an internet connection, once, for about 145 MB (plus 530 MB at the first close-up).
-Check the connection and try again — an interrupted download is resumed, not restarted from zero.
+Check the connection and try again. A download that was interrupted starts again from the beginning;
+the maps that had already finished are kept.
 
-If you are behind a strict proxy or firewall, the downloads go to NASA and USGS hosts only.
+If you are behind a strict proxy or firewall, the maps and names come from NASA and USGS hosts only
+(plus GitHub, if you asked for a font that is not bundled); see [Files and folders](Files-and-folders).
 
 ## "The Moon could not be found in this photo"
 
@@ -66,7 +68,8 @@ to search.
 
 ## An export did not appear
 
-- Exports go to `Pictures/LunarAtlas`, beside the copy of the photo, not beside your original.
+- Exports go beside the photo LunarAtlas has open: usually the copy in `Pictures/LunarAtlas`, not your
+  original. A photo handed over by LunarMosaic is opened in place, so its export is in LunarMosaic's folder.
 - If your drawings could not be saved, the export refuses to start and says so, rather than exporting
   something that does not match what you see.
 

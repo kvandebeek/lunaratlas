@@ -7,7 +7,7 @@ missions that mapped the Moon and the people who published the results openly.
 
 | What | Who | Used for |
 |---|---|---|
-| **Gazetteer of Planetary Nomenclature** | USGS Astrogeology / IAU | Every name, its position, its class and its diameter. 9087 lunar features. |
+| **Gazetteer of Planetary Nomenclature** | USGS Astrogeology / IAU | Every name, its position, its class and its diameter. 9087 lunar features in the current download; USGS updates the list. |
 | **LROC WAC empirically normalized 643 nm mosaic** | NASA / GSFC / Arizona State University | The albedo map: what the Moon reflects, independent of lighting. |
 | **LOLA gridded elevation, LDEM 16 and 64 px/degree** | NASA / GSFC | The shape of the Moon, lit from where the Sun actually was, which is what your photo is matched against. |
 

@@ -18,7 +18,8 @@ Four areas:
 |---|---|
 | Drag | Pan |
 | Scroll / pinch | Zoom at the pointer |
-| `+` / `-` | Zoom in / out |
+| Double-click / ⇧ double-click | Zoom in / out at the pointer (with the pan tool) |
+| `+` (or `=`) / `-` | Zoom in / out |
 | `F` | Fit the whole picture |
 | `1` | Actual pixels, 1:1 |
 
@@ -42,17 +43,20 @@ Press `/` or click the search box and start typing. It searches all the names in
 
 ![Searching for a name](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-search.jpg)
 
-Pick a result and the viewer flies there and selects it.
+Pick a result and the viewer flies there and selects it. From the keyboard: `↓` and `↑` move through the
+results, `Enter` picks one, and `Esc` closes the list.
 
 ## Clicking a name
 
 ![A feature card](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-feature-card.jpg)
 
-Clicking a name selects the feature, outlines it, and opens a card with what the gazetteer knows about
-it: its kind, diameter, position, and where that is in your picture.
+Clicking a name selects the feature and opens a card with what the gazetteer knows about it: its kind,
+diameter, position, and where that is in your picture, plus who or what it is named after and a link to
+its IAU page when the gazetteer has them. A crater is outlined along its rim; any other feature gets a
+small ring at its centre.
 
 To pick **several** names at once, hold ⌥ (Alt on Windows and Linux) and click them, or ⌥-drag a box
-around an area. `Delete` (or the Hide button) hides them all in one step, which you can undo. `Esc`
+around an area. `Delete` or `Backspace` (or the Hide button) hides them all in one step, which you can undo. `Esc`
 clears the selection.
 
 ## Measuring
@@ -74,7 +78,7 @@ drawn into exports.
 | `C` | Circle |
 | `E` | Ellipse |
 | `R` | Rectangle |
-| `O` | Outline — click points, double-click to close |
+| `O` | Outline — click points, double-click or press `Enter` to close |
 | `T` | Text |
 | `A` | Arrow |
 
@@ -82,8 +86,11 @@ Draw an arrow and a panel opens beside it, offering the names nearby as ready-ma
 
 ![Annotating with an arrow](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-annotate.jpg)
 
-Everything you draw can be moved (drag it) and reshaped (drag its square handles), recoloured, resized,
-and made dashed. `⌘Z` / `Ctrl+Z` undoes, `⇧⌘Z` redoes.
+Everything you draw can be moved (drag it), reshaped (drag its square handles) and recoloured. Shapes,
+arrows and text can also be resized and given their own font; shapes and arrows can be made dashed.
+A measurement has a colour only. `Delete` or `Backspace` removes the drawing you are editing.
+
+`⌘Z` / `Ctrl+Z` undoes. `⇧⌘Z` / `Ctrl+Shift+Z` redoes, and so do `⌘Y` / `Ctrl+Y`.
 
 ## Moving a name out of the way
 
@@ -132,7 +139,13 @@ and without annotation.
 
 Everything — hidden names, moved names, colours, drawings, measurements, the layer switches — is saved
 automatically a moment after each change, in a small `IMAGE.atlas.json` file beside the photo. It
-survives closing the app, and the command-line `export` uses exactly the same edits.
+survives closing the app, and the viewer opens the photo again as you left it.
+
+The **Export** button uses all of it. The command-line `export` uses your edits to the picture: hidden
+names, moved names, the colour and size of single names, layer colours, the font, and your drawings and
+measurements. It does not take over the viewer's display settings — which layers are on, night side,
+**Detail**, **Label size**, the grid and the crater outlines. Those come from its own options and `.env`
+(see [The command line](The-command-line)).
 
 The status bar says *saved* when it has been written. If a save ever fails, an export will refuse to
 start and tell you why, rather than quietly exporting the wrong thing.

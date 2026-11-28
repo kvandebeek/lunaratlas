@@ -752,21 +752,32 @@ def cmd_app(a):
         ingest=a.ingest)
 
 
+class SettingsHelp(argparse.ArgumentDefaultsHelpFormatter):
+    """--help shows the value in effect (a .env or environment setting included) after each option that has one;
+    an option with no default of its own (None) says in its own words what decides it, never "(default: None)"."""
+
+    def _get_help_string(self, action):
+        return action.help if action.default is None else super()._get_help_string(action)
+
+
 def add_export_options(s, output=True):
     """The options that shape an export: shared by export and batch."""
     if output:
         s.add_argument('-o', '--output', help='output file (default IMAGE_atlas[_NAME].EXT)')
-    s.add_argument('--format', choices=['tiff', 'png', 'jpg'], help='tiff/png are 16-bit; default from -o, else tiff')
+    s.add_argument('--format', choices=['tiff', 'png', 'jpg'],
+                   help=f"tiff/png are 16-bit (default: from -o, else {ts.get('LUNARATLAS_FORMAT')})")
     s.add_argument('--scale', type=float, help='output scale, at most 1 (never upscaled)')
     s.add_argument('--max-size', type=int, default=ts.get('LUNARATLAS_MAX_SIZE') or None, help='longest output side in px (never upscaled)')
     s.add_argument('--region', help='x,y,w,h in source px')
     s.add_argument('--around', metavar='NAME', help='centre the view on a named feature')
     s.add_argument('--size', default=ts.get('LUNARATLAS_AROUND_SIZE'), help='view size in source px for --around')
     s.add_argument('--min-size', type=float, default=ts.get('LUNARATLAS_MIN_SIZE', 24.0, float), help='smallest crater (apparent diameter, output px) that gets a name')
-    s.add_argument('--font', help=f'IBM Plex Sans, "Source Sans 3", Roboto (bundled) or any Google Fonts family (default: the viewer\'s choice, else {DEFAULT_FONT})')
+    s.add_argument('--font', help=f'IBM Plex Sans, "Source Sans 3", Roboto (bundled) or any Google Fonts family '
+                                  f'(default: the viewer\'s choice, else {ts.get("LUNARATLAS_FONT") or DEFAULT_FONT})')
     s.add_argument('--font-scale', type=float, default=ts.get('LUNARATLAS_FONT_SCALE', 1.0, float), help='label size factor')
     s.add_argument('--night', choices=['hide', 'dim', 'show'], default=ts.get('LUNARATLAS_NIGHT', 'hide'), help='names on the unlit side')
-    s.add_argument('--layers', metavar='LIST', help=f"which names: comma list of {','.join(LAYERS)}, or none (default all)")
+    s.add_argument('--layers', metavar='LIST', help=f"which names: comma list of {','.join(LAYERS)}, or none "
+                                                    f"(default: {','.join(ts.get('LUNARATLAS_LAYERS')) or 'none'})")
     s.add_argument('--rims', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_RIMS'), help='crater outlines')
     s.add_argument('--lettered', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_LETTERED'), help='lettered satellite craters (Copernicus A, ...)')
     s.add_argument('--landing', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_LANDING'), help='landing sites')
@@ -809,14 +820,15 @@ def main(argv=None):
     out.add_argument('--json', action='store_true', help='the answers as JSON')
     out.add_argument('--csv', action='store_true', help='the answers as CSV, one row per name')
     s.set_defaults(fn=cmd_find)
-    s = sub.add_parser('view', help='open the image in the browser viewer and editor')
+    s = sub.add_parser('view', help='open the image in the browser viewer and editor', formatter_class=SettingsHelp)
     s.add_argument('image')
     s.add_argument('--port', type=int, default=ts.get('LUNARATLAS_VIEW_PORT', 8766, int), help='first port to try (the next free one is used)')
     s.add_argument('--open', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_VIEW_OPEN'), help='open the browser')
     s.add_argument('--force', action='store_true', help='view even if the quality gate refuses the image')
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
     s.set_defaults(fn=cmd_view)
-    s = sub.add_parser('app', help='browser launcher: pick an image, locate it, view and export it')
+    s = sub.add_parser('app', help='browser launcher: pick an image, locate it, view and export it',
+                       formatter_class=SettingsHelp)
     s.add_argument('--port', type=int, default=ts.get('LUNARATLAS_VIEW_PORT', 8766, int), help='first port to try (the next free one is used)')
     s.add_argument('--open', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_VIEW_OPEN'), help='open the browser')
     s.add_argument('--folder', help='work folder for the images and their exports (default ~/Pictures/LunarAtlas)')
@@ -827,16 +839,16 @@ def main(argv=None):
     s.add_argument('--ingest', metavar='IMAGE', help='open an image supplied by another local Lunar app; keep its original folder')
     s.set_defaults(fn=cmd_app)
     s = sub.add_parser('export', help='labelled image: 16-bit TIFF / 16-bit PNG / JPEG',
-                       formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+                       formatter_class=SettingsHelp)
     s.add_argument('image')
     add_export_options(s)
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
     s.set_defaults(fn=cmd_export)
     s = sub.add_parser('batch', help='locate and export every photo in a folder',
-                       formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+                       formatter_class=SettingsHelp)
     s.add_argument('folder')
     s.add_argument('-r', '--recursive', action='store_true', help='the sub-folders too')
-    s.add_argument('--skip-existing', action='store_true', help='leave a photo alone whose export is already there and not older')
+    s.add_argument('--skip-existing', action='store_true', help='leave a photo alone whose export is still current (same photo, edits and options); with --locate-only, one that is already positioned')
     s.add_argument('--locate-only', action='store_true', help='only position the photos (their .atlas.json), no export')
     add_export_options(s, output=False)
     s.set_defaults(fn=cmd_batch, time=None)

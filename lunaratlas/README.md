@@ -10,7 +10,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `atlas_equipment.py`, `viewer/settings.html`, `viewer/cameras.json` | The equipment and observing site (`equipment.json`), the Settings page and the camera list. |
 | `atlas_ephem.py` | Ephemeris (Meeus) from the SharpCap UTC time: libration, subsolar point, Earth–Moon distance. |
 | `atlas_quality.py` | The quality gate's measures and verdict; limits in `data/quality_thresholds.json`. |
-| `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
+| `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. The count is of the current download: USGS updates the list. |
 | `atlas_render.py` | Label layout and drawing, lat/lon grid, the viewer's drawings, and the info block. |
 | `atlas_view.py`, `viewer/` | `view`: the local browser viewer and editor. |
 | `atlas_app.py`, `viewer/app.html` | `app`: the browser launcher (pick a photo, locate, view, export), also what the packaged app runs. |
@@ -68,10 +68,10 @@ Measured on 5 of the user's close-ups and one close-up mosaic: all found correct
 
 ## Settings
 
-Per-machine settings live in `.env` in the repository root, which is not committed; `.env.example` lists every key with its default. The same file serves lunaratlas, lunar_finish and mosaic_builder.
+Per-machine settings live in `.env` in the repository root (the packaged app: in its data folder, see the Wiki's Files and folders), which is not committed; `.env.example` lists every key with its default. The same file serves lunaratlas, lunar_finish and mosaic_builder.
 - **lunaratlas:** export defaults (font, detail level, label size, night side, JPEG quality) and the viewer port. The equipment and the observing site are not here: see "Close-ups without a limb".
 
-Command-line options override `.env`; environment variables of the same name override the file; `--help` shows the value in effect. All 53 settings are declared once in `tool_settings.py`, with their type, default and range. A `.env` saved by Windows as UTF-8 with a byte-order mark is read correctly. `.env.example` is generated from there (`python3 tool_settings.py --example`), so its documented ranges are the enforced ones. `python3 tool_settings.py --check` shows the value in effect for every setting and reports out-of-range values and unknown keys, which fall back to the default. On/off settings have both forms on the command line, for example `--rims` / `--no-rims`.
+Command-line options override `.env`; environment variables of the same name override the file; `--help` on export, batch, view and app shows the value in effect. All 53 settings are declared once in `tool_settings.py`, with their type, default and range. A `.env` saved by Windows as UTF-8 with a byte-order mark is read correctly. `.env.example` is generated from there (`python3 tool_settings.py --example`), so its documented ranges are the enforced ones. `python3 tool_settings.py --check` shows the value in effect for every setting and reports out-of-range values and unknown keys, which fall back to the default. On/off settings have both forms on the command line, for example `--rims` / `--no-rims`.
 
 ## Export
 
@@ -93,10 +93,10 @@ Files are written through a temporary file: an export that is stopped never leav
 ### Several photos: `batch`
 
 ```sh
-python3 lunaratlas.py batch FOLDER [-r] [--skip-existing] [--locate-only] [any export option]
+python3 lunaratlas.py batch FOLDER [-r] [--skip-existing] [--locate-only] [export options except -o and --time]
 ```
 
-Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is already there and not older. Each photo uses its own viewer edits.
+Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is still current: `OUTPUT.export.json` beside each export records a fingerprint of the photo, its sidecar (edits included) and the effective options, and the export file's own signature; with `--locate-only`, photos already positioned. Each photo uses its own viewer edits.
 
 ### Finding features: `find`
 
@@ -107,7 +107,7 @@ Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name
 With a capture time (name or `--time`), `info` prints the phase (`first quarter, 51 % of the disk lit`), the phase angle, where the Sun is overhead, the colongitude and the Earth–Moon distance. The export's info block and the viewer's top bar show the phase too (the viewer's tooltip has the Sun and colongitude). They use the observing site of your settings for the parallax.
 
 Exports include:
-- the names, in one colour, with maria in larger spaced capitals, IBM Plex Sans and a soft shadow;
+- the names, in the default colour or the layer's or name's own, with maria in larger spaced capitals, IBM Plex Sans and a soft shadow;
 - crater outlines;
 - the lat/lon grid, labelled along the equator and the central meridian;
 - the drawings and measurements made in the viewer;
@@ -142,6 +142,7 @@ locate (with its log on the page), then the viewer on the same server, with its 
 image", goes back.
 - **Work folder:** a browser gives the page a file's contents, not its path, so the photo is copied into
   `~/Pictures/LunarAtlas` (or `~/LunarAtlas`; `--folder` to change). Its sidecar and exports land next to the copy.
+  `--ingest IMAGE` (LunarMosaic's handoff) is the exception: that image is opened in place, and its sidecar and exports stay beside it.
   The same photo again (the same bytes, not just the same name and size) is recognised and opens at once; a different photo of the same name gets a copy of its own (`NAME (2).tif`) and the earlier one is left alone. Earlier photos are listed on the page.
 - **Capture time:** when the name has no SharpCap/WinJUPOS time, the page asks for it (local time; optional for full
   disks, needed for close-ups) and puts it in front of the copy's name, so every later step finds it.

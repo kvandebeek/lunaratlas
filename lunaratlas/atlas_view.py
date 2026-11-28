@@ -30,8 +30,8 @@ from urllib.parse import parse_qs, unquote, urlencode
 import cv2
 import numpy as np
 
-from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, resolve_sidecar, sidecar_path,
-                       sky_to_latlon, unit, write_json_atomic)
+from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, north_up_matrix, resolve_sidecar,
+                       sidecar_path, sky_to_latlon, unit, write_json_atomic)
 from atlas_names import load_features
 from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
                          self_command, temp_beside, user_dir)
@@ -416,6 +416,8 @@ def page_data(image, load_raw, geo, side, levels, log):
                 quality=side.get('quality', {}), gate=(side.get('quality_gate') or {}).get('line'),
                 globe=2 * geo.radius_px > 1.15 * max(W, H),      # a close-up: the Moon is far bigger than the
                 features=rows, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
+                # the turn "north up" makes (atlas_geo.north_up): the export dialog works out the turned size from it
+                north=[[round(float(v), 9) for v in row] for row in north_up_matrix(geo)[0]],
                 defaults=export_defaults())
                 # frame, so there is a real globe to zoom out onto (see Session.disk)
 
@@ -593,16 +595,17 @@ def export_command(image, o):
         if o.get('region') == 'view':
             raise ValueError('north up needs the whole image or a feature, not the current view')
         args.append('--north-up')
-    if o.get('scale') == 'half':
-        args += ['--scale', '0.5']
-    elif o.get('scale') == 'max':
+    if o.get('scale') == 'max':
         args += ['--max-size', str(max(1, int(float(o.get('max_size', 4096)))))]
     else:
-        # "Full size" chosen explicitly: unlike the environment/.env default, '--max-size' on the command line has
+        if o.get('scale') == 'half':
+            args += ['--scale', '0.5']
+        # "Full size" or "half size" chosen explicitly: unlike the environment/.env default, '--max-size' on the command line has
         # no "uncapped" sentinel (0 fails cmd_export's own "--max-size must be at least 1 px" check), so a large
         # value within tool_settings' own LUNARATLAS_MAX_SIZE range (0-100000) is sent instead -- bigger than any
         # real capture, so it never actually caps, but it does override a nonzero environment/.env value that
-        # would otherwise silently shrink an export the dialog says is full size (bugs-overview BUG-01)
+        # would otherwise silently shrink an export the dialog says is full size (bugs-overview BUG-01) -- or, for
+        # 1:2, shrink it below the half size the dialog shows, since cmd_export takes the smaller of the two
         args += ['--max-size', '100000']
     # Every one of these is a choice the dialog makes explicitly, with its own default (bugs-overview BUG-01): an
     # export must carry out that choice as given, not fall back onto whatever the environment/.env happens to say

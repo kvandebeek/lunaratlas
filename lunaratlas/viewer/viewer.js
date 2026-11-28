@@ -252,6 +252,8 @@
   }
   const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  // Python's round(): halves go to the even neighbour, so a size worked out here is the one the export writes
+  const pyRound = (v) => { const f = Math.floor(v), d = v - f; return d > 0.5 || (d === 0.5 && f % 2 !== 0) ? f + 1 : f; };
   function layout() {
     const cell = 4, gw = Math.ceil(VW / cell) + 2, gh = Math.ceil(VH / cell) + 2, occ = new Uint8Array(gw * gh);
     const block = (x0, y0, x1, y1) => {
@@ -1189,18 +1191,42 @@
       viewRadio.disabled = north;                  // the view's box counts pixels of the picture as it was taken
       if (north && viewRadio.checked) el.querySelector('[name=reg][value=all]').checked = true;
       const reg = el.querySelector('[name=reg]:checked').value, sc = el.querySelector('[name=sc]:checked').value, fmt = el.querySelector('[name=fmt]:checked').value;
-      let w = A.width, h = A.height;
+      let w = A.width, h = A.height, W = A.width, H = A.height, cx = W / 2, cy = H / 2;
+      const M = north && Array.isArray(A.north) ? A.north : null;
+      if (M) {                                   // the canvas the turned picture gets (atlas_geo.north_up)
+        const xs = [], ys = [];
+        for (const [px, py] of [[-0.5, -0.5], [A.width - 0.5, -0.5], [A.width - 0.5, A.height - 0.5], [-0.5, A.height - 0.5]]) {
+          xs.push(M[0][0] * px + M[0][1] * py); ys.push(M[1][0] * px + M[1][1] * py);
+        }
+        const lx = Math.min(...xs), ly = Math.min(...ys);
+        W = w = Math.ceil(Math.max(...xs) - lx - 1e-6); H = h = Math.ceil(Math.max(...ys) - ly - 1e-6);
+        if (selected) { cx = M[0][0] * selected.x + M[0][1] * selected.y - 0.5 - lx; cy = M[1][0] * selected.x + M[1][1] * selected.y - 0.5 - ly; }
+      } else if (selected) { cx = selected.x; cy = selected.y; }
       const maxSide = clamp(+$('#maxSide').value || 4096, 256, 20000);       // the field's min= is not enforced on every keystroke
       const o = { format: fmt, scale: sc === '1' ? null : sc, max_size: maxSide, names: $('#xNames').checked,
                   layers: LAYERS5.filter(shown), rims: $('#xRims').checked, grid: $('#xGrid').checked,
                   drawings: $('#xMine').checked, info: $('#xInfo').checked, night: set.night, min_px: set.minPx, font_scale: set.fs, font: set.font };
       if (north) o.north_up = true;
-      if (reg === 'view') { w = vr[2] - vr[0]; h = vr[3] - vr[1]; o.region = 'view'; o.box = [vr[0], vr[1], w, h]; }
-      if (reg === 'feature' && selected) { w = Math.min(A.width, Math.max(600, Math.round(selected.dpx * 3))); h = Math.round(w * 2 / 3); o.region = 'feature'; o.name = selected.n; o.size = [w, h]; }
+      if (reg === 'view') {
+        w = vr[2] - vr[0]; h = vr[3] - vr[1]; o.region = 'view'; o.box = [vr[0], vr[1], w, h];
+        const x0 = pyRound(vr[0]), y0 = pyRound(vr[1]);     // as export_command rounds it, then cut to the picture
+        w = Math.max(1, Math.min(W, x0 + Math.max(1, pyRound(w))) - Math.max(0, x0));
+        h = Math.max(1, Math.min(H, y0 + Math.max(1, pyRound(h))) - Math.max(0, y0));
+      }
+      let clipped = null;
+      if (reg === 'feature' && selected) {
+        w = Math.min(A.width, Math.max(600, Math.round(selected.dpx * 3))); h = Math.round(w * 2 / 3);
+        o.region = 'feature'; o.name = selected.n; o.size = [w, h];
+        // the export cuts the requested view to the picture (cmd_export): near an edge it comes out smaller
+        const x0 = pyRound(cx - w / 2), y0 = pyRound(cy - h / 2);
+        clipped = [Math.max(0, x0), Math.max(0, y0), Math.min(W, x0 + w), Math.min(H, y0 + h)];
+        w = Math.max(1, clipped[2] - clipped[0]); h = Math.max(1, clipped[3] - clipped[1]);
+      }
       const s = sc === 'half' ? 0.5 : sc === 'max' ? Math.min(1, o.max_size / Math.max(w, h)) : 1;
-      $('#outSize').textContent = `${Math.round(w * s)} × ${Math.round(h * s)} px · ${fmt === 'jpg' ? 'JPEG' : '16-bit ' + fmt.toUpperCase()}${north ? ' · turned: the canvas grows to hold it' : ''}`;
-      const box = reg === 'view' ? vr.slice() : reg === 'feature' && selected
-        ? [selected.x - w / 2, selected.y - h / 2, selected.x + w / 2, selected.y + h / 2] : [0, 0, A.width, A.height];
+      const ow = Math.max(1, pyRound(w * s)), oh = Math.max(1, pyRound(h * s));
+      $('#outSize').textContent = `${ow} × ${oh} px${north ? (M ? ' · turned north up' : ' · before the turn: the canvas grows to hold it') : ''} · ${fmt === 'jpg' ? 'JPEG' : '16-bit ' + fmt.toUpperCase()}`;
+      const box = reg === 'view' ? vr.slice() : clipped && !M ? clipped
+        : reg === 'feature' && selected ? [selected.x - w / 2, selected.y - h / 2, selected.x + w / 2, selected.y + h / 2] : [0, 0, A.width, A.height];
       schedulePreview(box, s, o);
       return o;
     };

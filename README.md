@@ -74,7 +74,7 @@ close-up about 530 MB more. After that it works offline.
 <td width="50%"><img src="Wiki/images/viewer-measure.jpg" alt="Measuring 748 km between two craters along the Moon's surface"></td>
 </tr>
 <tr>
-<td><b>A viewer, not a static picture.</b> 9087 IAU features — maria, craters, lettered satellites, mountains, rilles, ridges — plus landing sites. Names appear as you zoom in and there is room for them.</td>
+<td><b>A viewer, not a static picture.</b> 9087 IAU features (the current list; USGS updates it) — maria, craters, lettered satellites, mountains, rilles, ridges — plus landing sites. Names appear as you zoom in and there is room for them.</td>
 <td><b>Measure in kilometres</b> along the Moon's curved surface, not flat across your pixels. Draw circles, arrows, outlines and text, and label them with the names already nearby.</td>
 </tr>
 <tr>
@@ -108,7 +108,7 @@ python3 lunaratlas/lunaratlas.py batch  ~/Pictures/session --max-size 2400
 
 <div align="center">
 
-**Measured on a 200 Mpx lunar mosaic: 621 terrain matches at 1.56 px RMS — 0.43 km.**
+**Measured on a 200 Mpx lunar mosaic: 620 terrain matches at 1.55 px RMS — 0.43 km.**
 
 Across 590+ test files, no confidently-wrong result.
 

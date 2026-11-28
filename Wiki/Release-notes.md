@@ -1,5 +1,26 @@
 # Release notes
 
+## Unreleased
+
+On the development version, not yet in a release:
+
+- **Long-focus limb panels and small crops locate.** At 3000–4000 mm, frames holding the limb, and small
+  regions of interest, were refused. Two such limb panels that were refused now locate in under 30 s.
+  Not every steeply oblique view will; see [Limits](Limits).
+- **Photos from LunarMosaic open in place** (`app --ingest IMAGE`): the sidecar and exports stay beside
+  LunarMosaic's export instead of a copy in `Pictures/LunarAtlas`.
+- **Linux: the browser opens again under KDE**
+  ([#3](https://github.com/kvandebeek/lunaratlas/issues/3)). Programs the app starts no longer inherit
+  the bundle's library path.
+- **The export dialog follows `.env`, and a whole layer can have its own colour**
+  ([#4](https://github.com/kvandebeek/lunaratlas/issues/4)). New setting `LUNARATLAS_COLOURS`.
+- **The export dialog's 1:2 is half size** even when `.env` sets a smaller `LUNARATLAS_MAX_SIZE`, and its
+  **Output** line allows for a feature view cut off at the picture's edge and for the turned canvas of
+  **North up**.
+- No more "unknown setting" warning for `LUNARATLAS_PATH`.
+
+---
+
 ## 1.0.2 — Langrenus
 
 **The current release.** A bug fix.
@@ -46,7 +67,7 @@ now: there is nothing to install besides the app itself, and no terminal is need
 
 - **Positions your photo by itself.** Full disks, any phase, mosaics, and close-ups that show no edge of
   the Moon at all. It works out the position, orientation, mirroring and libration without being told.
-- **Names what it sees**, from the IAU gazetteer: 9087 features — maria, craters, lettered satellite
+- **Names what it sees**, from the IAU gazetteer: 9087 features at the time — maria, craters, lettered satellite
   craters, mountains, rilles, ridges — plus landing sites.
 - **Refuses what it cannot trust.** A quality check measures the photo first and explains, in plain
   language, what is wrong; **Name it anyway** overrides it and the photo keeps the warning.
@@ -59,7 +80,7 @@ now: there is nothing to install besides the app itself, and no terminal is need
 
 ### Accuracy
 
-On a 200-megapixel mosaic: 621 terrain matches at 1.56 px RMS — 0.43 km. Across 590+ test files, no
+On a 200-megapixel mosaic: 620 terrain matches at 1.55 px RMS — 0.43 km. Across 590+ test files, no
 confidently-wrong result was seen. See [How it works](How-it-works).
 
 ### Platforms
@@ -74,7 +95,8 @@ but have had less real-world use — reports welcome.
 ### Known limits
 
 Steeply oblique views of the limb, very thin crescents without a timestamp, and mare outlines. All
-described honestly in [Limits](Limits).
+described honestly in [Limits](Limits). (Since then, long-focus limb panels locate on the development
+version; see *Unreleased* at the top.)
 
 ### Credits and licence
 
