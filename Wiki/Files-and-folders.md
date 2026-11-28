@@ -48,6 +48,11 @@ exports beside it.
 Also here: `equipment.json` (your telescopes, cameras and observing site), `.env` if you use one, and
 `lunaratlas.log`.
 
+**Settings › Data on this computer** lists all of it with its size and version. There you can fetch the list
+of names again (USGS adds and corrects names now and then), empty the cache, and remove the close-up elevation
+model or the mare outlines to free space; they are downloaded again when they are needed. From the command
+line: `lunaratlas.py data`.
+
 Deleting this folder costs you your equipment settings and means the maps are downloaded again. Nothing
 else is lost.
 

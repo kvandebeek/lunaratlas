@@ -44,7 +44,7 @@ T0 = time.perf_counter()
 
 # every sub-command main() adds a parser for; the single source of truth for what the packaged launcher may run
 # directly (packaging/launcher.py) instead of treating as arguments to `app`
-COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits')
+COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits', 'data')
 
 
 def log(*a):
@@ -926,6 +926,27 @@ def cmd_copy_edits(a):
         log(f"{os.path.basename(dst)}: {'replaced with' if a.replace else 'added'} {', '.join(report)}")
 
 
+def cmd_data(a):
+    """The reference data on this computer, and what can be done about it (atlas_data)."""
+    import atlas_data as ad
+    from atlas_paths import DATA
+    if a.refresh_names:
+        before, after = ad.refresh_names(log)
+        log(f'IAU names: {before or "none"} before, {after} now')
+    for key in a.remove or []:
+        log(f'{key}: {ad.human(ad.remove(key))} freed (it comes back when it is needed)')
+    rows = ad.datasets()
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return
+    width = max(len(r['name']) for r in rows)
+    for r in rows:
+        state = ad.human(r['bytes']) if r['present'] else 'not downloaded yet'
+        print(f"{r['name']:<{width}}  {state:>18}  {r['version'] or ''}")
+        print(f"{'':<{width}}  {'':>18}  used for {r['use']}" + ('  [removable]' if r['removable'] else ''))
+    print(f"\n{ad.human(sum(r['bytes'] for r in rows))} in all; data in {DATA}")
+
+
 def batch_images(folder, recursive=False):
     """The photos in a folder, in name order: no hidden files, none of LunarAtlas's own exports (IMAGE_atlas….ext,
     shared with the launcher's recent-photos list as atlas_paths.is_export_name -- bugs-overview BUG-13)."""
@@ -1102,6 +1123,12 @@ def main(argv=None):
     add_export_options(s)
     s.add_argument('--time', metavar='UTC', help='capture time YYYY-MM-DDTHH:MM for a file whose name has none (used if it must be located)')
     s.set_defaults(fn=cmd_export)
+    s = sub.add_parser('data', help='the reference data on this computer: what, how big, which version; refresh or remove it')
+    s.add_argument('--refresh-names', action='store_true', help='fetch the IAU list of names again (USGS updates it)')
+    s.add_argument('--remove', action='append', choices=['lola64', 'maria', 'cache'],
+                   help='remove optional data to free space (it comes back when it is needed); may be given twice')
+    s.add_argument('--json', action='store_true', help='the list as JSON')
+    s.set_defaults(fn=cmd_data)
     s = sub.add_parser('copy-edits', help="one photo's edits on others: hidden and restyled names, drawings, the look")
     s.add_argument('source', help='the photo whose edits to copy')
     s.add_argument('to', nargs='+', metavar='PHOTO', help='the photos to copy them to (each positioned already)')

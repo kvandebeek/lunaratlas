@@ -33,7 +33,7 @@ from atlas_ephem import SHARPCAP
 from atlas_geo import load_geo, sha256_file, sidecar_path
 from atlas_paths import (CACHE, IMAGE_EXT, _UMASK, cv_imread, is_export_name, private_dir, publish, self_command,
                          temp_beside, user_dir)
-from atlas_view import PAGE, ExportJob, Server, Session, handoff_url, reveal, run_server, start_server
+from atlas_view import PAGE, ExportJob, Server, Session, handoff_url, reveal, run_server, start_server, tile_dir
 
 PING = b'lunaratlas'
 THUMBNAIL_SLOTS = threading.BoundedSemaphore(2)    # TIFF/PNG decode is full-frame; do not run six at once
@@ -99,6 +99,9 @@ class App:
             h.file(os.path.join(PAGE, 'settings.html'), 'text/html; charset=utf-8')
         elif p == '/app/equipment':
             h.json(equipment_state())
+        elif p == '/app/data':
+            import atlas_data
+            h.json(atlas_data.datasets())
         else:
             return False
         return True
@@ -142,6 +145,26 @@ class App:
             except OSError as e:
                 return h.json(dict(error=f'could not save the equipment: {e.strerror or e}'), 500) or True
             h.json(dict(equipment_state(), setup=sid))
+        elif p == '/app/data':                         # Settings › Data on this computer
+            import atlas_data
+            try:
+                o = h.body()
+                key = o.get('key') if isinstance(o, dict) else None
+                if o.get('action') == 'refresh' and key == 'names':
+                    if self.busy():
+                        return h.json(dict(error='a photo is being located or exported: try again when it is done'), 409) or True
+                    before, after = atlas_data.refresh_names(self.log)
+                    return h.json(dict(message=f'IAU names fetched again: {after} features (before: {before or "none"}).')) or True
+                if o.get('action') == 'remove':
+                    s = self.server.session if self.server else None
+                    keep = (tile_dir(s.image),) if s else ()            # the open photo keeps its tiles
+                    freed = atlas_data.remove(key, keep=keep)
+                    return h.json(dict(message=f'{atlas_data.human(freed)} freed.')) or True
+                raise ValueError('unknown data action')
+            except (ValueError, AttributeError) as e:
+                return h.json(dict(error=str(e)), 400) or True
+            except SystemExit as e:                    # a download that could not be made: the old list stays
+                return h.json(dict(error=str(e.code)), 502) or True
         elif p == '/app/folder':
             os.makedirs(self.folder, exist_ok=True)
             reveal(self.folder)

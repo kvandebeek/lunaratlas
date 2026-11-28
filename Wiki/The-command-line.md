@@ -18,6 +18,7 @@ The packaged app ships the same thing as `lunaratlas-cli` beside the app binary.
 | `info IMAGE` | The geometry and quality of a photo already located. |
 | `find IMAGE NAME …` | Where named features are in the image. |
 | `batch FOLDER` | Locate and export every photo in a folder, then a table of what happened. |
+| `data` | The reference data on this computer: what, how big, which version; fetch the names again or remove what is optional. |
 | `copy-edits PHOTO PHOTO …` | One photo's edits on others: hidden and restyled names, drawings on the same places, the look. |
 | `view IMAGE` | The browser viewer and editor. |
 | `app` | The launcher: pick a photo, locate it, view and export it. |
@@ -113,6 +114,16 @@ exported: annotate one frame of a night in the viewer, then export them all the 
 ```sh
 python3 $A batch ~/Pictures/session --edits-from ~/Pictures/session/best.tif --format jpg
 ```
+
+## data
+
+```
+data [--refresh-names] [--remove lola64|maria|cache] [--json]
+```
+
+Lists the Moon maps and the cache with their sizes and versions. `--refresh-names` fetches the IAU list of names
+again (the one in use stays until the new one is complete). `--remove` frees space: the 64 px/° elevation model
+(close-ups only, about 530 MB), the mare outlines, or the cache. Each comes back when it is needed.
 
 ## copy-edits
 

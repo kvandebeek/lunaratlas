@@ -49,6 +49,8 @@ ul.list .own { color: var(--accent); border-top: 1px solid var(--line); }
 .privacy { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--grid-line); color: var(--text-2); font-size: 13.5px; }
 .privacy b { color: var(--text); font-weight: 500; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#data td small { display: block; color: var(--text-3); font-size: 12px; }
+#data td.act { text-align: right; white-space: nowrap; }
 th { text-align: left; font-weight: 500; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3);
   padding: 6px 8px; border-bottom: 1px solid var(--line-strong); }
 td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
@@ -122,6 +124,16 @@ tr.off td { color: var(--text-disabled); }
       <thead><tr><th>Use</th><th>Telescope</th><th>Barlow</th><th>Camera</th><th class="n">Focal length</th><th class="n">Scale</th><th class="n">Field</th><th>Shows</th></tr></thead>
       <tbody></tbody>
     </table></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-d">
+    <h2 id="h-d">Data on this computer</h2>
+    <p>The Moon maps LunarAtlas downloaded once, and its cache. Removed data comes back by itself when it is needed.</p>
+    <div class="tablewrap"><table id="data">
+      <thead><tr><th>What</th><th class="n">Size</th><th>Version</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <span class="empty" id="datamsg" aria-live="polite"></span>
   </section>
 
   <section class="card" aria-labelledby="h-r">

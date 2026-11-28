@@ -345,6 +345,27 @@ class Commands(S.TempDir, unittest.TestCase):
             self.assertEqual(fh.read(), b'II+\x00' + bytes(100))
         self.assertIn('&lt;b&gt;', am.xmp_packet(dict(title='<b>')).decode(), 'escaped')
 
+    def test_the_data_command(self):
+        import atlas_data as ad
+        import atlas_maria as am
+        code, out = S.run_main('data', '--json')
+        self.assertIsNone(code)
+        rows = json.loads(out)
+        self.assertEqual({r['key'] for r in rows}, {'names', 'albedo', 'lola16', 'lola64', 'maria', 'cache'})
+        folder = os.path.join(self.tmp, 'maria')                   # never the real data: a stand-in folder
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'x.bin'), 'wb') as fh:
+            fh.write(b'x' * 5000)
+        with mock.patch.object(am, 'FOLDER', folder):
+            self.assertEqual(ad.remove('maria'), 5000)
+        self.assertFalse(os.path.exists(folder))
+        with self.assertRaises(ValueError):
+            ad.remove('albedo')
+        with mock.patch('atlas_names._download') as dl, mock.patch('atlas_names.load_features', return_value=[1, 2, 3]), \
+                mock.patch('os.remove'), mock.patch('os.path.exists', return_value=False):
+            self.assertEqual(ad.refresh_names(S.quiet), (3, 3))
+            dl.assert_called_once()
+
     def test_export_formats(self):
         for fmt, dtype in (('tiff', np.uint16), ('png', np.uint16), ('jpg', np.uint8)):
             out = os.path.join(self.tmp, f'o.{fmt}')

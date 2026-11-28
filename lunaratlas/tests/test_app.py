@@ -550,6 +550,20 @@ class Launcher(S.TempDir):
         for p in ('/theme.css', '/friendly.js', '/exif.js', '/lunaratlas.svg', '/fonts.css'):
             self.assertEqual(self.call('GET', p)[0], 200, p)
 
+    def test_the_data_on_this_computer(self):
+        """Settings › Data on this computer: what is there, and emptying the cache (refreshing the names is the CLI test)."""
+        code, rows = self.call('GET', '/app/data')
+        self.assertEqual(code, 200)
+        self.assertEqual([r['key'] for r in rows], ['names', 'albedo', 'lola16', 'lola64', 'maria', 'cache'])
+        self.assertTrue(all({'name', 'use', 'present', 'bytes', 'removable'} <= set(r) for r in rows))
+        self.assertFalse(next(r for r in rows if r['key'] == 'albedo')['removable'], 'what every photo needs stays')
+        code, r = self.call('POST', '/app/data', json.dumps(dict(action='remove', key='cache')).encode())
+        self.assertEqual(code, 200, r)
+        self.assertIn('freed', r['message'])
+        for bad in (dict(action='remove', key='albedo'), dict(action='refresh', key='lola16'), dict(action='nuke'), []):
+            self.assertEqual(self.call('POST', '/app/data', json.dumps(bad).encode())[0], 400, bad)
+        self.assertIn(b'Data on this computer', self.call('GET', '/settings')[1])
+
     def test_cancel_stops_a_locate(self):
         r = self.upload('moon.tif')[1]
         self.assertEqual(self.call('POST', '/app/locate', json.dumps(dict(path=r['path'])).encode())[0], 200)

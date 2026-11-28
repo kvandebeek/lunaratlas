@@ -4,13 +4,14 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 
 | File | What it does |
 |---|---|
-| `lunaratlas.py` | The CLI: `locate`, `export`, `batch`, `copy-edits`, `info`, `find`, `view`, `app`. |
+| `lunaratlas.py` | The CLI: `locate`, `export`, `batch`, `copy-edits`, `data`, `info`, `find`, `view`, `app`. |
 | `atlas_geo.py` | Positioning of full disks: limb fit, orientation candidates verified by terrain matching, perspective sphere model with a smooth correction, and sidecar I/O. |
 | `atlas_closeup.py` | Close-ups without a limb: optics, the lit LOLA relief reference, and the blind search. |
 | `atlas_equipment.py`, `viewer/settings.html`, `viewer/cameras.json` | The equipment and observing site (`equipment.json`), the Settings page and the camera list. |
 | `atlas_ephem.py` | Ephemeris (Meeus) from the SharpCap UTC time: libration, subsolar point, Earth–Moon distance. |
 | `atlas_quality.py` | The quality gate's measures and verdict; the calibrated limits ship as `quality_thresholds.json` beside it (a `data/quality_thresholds.json` of your own wins). |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
+| `atlas_data.py` | The reference data on this computer (`data`, Settings › Data on this computer): sizes and versions, fetching the names again, removing optional data, emptying the cache. |
 | `atlas_maria.py` | The maria's real outlines: the LROC global mare map (Nelson et al. 2014), read without a GIS library, matched to the gazetteer, cached as `data/maria/outlines.json`. |
 | `atlas_meta.py` | The XMP metadata written into every export. |
 | `atlas_render.py` | Label layout and drawing, lat/lon grid, the viewer's drawings, and the info block. |
