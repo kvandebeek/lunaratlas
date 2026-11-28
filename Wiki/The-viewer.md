@@ -27,7 +27,8 @@ you always know how much Moon one pixel of your photo is worth.
 
 ## Names appear as there is room
 
-LunarAtlas does not draw 6500 names at once. A crater is named when it is at least about 24 pixels across
+Of the 9087 names in the IAU gazetteer, about 6,400 lie on the side of the Moon that faces us, and a full
+disk can show all of those — but LunarAtlas does not draw them all at once. A crater is named when it is at least about 24 pixels across
 on your screen, so zooming in brings in smaller features, and names that would collide give way to the
 more important ones (type first, then size).
 
