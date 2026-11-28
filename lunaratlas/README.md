@@ -77,7 +77,7 @@ Command-line options override `.env`; environment variables of the same name ove
 ## Export
 
 ```sh
---format tiff|png|jpg    --scale S | --max-size N    --region x,y,w,h | --around NAME --size WxH
+--format tiff|png|jpg|svg    --scale S | --max-size N    --region x,y,w,h | --around NAME --size WxH
 --min-size PX (24)       --font FAMILY               --font-scale F    --night hide|dim|show
 --layers area,crater,lettered,relief,landing|none    --no-rims  --no-lettered  --no-landing
 --no-grid  --no-drawings  --no-info                  --quality Q (JPEG)  --force
@@ -88,7 +88,7 @@ Command-line options override `.env`; environment variables of the same name ove
 
 `--north-up` turns the picture (and the drawings and moved names with it) so lunar north is up and east is right, never mirrored. Turning by other than a right angle makes the canvas larger; its corners are black. It works on the whole picture or with `--around`; `--region` counts pixels of the picture as it was taken and is refused with it. The viewer's export dialog has the same choice.
 
-`--overlay` writes only the markings, transparent elsewhere: they are drawn once over black and once over white, and `overlay_rgba` recovers each pixel's alpha and colour from the difference, so the overlay is exactly what the export draws (laid over the photo it gives the export, to rounding). The viewer's dialog has the same choice.
+`--format svg` writes the markings as vector graphics instead (`atlas_render.svg_overlay`, from the same label and line lists: text keeps its width with `textLength`, the soft shadow is an SVG filter). `--overlay` writes only the markings, transparent elsewhere: they are drawn once over black and once over white, and `overlay_rgba` recovers each pixel's alpha and colour from the difference, so the overlay is exactly what the export draws (laid over the photo it gives the export, to rounding). The viewer's dialog has the same choice.
 
 `--fit` with `--around` sizes the view from the feature's diameter in the gazetteer (2.2 times it, at least 600 px); `--size` then gives only the shape. A feature without a diameter (a landing site) uses `--size` as it is.
 

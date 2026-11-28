@@ -577,7 +577,7 @@ class ExportJob:
         return dict(state=self.state, lines=self.lines[-40:], output=self.output, error=self.error, size_bytes=size)
 
 
-EXT = {'tiff': '.tif', 'png': '.png', 'jpg': '.jpg'}
+EXT = {'tiff': '.tif', 'png': '.png', 'jpg': '.jpg', 'svg': '.svg'}
 
 
 def export_command(image, o):

@@ -1473,10 +1473,11 @@
         <label class="opt"><input type="radio" name="sc" value="half"><span>1:2<small>half size</small></span></label>
         <label class="opt"><input type="radio" name="sc" value="max" ${DEF.max_size > 0 ? 'checked' : ''}><span>Longest side<small><input type="number" id="maxSide" value="${DEF.max_size > 0 ? DEF.max_size : 4096}" min="256" step="256" class="num"> px</small></span></label>
       </div></fieldset>
-      <fieldset><legend>Format</legend><div class="opts">
+      <fieldset><legend>Format</legend><div class="opts four">
         <label class="opt"><input type="radio" name="fmt" value="tiff" ${fmt0 === 'tiff' ? 'checked' : ''}><span>TIFF<small>16-bit</small></span></label>
         <label class="opt"><input type="radio" name="fmt" value="png" ${fmt0 === 'png' ? 'checked' : ''}><span>PNG<small>16-bit</small></span></label>
         <label class="opt"><input type="radio" name="fmt" value="jpg" ${fmt0 === 'jpg' ? 'checked' : ''}><span>JPEG<small>8-bit, quality 92</small></span></label>
+        <label class="opt"><input type="radio" name="fmt" value="svg"><span>SVG<small>markings only, vector</small></span></label>
       </div></fieldset>
       <fieldset><legend>Include</legend><div class="checks">
         <label><input type="checkbox" id="xNames" checked> Names (as in Layers)</label>
@@ -1516,14 +1517,16 @@
                   layers: LAYERS5.filter(shown), rims: $('#xRims').checked, grid: $('#xGrid').checked,
                   drawings: $('#xMine').checked, info: $('#xInfo').checked, night: set.night, min_px: set.minPx, font_scale: set.fs, font: set.font };
       if (north) o.north_up = true;
-      const over = $('#xOver').checked, jpg = el.querySelector('[name=fmt][value=jpg]');
+      const svg = fmt === 'svg', overBox = $('#xOver');
+      overBox.disabled = svg; if (svg) overBox.checked = false;   // an SVG is always the markings alone
+      const over = overBox.checked, jpg = el.querySelector('[name=fmt][value=jpg]');
       jpg.disabled = over;                         // a JPEG has no transparency
       if (over && jpg.checked) { el.querySelector('[name=fmt][value=png]').checked = true; o.format = 'png'; }
       if (over) o.overlay = true;
       if (reg === 'view') { w = vr[2] - vr[0]; h = vr[3] - vr[1]; o.region = 'view'; o.box = [vr[0], vr[1], w, h]; }
       if (reg === 'feature' && selected) { w = Math.min(A.width, Math.max(600, Math.round(selected.dpx * 3))); h = Math.round(w * 2 / 3); o.region = 'feature'; o.name = selected.n; o.size = [w, h]; }
       const s = sc === 'half' ? 0.5 : sc === 'max' ? Math.min(1, o.max_size / Math.max(w, h)) : 1;
-      $('#outSize').textContent = `${Math.round(w * s)} × ${Math.round(h * s)} px · ${o.format === 'jpg' ? 'JPEG' : '16-bit ' + o.format.toUpperCase()}${over ? ' with transparency, markings only' : ''}${north ? ' · turned: the canvas grows to hold it' : ''}`;
+      $('#outSize').textContent = `${Math.round(w * s)} × ${Math.round(h * s)} px · ${o.format === 'jpg' ? 'JPEG' : svg ? 'SVG, the markings as vector graphics' : '16-bit ' + o.format.toUpperCase()}${over ? ' with transparency, markings only' : ''}${north ? ' · turned: the canvas grows to hold it' : ''}`;
       const box = reg === 'view' ? vr.slice() : reg === 'feature' && selected
         ? [selected.x - w / 2, selected.y - h / 2, selected.x + w / 2, selected.y + h / 2] : [0, 0, A.width, A.height];
       schedulePreview(box, s, o);

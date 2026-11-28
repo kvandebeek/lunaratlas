@@ -37,7 +37,7 @@ from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
 from atlas_render import (DEFAULT_FONT, LAYER_OF, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
-                          clean_title, info_block, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit,
+                          clean_title, info_block, svg_overlay, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit,
                           transform_edits)
 
 T0 = time.perf_counter()
@@ -337,7 +337,7 @@ def cmd_find(a):
         raise SystemExit('\n'.join(missing))
 
 
-EXTENSIONS = {'tiff': ('.tif', '.tiff'), 'png': ('.png',), 'jpg': ('.jpg', '.jpeg')}
+EXTENSIONS = {'tiff': ('.tif', '.tiff'), 'png': ('.png',), 'jpg': ('.jpg', '.jpeg'), 'svg': ('.svg',)}
 
 
 # ---------------------------------------------------------------- export freshness and provenance
@@ -461,7 +461,7 @@ def output_plan(a):
     ext = os.path.splitext(a.output)[1].lower() if a.output else ''
     from_ext = next((k for k, v in EXTENSIONS.items() if ext in v), None)
     if a.output and from_ext is None:
-        raise SystemExit(f'-o {a.output}: unknown extension "{ext}" (use .tif, .png or .jpg)')
+        raise SystemExit(f'-o {a.output}: unknown extension "{ext}" (use .tif, .png, .jpg or .svg)')
     if a.format and from_ext and a.format != from_ext:
         raise SystemExit(f'--format {a.format} contradicts -o {a.output} (a {from_ext} file name); '
                          f'use a {EXTENSIONS[a.format][0]} name or drop --format')
@@ -689,6 +689,15 @@ def cmd_export(a):
         draw(img, labels, fonts, a.font_scale)
         draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
         return img
+    if fmt == 'svg':          # the markings alone, as vector graphics: nothing is drawn into pixels
+        svg = svg_overlay([(grid_labels, grid_lines), (labels, []), (over_labels, over_lines)], ow, oh, fonts, a.font_scale)
+        def write_svg(tmp):
+            with open(tmp, 'w', encoding='utf-8') as fh:
+                fh.write(svg)
+        write_atomic(out, write_svg)
+        write_export_manifest(a.image, out, a, fmt)
+        log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB, vector: the markings to lay over the photo)')
+        return
     if a.overlay:             # the markings alone: drawn over black and over white, the difference is their alpha
         img = overlay_rgba(mark_up(np.zeros((oh, ow, 3), np.uint16)), mark_up(np.full((oh, ow, 3), 65535, np.uint16)))
     else:
@@ -837,7 +846,7 @@ def add_export_options(s, output=True):
     """The options that shape an export: shared by export and batch."""
     if output:
         s.add_argument('-o', '--output', help='output file (default IMAGE_atlas[_NAME].EXT)')
-    s.add_argument('--format', choices=['tiff', 'png', 'jpg'], help='tiff/png are 16-bit; default from -o, else tiff')
+    s.add_argument('--format', choices=['tiff', 'png', 'jpg', 'svg'], help='tiff/png are 16-bit; svg is the markings alone, as vector graphics; default from -o, else tiff')
     s.add_argument('--scale', type=float, help='output scale, at most 1 (never upscaled)')
     s.add_argument('--max-size', type=int, default=ts.get('LUNARATLAS_MAX_SIZE') or None, help='longest output side in px (never upscaled)')
     s.add_argument('--region', help='x,y,w,h in source px')

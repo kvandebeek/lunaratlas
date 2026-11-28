@@ -526,6 +526,63 @@ def draw(out_img, labels, fonts, font_scale=1.0, tile=2048, white=None, lines=()
 
 
 # ---------------------------------------------------------------- overlays: grid, the user's drawings, info block
+def svg_overlay(layers, W, H, fonts, font_scale=1.0):
+    """The markings as an SVG of W x H output px, from what draw() would draw: layers is a list of (labels, lines)
+    in drawing order. Text stays text (the font named, its width pinned with textLength so a substitute font keeps
+    the layout), with the same soft shadow as a filter. Returns the document as a str."""
+    from xml.sax.saxutils import escape, quoteattr
+
+    def paint(c, kind):
+        return f'{kind}="#{c[0]:02x}{c[1]:02x}{c[2]:02x}"' + (f' {kind}-opacity="{c[3] / 255:.3f}"' if len(c) > 3 and c[3] < 255 else '')
+
+    def pts(p):
+        return ' '.join(f'{float(x):.2f},{float(y):.2f}' for x, y in p)
+    sig = STYLE['shadow_sigma'] * font_scale
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">',
+           '<!-- LunarAtlas: names and markings, to lay over the photo of the same size -->',
+           f'<defs><filter id="shade" x="-10%" y="-60%" width="120%" height="220%"><feGaussianBlur in="SourceAlpha" '
+           f'stdDeviation="{sig:.2f}"/><feComponentTransfer><feFuncA type="linear" slope="{STYLE["shadow_opacity"]}"/>'
+           '</feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>']
+    rim, leader = STYLE['colours']['rim'], STYLE['colours']['leader']
+    for labels, lines in layers:
+        g = ['<g fill="none" stroke-linejoin="round" stroke-linecap="round">']
+        for ln in lines:
+            p = np.asarray(ln['pts'], float)
+            if len(p) < 2 and not ln.get('fill'):
+                continue
+            attrs = [paint(ln['fill'], 'fill')] if ln.get('fill') else []
+            if ln.get('colour') and ln.get('width', 1) > 0:
+                attrs += [paint(ln['colour'], 'stroke'), f'stroke-width="{max(1.0, float(ln.get("width", 1))):.2f}"']
+                if ln.get('dash'):
+                    attrs.append(f'stroke-dasharray="{ln["dash"][0]:.1f} {ln["dash"][1]:.1f}"')
+            tag = 'polygon' if ln.get('closed') or ln.get('fill') else 'polyline'
+            g.append(f'<{tag} points="{pts(p)}" {" ".join(attrs)}/>')
+        for l in labels:
+            a8 = l['colour'][3] / 255 if len(l['colour']) > 3 else 1
+            if 'rim' in l:
+                g.append(f'<polygon points="{pts(l["rim"])}" {paint(rim[:3] + (int(rim[3] * a8),), "stroke")} '
+                         f'stroke-width="{max(1.0, font_scale):.2f}"/>')
+            if 'leader' in l:
+                p = pts(l['leader'])
+                g.append(f'<polyline points="{p}" stroke="#000" stroke-opacity="{0.45 * a8:.3f}" stroke-width="{3 * font_scale:.2f}"/>')
+                g.append(f'<polyline points="{p}" {paint(leader[:3] + (int(leader[3] * a8),), "stroke")} '
+                         f'stroke-width="{1.3 * font_scale:.2f}" stroke-dasharray="{4 * font_scale:.1f} {3 * font_scale:.1f}"/>')
+            if 'marker' in l:
+                mx, my, r = l['marker']
+                g.append(f'<circle cx="{mx:.2f}" cy="{my:.2f}" r="{r:.2f}" {paint(l["colour"], "stroke")} stroke-width="{1.4 * font_scale:.2f}"/>')
+        g.append('</g><g filter="url(#shade)">')
+        for l in labels:
+            fam = getattr(l.get('fonts', fonts), 'family', DEFAULT_FONT)
+            x, y = l['x'] - l['w'] / 2, l['y'] + l['h'] / 2
+            g.append(f'<text x="{x:.2f}" y="{y:.2f}" font-family={quoteattr(fam + ", sans-serif")} font-size="{l["size"]}" '
+                     f'font-weight="{l["weight"]}"' + (' font-style="italic"' if l.get('italic') else '')
+                     + f' textLength="{l["w"]:.2f}" lengthAdjust="spacing" {paint(l["colour"], "fill")}>{escape(l["text"])}</text>')
+        g.append('</g>')
+        out += g
+    out.append('</svg>')
+    return '\n'.join(out)
+
+
 def text_label(fonts, text, x, y, size, colour, weight=500, italic=False, track=0.0, anchor='centre'):
     """A free text in output px, drawn like the names (soft shadow, no outline). anchor 'left' puts x at its start."""
     font = fonts.get(weight, size, italic)

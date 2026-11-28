@@ -32,6 +32,7 @@ forum or a post, where a 200-megapixel mosaic is not welcome.
 | **TIFF** | 16-bit. The archival choice; keeps everything. |
 | **PNG** | 16-bit, compressed, widely readable. |
 | **JPEG** | 8-bit, quality 92 by default. Smallest, for sharing. |
+| **SVG** | Only the markings, as vector graphics: text stays text, lines stay lines. For Illustrator, Inkscape or Affinity Designer, or for printing a large poster sharply. Lay it over the photo of the same size. |
 
 ## Include
 

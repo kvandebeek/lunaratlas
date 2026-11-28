@@ -316,6 +316,25 @@ class Commands(S.TempDir, unittest.TestCase):
         self.assertIn('transparent', str(code))
         self.assertTrue(self.export('--overlay', '--format', 'tiff').count('_overlay.tif'), 'its own default name')
 
+    def test_an_svg_holds_the_markings_as_vector_graphics(self):
+        import xml.etree.ElementTree as ET
+        out = os.path.join(self.tmp, 'm.svg')
+        e = dict(shapes=[dict(kind='circle', cx=500, cy=500, r=40, colour='#ff0000', label='Mine & <yours>')])
+        side = S.sidecar(self.img); side['edits'] = e
+        with open(ag.sidecar_path(self.img), 'w') as fh:
+            json.dump(side, fh)
+        log = self.export('-o', out, '--overwrite', '--grid')
+        self.assertIn('vector', log)
+        root = ET.parse(out).getroot()
+        ns = '{http://www.w3.org/2000/svg}'
+        self.assertEqual((root.get('width'), root.get('height')), ('1100', '1000'), 'the size of the export')
+        texts = [t.text for t in root.iter(ns + 'text')]
+        self.assertIn('Copernicus', texts)
+        self.assertIn('Mine & <yours>', texts, 'your label, escaped and read back')
+        self.assertTrue(any(p.get('stroke') == '#ff0000' for p in root.iter(ns + 'polygon')), 'your circle')
+        self.assertTrue(all(t.get('textLength') for t in root.iter(ns + 'text')), 'every text keeps its width')
+        self.assertTrue(av.export_command(self.img, dict(format='svg'))[1].endswith('.svg'))
+
     def test_metadata_never_spoils_a_file_it_does_not_know(self):
         import atlas_meta as am
         p = os.path.join(self.tmp, 'odd.bin')
