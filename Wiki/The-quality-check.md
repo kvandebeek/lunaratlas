@@ -26,8 +26,9 @@ explanation, so you can see how far over it was.
 ## Where the limits come from
 
 They were calibrated on 80 labelled images. On that set they refuse every rejected image that could still
-be located (6 of 9), and none of the 71 good ones. The limits live in `quality_thresholds.json`, next to
-the downloaded data.
+be located (6 of 9), and none of the 71 good ones. Those limits ship with LunarAtlas itself, so every
+installation uses them from the first photo. If you calibrate your own (see `experiments/quality/` in the
+source), a `quality_thresholds.json` in the data folder takes their place.
 
 The check is deliberately generous: it is looking for pictures that are *damaged*, not pictures that are
 merely soft or faint.

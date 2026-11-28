@@ -6,7 +6,8 @@
 Reads SURVEY_DIR/quality.json and SURVEY_DIR/labels.json (good / borderline / reject). Every measure gets the
 lowest limit that refuses NO image labelled good or borderline (plus a 5 % margin); a measure is used only if
 that limit still catches at least one rejected image. Prints what each limit catches, which rejects no measure
-catches (candidates for a new measure) and, with --write, saves lunaratlas/data/quality_thresholds.json.
+catches (candidates for a new measure) and, with --write, saves lunaratlas/data/quality_thresholds.json, which is read
+before the calibration shipped as lunaratlas/quality_thresholds.json (copy it there to ship a new one).
 """
 import argparse
 import json

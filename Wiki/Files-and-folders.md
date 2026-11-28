@@ -43,7 +43,7 @@ exports beside it.
 | LOLA elevation, 16 px/degree | ≈ 33 MB |
 | LROC mare boundaries (`maria/`) | ≈ 9 MB |
 | LOLA elevation, 64 px/degree (close-ups only) | ≈ 530 MB |
-| Fonts, quality thresholds | small |
+| Fonts; your own quality thresholds, if you calibrated them | small |
 
 Also here: `equipment.json` (your telescopes, cameras and observing site), `.env` if you use one, and
 `lunaratlas.log`.

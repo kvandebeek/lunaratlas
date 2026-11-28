@@ -331,9 +331,21 @@ class DamagedCaches(S.TempDir, unittest.TestCase):
         dl.assert_called_once()
         self.assertEqual(len(feats), 4)
 
+    def test_the_calibrated_thresholds_ship_with_the_code(self):
+        """A fresh profile (no data/quality_thresholds.json) gets the calibration, not the provisional limits:
+        chroma and fringe_rel are rules only there."""
+        with mock.patch.object(aq, 'THRESHOLDS_FILE', os.path.join(self.tmp, 'none.json')):
+            t = aq.thresholds()
+        self.assertNotEqual(t['version'], 'provisional')
+        self.assertEqual(t.get('labelled'), 80)
+        self.assertIsNotNone(t['chroma'])
+        self.assertIsNotNone(t['fringe_rel'])
+        spec = open(os.path.join(S.PKG, '..', 'packaging', 'lunaratlas.spec'), encoding='utf-8').read()
+        self.assertIn('quality_thresholds.json', spec, 'and the packaged app carries it')
+
     def test_quality_thresholds_file(self):
         p = os.path.join(self.tmp, 'thresholds.json')
-        with mock.patch.object(aq, 'THRESHOLDS_FILE', p):
+        with mock.patch.object(aq, 'THRESHOLDS_FILE', p), mock.patch.object(aq, 'SHIPPED_THRESHOLDS', p + '.none'):
             self.assertEqual(aq.thresholds(), aq.PROVISIONAL)                  # missing
             for text in ('{"edge_width_px": 1', '[1]', ''):
                 with open(p, 'w') as fh:

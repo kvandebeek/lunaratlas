@@ -17,7 +17,8 @@ a = Analysis(
            for f in os.listdir(os.path.join(SRC, 'viewer')) if os.path.isfile(os.path.join(SRC, 'viewer', f))]
           + [(os.path.join(SRC, 'fonts', fam, f), os.path.join('fonts', fam))          # bundled label fonts (OFL)
              for fam in sorted(os.listdir(os.path.join(SRC, 'fonts'))) if os.path.isdir(os.path.join(SRC, 'fonts', fam))
-             for f in os.listdir(os.path.join(SRC, 'fonts', fam)) if f.endswith(('.ttf', '.txt'))],
+             for f in os.listdir(os.path.join(SRC, 'fonts', fam)) if f.endswith(('.ttf', '.txt'))]
+          + [(os.path.join(SRC, 'quality_thresholds.json'), '.')],          # the calibrated quality limits
     hiddenimports=['lunaratlas', 'atlas_app', 'atlas_view', 'atlas_closeup', 'atlas_ephem', 'atlas_geo', 'atlas_names',
                    'atlas_quality', 'atlas_render', 'atlas_paths', 'atlas_equipment', 'tool_settings', 'certifi'],
     excludes=['tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython', 'pytest', 'unittest.mock'],

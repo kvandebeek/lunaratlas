@@ -9,7 +9,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `atlas_closeup.py` | Close-ups without a limb: optics, the lit LOLA relief reference, and the blind search. |
 | `atlas_equipment.py`, `viewer/settings.html`, `viewer/cameras.json` | The equipment and observing site (`equipment.json`), the Settings page and the camera list. |
 | `atlas_ephem.py` | Ephemeris (Meeus) from the SharpCap UTC time: libration, subsolar point, Earth–Moon distance. |
-| `atlas_quality.py` | The quality gate's measures and verdict; limits in `data/quality_thresholds.json`. |
+| `atlas_quality.py` | The quality gate's measures and verdict; the calibrated limits ship as `quality_thresholds.json` beside it (a `data/quality_thresholds.json` of your own wins). |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
 | `atlas_maria.py` | The maria's real outlines: the LROC global mare map (Nelson et al. 2014), read without a GIS library, matched to the gazetteer, cached as `data/maria/outlines.json`. |
 | `atlas_meta.py` | The XMP metadata written into every export. |
@@ -50,7 +50,7 @@ Before locating, the image is measured:
 - colour boost (chroma);
 - red/blue fringes at the limb relative to its width.
 
-The limits were calibrated on 80 labelled images (`calibrate.py`). They refuse every rejected image that can be located (6 of 9) and none of the 71 accepted ones. A refused image is not annotated. Use `--force` on `locate`, `export` or `view` to override. `find` always works. `info` shows the verdict, which is also stored in the sidecar.
+The limits were calibrated on 80 labelled images (`calibrate.py`) and ship with the code as `lunaratlas/quality_thresholds.json` (bundled by the packaging spec); `calibrate.py --write` puts a new calibration in `data/`, which is read first, and only when neither file can be read do the lenient `PROVISIONAL` limits apply. They refuse every rejected image that can be located (6 of 9) and none of the 71 accepted ones. A refused image is not annotated. Use `--force` on `locate`, `export` or `view` to override. `find` always works. `info` shows the verdict, which is also stored in the sidecar.
 
 ## Close-ups without a limb
 
