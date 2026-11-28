@@ -12,6 +12,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `atlas_quality.py` | The quality gate's measures and verdict; the calibrated limits ship as `quality_thresholds.json` beside it (a `data/quality_thresholds.json` of your own wins). |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
 | `atlas_data.py` | The reference data on this computer (`data`, Settings › Data on this computer): sizes and versions, fetching the names again, removing optional data, emptying the cache. |
+| `atlas_fits.py` | FITS input without astropy: the primary HDU, mono or three planes, 8/16/32-bit or float, BSCALE/BZERO, rows top-down (ROWORDER, else bottom-up), DATE-OBS as the capture time; `atlas_paths.cv_imread` hands `.fit/.fits/.fts` to it. |
 | `atlas_maria.py` | The maria's real outlines: the LROC global mare map (Nelson et al. 2014), read without a GIS library, matched to the gazetteer, cached as `data/maria/outlines.json`. |
 | `atlas_meta.py` | The XMP metadata written into every export. |
 | `atlas_render.py` | Label layout and drawing, lat/lon grid, the viewer's drawings, and the info block. |
@@ -102,7 +103,7 @@ Files are written through a temporary file: an export that is stopped never leav
 python3 lunaratlas.py batch FOLDER [-r] [--skip-existing] [--locate-only] [any export option]
 ```
 
-Locates (when needed) and exports every TIFF, PNG and JPEG in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is already there and not older. Each photo uses its own viewer edits.
+Locates (when needed) and exports every TIFF, PNG, JPEG and FITS in the folder in name order (`-r`: the sub-folders too), skipping hidden files and earlier exports (`IMAGE_atlas….ext`). One photo that cannot be done (damaged, refused by the quality gate, no limb and no time) is reported and the rest carry on; a table at the end lists each photo's result, and the exit status is 1 if any failed. `--skip-existing` leaves alone photos whose export is already there and not older. Each photo uses its own viewer edits.
 
 `batch --edits-from PHOTO` gives every photo that photo's edits in place of its own before it is exported (written only when they differ, so `--skip-existing` still skips a current export).
 

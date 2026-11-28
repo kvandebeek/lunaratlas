@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import _support as S
+import atlas_paths as ap
 import cv2
 import numpy as np
 
@@ -348,3 +349,84 @@ class SettingsDocumentation(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def write_fits(path, planes, bitpix=16, bzero=None, date=None, top_down=False):
+    """A FITS file of planes (P, H, W, top row first, as the photo is seen), the rows bottom-up unless top_down."""
+    import struct
+    planes = np.asarray(planes)
+    P, H, W = planes.shape
+    cards = [('SIMPLE', 'T'), ('BITPIX', bitpix), ('NAXIS', 3 if P > 1 else 2), ('NAXIS1', W), ('NAXIS2', H)]
+    if P > 1:
+        cards.append(('NAXIS3', P))
+    if bzero is not None:
+        cards += [('BZERO', bzero), ('BSCALE', 1)]
+    if date:
+        cards.append(('DATE-OBS', f"'{date}'"))
+    if top_down:
+        cards.append(('ROWORDER', "'TOP-DOWN'"))
+    head = ''.join(f'{k:<8}= {v!s:>20}'.ljust(80) for k, v in cards) + 'END'.ljust(80)
+    head = head.ljust(-(-len(head) // 2880) * 2880).encode()
+    rows = planes if top_down else planes[:, ::-1]
+    data = rows.astype(np.float64) - (bzero or 0)
+    dt = {8: '>u1', 16: '>i2', 32: '>i4', -32: '>f4'}[bitpix]
+    body = data.astype(dt).tobytes()
+    with open(path, 'wb') as fh:
+        fh.write(head + body + b'\0' * (-len(body) % 2880))
+
+
+class FitsInput(S.TempDir):
+    """FITS from capture and stacking software, read without astropy (atlas_fits)."""
+
+    def test_16_bit_mono_with_bzero_and_a_date(self):
+        import atlas_fits
+        from datetime import datetime, timezone
+        img = np.arange(12 * 20, dtype=np.uint16).reshape(12, 20) * 200
+        p = os.path.join(self.tmp, 'moon.fits')
+        write_fits(p, img[None], bzero=32768, date='2026-09-25T21:30:12.5')
+        a = atlas_fits.read(p)
+        self.assertEqual((a.dtype, a.shape), (np.uint16, (12, 20)))
+        self.assertTrue(np.array_equal(a, img), 'the rows as the photo is seen, the values as they were')
+        self.assertEqual(atlas_fits.capture_time(p), datetime(2026, 9, 25, 21, 30, 12, tzinfo=timezone.utc))
+        self.assertEqual(atlas_fits.size(p), (20, 12))
+        self.assertTrue(np.array_equal(ap.cv_imread(p, cv2.IMREAD_UNCHANGED), img), 'through the one image reader')
+        self.assertEqual(ap.cv_imread(p, cv2.IMREAD_GRAYSCALE).dtype, np.uint8)
+        self.assertEqual(ap.cv_imread(p, cv2.IMREAD_COLOR).shape, (12, 20, 3))
+
+    def test_float_colour_and_top_down(self):
+        import atlas_fits
+        rgb = np.random.default_rng(1).random((3, 8, 10)).astype(np.float32)
+        p = os.path.join(self.tmp, 'stack.fit')
+        write_fits(p, rgb, bitpix=-32, top_down=True)
+        a = atlas_fits.read(p)
+        self.assertEqual((a.dtype, a.shape), (np.uint16, (8, 10, 3)))
+        self.assertLess(np.abs(a[..., 0] / 65535 - rgb[2]).max(), 1e-4, 'planes R, G, B become BGR; 0-1 becomes 16-bit')
+        self.assertLess(np.abs(a[..., 2] / 65535 - rgb[0]).max(), 1e-4)
+
+    def test_what_is_not_read(self):
+        import atlas_fits
+        p = os.path.join(self.tmp, 'bad.fits')
+        with open(p, 'wb') as fh:
+            fh.write(b'NOT A FITS FILE' * 300)
+        self.assertIsNone(ap.cv_imread(p, cv2.IMREAD_UNCHANGED))
+        with self.assertRaises(ValueError):
+            atlas_fits.read(p)
+        short = os.path.join(self.tmp, 'short.fits')
+        write_fits(short, np.zeros((1, 50, 50)))
+        with open(short, 'r+b') as fh:
+            fh.truncate(2880 + 100)
+        self.assertIsNone(ap.cv_imread(short, cv2.IMREAD_UNCHANGED), 'shorter than its header says')
+
+    @S.needs_all
+    def test_a_fits_photo_is_located_and_exported(self):
+        src, truth = S.moon_image(self.tmp, 'm.tif')
+        raw = cv2.imread(src, cv2.IMREAD_UNCHANGED)
+        p = os.path.join(self.tmp, 'moon.fits')
+        write_fits(p, raw[None], bzero=32768, date='2026-09-25T21:30:00')
+        code, out = S.run_main('locate', p)
+        self.assertIsNone(code, out)
+        geo, _ = ag.load_geo(p)
+        self.assertLess(abs(geo.radius_px - truth.radius_px), 3)
+        self.assertEqual(geo.mirrored, truth.mirrored, 'the rows the right way up: not mirrored')
+        self.assertIn('labels placed', S.run_main('export', p, '--max-size', '300', '--format', 'jpg')[1])
+

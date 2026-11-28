@@ -147,7 +147,7 @@ function locateWith(extra) { working('Finding where this is on the Moon'); begin
 // ------------------------------------------------------------ flow
 function choose(f) {
   if (!f) return;
-  if (!/\.(tiff?|png|jpe?g)$/i.test(f.name)) { alert('Please choose a TIFF, PNG or JPEG image.'); return; }
+  if (!/\.(tiff?|png|jpe?g|fits?|fts)$/i.test(f.name)) { alert('Please choose a TIFF, PNG, JPEG or FITS image.'); return; }
   file = f;
   $('#fname').textContent = f.name;
   $('#fsize').textContent = mb(f.size);
@@ -399,11 +399,11 @@ setInterval(() => fetch('/app/ping').catch(() => {}), 20000);
 window.__app = { get st() { return st; }, set path(v) { path = v; }, set file(v) { file = v; } };
 
 // ---------------------------------------------------------------- several photos: a queue, the CLI's own batch engine
-const IMG = /\.(tiff?|png|jpe?g)$/i;
+const IMG = /\.(tiff?|png|jpe?g|fits?|fts)$/i;
 let queue = [], bTimer = null;
 function pickMany(files) {
   const list = [...(files || [])].filter((f) => IMG.test(f.name));
-  if (!list.length) { if (files && files.length) alert('Please choose TIFF, PNG or JPEG images.'); return; }
+  if (!list.length) { if (files && files.length) alert('Please choose TIFF, PNG, JPEG or FITS images.'); return; }
   if (list.length === 1) { choose(list[0]); return; }
   queue = list.map((f) => ({ file: f, name: f.name, status: 'waiting', detail: '' }));
   show('#pick', false); show('#details', false); show('#work', false); show('#recentbox', false); show('#batch');

@@ -237,7 +237,8 @@ def capture_time(name):
     without one, the middle of its panels' times (IMAGE_layout.json or mosaic_layout.json next to it); else None."""
     m = SHARPCAP.search(os.path.basename(name))
     if not m:
-        return _sidecar_time(name) or _layout_time(name)
+        from atlas_fits import capture_time as fits_time, is_fits
+        return _sidecar_time(name) or (fits_time(name) if is_fits(name) else None) or _layout_time(name)
     y, mo, d, h, mi, tenth = (int(v) for v in m.groups())
     try:
         return datetime(y, mo, d, h, mi, tenth * 6, tzinfo=timezone.utc)

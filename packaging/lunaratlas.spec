@@ -20,7 +20,7 @@ a = Analysis(
              for f in os.listdir(os.path.join(SRC, 'fonts', fam)) if f.endswith(('.ttf', '.txt'))]
           + [(os.path.join(SRC, 'quality_thresholds.json'), '.')],          # the calibrated quality limits
     hiddenimports=['lunaratlas', 'atlas_app', 'atlas_view', 'atlas_closeup', 'atlas_ephem', 'atlas_geo', 'atlas_names',
-                   'atlas_data', 'atlas_maria', 'atlas_meta',
+                   'atlas_data', 'atlas_maria', 'atlas_meta', 'atlas_fits',
                    'atlas_quality', 'atlas_render', 'atlas_paths', 'atlas_equipment', 'tool_settings', 'certifi'],
     excludes=['tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython', 'pytest', 'unittest.mock'],
     noarchive=False,

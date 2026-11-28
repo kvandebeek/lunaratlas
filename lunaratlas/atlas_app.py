@@ -374,13 +374,12 @@ class App:
     def align_info(self, h):
         """What the Place it by hand page needs: the photo's size, the names to pick from, and the capture time."""
         from urllib.parse import parse_qs, urlparse
-        from PIL import Image
         from atlas_ephem import capture_time as taken_at
         from atlas_names import load_features
+        from atlas_paths import image_size
         try:
             path = self.inside(parse_qs(urlparse(h.path).query).get('path', [''])[0])
-            with Image.open(path) as im:
-                width, height = im.size
+            width, height = image_size(path)
         except (ValueError, OSError) as e:
             return h.json(dict(error=str(e)), 400)
         feats = load_features(self.log, sites=False)
@@ -571,6 +570,10 @@ def taken(path):
         except ValueError:
             return None
         return stamp.strftime('%Y-%m-%d %H:%M UTC')
+    if os.path.splitext(path)[1].lower() in ('.fit', '.fits', '.fts'):
+        from atlas_fits import capture_time as fits_time       # a FITS header's DATE-OBS (UTC)
+        t = fits_time(path)
+        return f'{t:%Y-%m-%d %H:%M} UTC' if t else None
     if os.path.splitext(path)[1].lower() not in ('.jpg', '.jpeg', '.tif', '.tiff'):
         return None
     try:

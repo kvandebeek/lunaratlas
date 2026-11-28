@@ -98,7 +98,7 @@ Your viewer edits — hidden names, moved names, colours, drawings, measurements
 batch FOLDER_OR_PHOTO [FOLDER_OR_PHOTO …] [-r] [--skip-existing] [--locate-only] [any export option]
 ```
 
-Locates (when needed) and exports every TIFF, PNG and JPEG in the folder, in name order, or the photos you name
+Locates (when needed) and exports every TIFF, PNG, JPEG and FITS in the folder, in name order, or the photos you name
 (folders and photos can be mixed). `-r` includes
 sub-folders. Hidden files and earlier exports (`IMAGE_atlas….ext`) are skipped.
 

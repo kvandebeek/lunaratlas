@@ -511,7 +511,7 @@ class Batch(S.TempDir):
         code, _ = S.run_main('batch', empty)
         self.assertIn('no images', str(code))
         code, _ = S.run_main('batch', os.path.join(self.tmp, 'nothing'))
-        self.assertIn('neither a folder nor a TIFF, PNG or JPEG image', str(code))
+        self.assertIn('neither a folder nor a TIFF, PNG, JPEG or FITS image', str(code))
 
     def test_the_export_options_of_export_work_here_too(self):
         code, out = S.run_main('batch', self.folder, '--format', 'png', '--max-size', '250', '--around', 'Copernicus', '--size', '400x300')

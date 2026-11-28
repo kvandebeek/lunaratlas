@@ -47,7 +47,7 @@ It handles full disks, any phase, mosaics, and close-ups that do not show the ed
 
 ## What you need
 
-A photo of the Moon, as a TIFF, PNG or JPEG. Nothing else: no coordinates, no plate solving, no
+A photo of the Moon, as a TIFF, PNG, JPEG or FITS. Nothing else: no coordinates, no plate solving, no
 calibration. A capture time helps, and is required for close-ups — see
 [Close-ups and your equipment](Close-ups-and-equipment).
 

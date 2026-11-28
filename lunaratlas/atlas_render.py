@@ -1090,7 +1090,8 @@ def capture_time(image):
     if s:
         return f'{s[0]} {s[1]} UTC'
     from atlas_ephem import _sidecar_time                      # a time given with --time
-    t = _sidecar_time(image)
+    from atlas_fits import capture_time as fits_time, is_fits
+    t = _sidecar_time(image) or (fits_time(image) if is_fits(image) else None)     # or a FITS header's DATE-OBS
     if t:
         return f'{t:%Y-%m-%d %H:%M} UTC'
     lay = os.path.splitext(image)[0] + '_layout.json'

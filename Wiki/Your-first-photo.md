@@ -6,7 +6,7 @@ Start LunarAtlas. You get one window with one thing to do.
 
 ## 1. Give it a photo
 
-Drag a photo onto the window, or click the drop zone and pick one. TIFF, PNG and JPEG are accepted; the
+Drag a photo onto the window, or click the drop zone and pick one. TIFF, PNG, JPEG and FITS (as SharpCap, FireCapture, AutoStakkert!, Siril or PixInsight write it) are accepted; the
 picture may be a full disk, a crescent, a mosaic, or a close-up of one crater.
 
 ![Dragging a photo onto the window](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/home-drag-over.png)

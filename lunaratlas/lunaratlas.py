@@ -1029,9 +1029,8 @@ def align_photo(image, landmarks, when=None):
 
 def save_aligned(image, geo, landmarks, res, rms, when=None):
     """The fit by hand as the photo's positioning, marked so: the viewer, info and exports say it was set by hand."""
-    from PIL import Image
-    with Image.open(image) as im:                    # the header only
-        width, height = im.size
+    from atlas_paths import image_size
+    width, height = image_size(image)                # the header only
     marks = [dict(name=f['name'], x=round(x, 1), y=round(y, 1), residual_px=round(float(r), 2))
              for (f, x, y), r in zip(landmarks, res)]
     q = dict(manual=True, landmarks=marks, matches=len(marks), rms_px=round(rms, 2), cv_rms_px=round(rms, 2),
@@ -1112,12 +1111,12 @@ def cmd_batch(a):
     paths = a.folder if isinstance(a.folder, list) else [a.folder]
     for p in paths:
         if not os.path.isdir(p) and not (os.path.isfile(p) and os.path.splitext(p)[1].lower() in IMAGE_EXT):
-            raise SystemExit(f'{p} is neither a folder nor a TIFF, PNG or JPEG image')
+            raise SystemExit(f'{p} is neither a folder nor a TIFF, PNG, JPEG or FITS image')
     if a.edits_from and load_geo(a.edits_from)[0] is None:
         raise SystemExit(f'--edits-from {a.edits_from}: that photo is not positioned yet; locate it first')
     images = [img for p in paths for img in (batch_images(p, a.recursive) if os.path.isdir(p) else [p])]
     if not images:
-        raise SystemExit(f'no images (tif, png, jpg) in {" ".join(paths)}')
+        raise SystemExit(f'no images (tif, png, jpg, fits) in {" ".join(paths)}')
     base = paths[0] if len(paths) == 1 and os.path.isdir(paths[0]) else None
     results, t_all = [], time.perf_counter()
     results_file = getattr(a, 'results', None)
