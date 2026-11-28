@@ -865,6 +865,29 @@ const J = {
     await ok(true, 'its Open button opens it again straight away');
   },
 
+  // Place it by hand: click landmarks in the photo, name them, see the fit and its errors, keep it, the viewer opens
+  async align(b, ok) {
+    await b.goto(BASE + '/align?path=' + encodeURIComponent(args.image));
+    await b.until(`document.getElementById('cv').width > 0 && document.getElementById('names').options.length > 100`, 15000, 'the photo and the names');
+    await ok(true, 'the page shows the photo and offers the names');
+    for (const [i, m] of args.marks.entries()) {
+      const [sx, sy] = await b.js(`(() => { const c = document.getElementById('cv'), r = c.getBoundingClientRect(), k = ${args.width} / c.width;
+        return [r.left + ${m.x} / k * r.width / c.width, r.top + ${m.y} / k * r.height / c.height]; })()`);
+      await b.clickAt(sx, sy);
+      await b.until(`document.querySelectorAll('#marks input').length === ${i + 1}`, 3000, 'a new landmark');
+      await b.type(m.name);
+    }
+    await b.until(`!document.getElementById('fit').hidden`, 15000, 'the fit');
+    const fit = await b.text('#fit');
+    await ok(/agree within/.test(fit) && /close enough/.test(fit), `the fit says how well the landmarks agree ("${fit.split('.')[0]}")`);
+    const res = await b.js(`[...document.querySelectorAll('#marks .res')].map((e) => e.textContent)`);
+    await ok(res.length === args.marks.length && res.every((t) => / px$/.test(t)), `each landmark its error (${res.join(', ')})`);
+    await b.click('#use');
+    await b.until(`location.pathname === '/'`, 60000, 'the viewer');
+    await b.until(ready, 30000, 'the names in the viewer');
+    await ok(true, 'kept, the photo opens in the viewer with its names');
+  },
+
   // several photos: dropped together they make a queue, named and exported one after the other
   async queue(b, ok) {
     await b.goto(BASE + '/app');

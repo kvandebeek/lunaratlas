@@ -36,7 +36,8 @@ from atlas_paths import (CACHE, IMAGE_EXT, _UMASK, cv_imread, is_export_name, pr
 from atlas_view import PAGE, ExportJob, Server, Session, handoff_url, reveal, run_server, start_server, tile_dir
 
 PING = b'lunaratlas'
-THUMBNAIL_SLOTS = threading.BoundedSemaphore(2)    # TIFF/PNG decode is full-frame; do not run six at once
+THUMBNAIL_SLOTS = threading.BoundedSemaphore(2)
+ALIGN_SIDE = 2000                                   # the Place it by hand page's picture: its longest side, px    # TIFF/PNG decode is full-frame; do not run six at once
 MAX_UPLOAD = 4 << 30                           # one photo: mosaics of hundreds of MB are real, 4 GB is not a photo
 SPARE = 200 << 20                              # disk space an upload leaves free
 
@@ -105,6 +106,12 @@ class App:
             h.json(atlas_data.datasets())
         elif p == '/app/batch':
             h.json(self.batch_status())
+        elif p == '/align':                            # Place it by hand
+            h.file(os.path.join(PAGE, 'align.html'), 'text/html; charset=utf-8')
+        elif p == '/app/align/image':
+            self.thumb(h, ALIGN_SIDE)
+        elif p == '/app/align/info':
+            self.align_info(h)
         else:
             return False
         return True
@@ -164,6 +171,8 @@ class App:
                 return h.json(dict(error='LunarAtlas is busy with a photo or an export: try again when it is done'), 409) or True
             self.start_batch(paths, fmt, size, bool(o.get('skip_existing')))
             h.json(dict(ok=True))
+        elif p == '/app/align':
+            self.align(h)
         elif p == '/app/batch/cancel':
             b = self.batch
             if b and b['job'].proc.poll() is None:
@@ -362,6 +371,68 @@ class App:
                 self.phase, self.error = 'failed', f'{e.__class__.__name__}: {e}' if str(e) else e.__class__.__name__
         threading.Thread(target=work, daemon=True).start()
 
+    def align_info(self, h):
+        """What the Place it by hand page needs: the photo's size, the names to pick from, and the capture time."""
+        from urllib.parse import parse_qs, urlparse
+        from PIL import Image
+        from atlas_ephem import capture_time as taken_at
+        from atlas_names import load_features
+        try:
+            path = self.inside(parse_qs(urlparse(h.path).query).get('path', [''])[0])
+            with Image.open(path) as im:
+                width, height = im.size
+        except (ValueError, OSError) as e:
+            return h.json(dict(error=str(e)), 400)
+        feats = load_features(self.log, sites=False)
+        names = sorted(([f['name'], round(f['diam'], 1)] for f in feats
+                        if f['cls'] in ('area', 'crater', 'relief') and (f['diam'] >= 5 or f['cls'] == 'area')),
+                       key=lambda r: -r[1])
+        t = taken_at(path)
+        h.json(dict(name=os.path.basename(path), width=width, height=height, side=ALIGN_SIDE, names=names,
+                    taken=f'{t:%Y-%m-%d %H:%M} UTC' if t else None))
+
+    def align(self, h):
+        """POST /app/align {path, marks: [{name, x, y}] in photo px, save, force}: the fit, each landmark's distance from
+        where it puts it, and big craters where it puts them (to see whether it fits); with save, the photo is kept as
+        positioned by hand and opened in the viewer."""
+        import lunaratlas as la
+        try:
+            o = h.body()
+            path = self.inside(o.get('path'))
+            marks = o.get('marks') or []
+            texts = [f"{m['name']}@{float(m['x'])},{float(m['y'])}" for m in marks]
+            feats = la.load_features(self.log, sites=False)
+            pairs = la.parse_landmarks(texts, feats)
+            geo, res, rms, t = la.align_photo(path, pairs)
+        except SystemExit as e:
+            return h.json(dict(error=str(e.code)), 400)
+        except (ValueError, AttributeError, TypeError, KeyError) as e:
+            return h.json(dict(error=str(e) or 'not a valid landmark list'), 400)
+        limit = la.align_limit(geo)
+        big = [f for f in feats if f['cls'] in ('crater', 'area') and f['diam'] >= 40]
+        lat = np.array([f['lat'] for f in big]); lon = np.array([f['lon'] for f in big])
+        x, y, z = geo.to_image(lat, lon)
+        seen = [(f, a, b) for f, a, b, c in zip(big, x, y, z) if c > 0.05]
+        areas = [s_ for s_ in seen if s_[0]['cls'] == 'area' and s_[0]['diam'] >= 150]
+        craters = sorted((s_ for s_ in seen if s_[0]['cls'] == 'crater'), key=lambda s_: -s_[0]['diam'])[:60]
+        overlay = [dict(name=f['name'], x=round(float(a), 1), y=round(float(b), 1),     # enough to judge the fit by eye
+                        r=round(float(f['diam'] / 2 / 1737.4 * geo.radius_px), 1), area=f['cls'] == 'area')
+                   for f, a, b in areas + craters]
+        out = dict(rms=round(rms, 2), rms_km=round(rms * geo.km_per_px, 2), limit=round(limit, 1), ok=rms <= limit,
+                   residuals=[round(float(r), 2) for r in res], mirrored=bool(geo.mirrored),
+                   north=round(float(geo.north_angle), 1), libration=[round(geo.lat0, 2), round(geo.lon0, 2)],
+                   time=bool(t), overlay=overlay)
+        if o.get('save'):
+            if rms > limit and not o.get('force'):
+                return h.json(dict(out, error=f'the landmarks disagree by {rms:.1f} px rms (more than {limit:.1f} px)'), 409)
+            if self.busy():
+                return h.json(dict(error='LunarAtlas is busy with another photo: try again when it is done'), 409)
+            la.save_aligned(path, geo, pairs, res, rms, t)
+            self.path, self.error, self.lines = path, None, ['positioned by hand']
+            self.open(path)
+            out['saved'] = True
+        h.json(out)
+
     def start_batch(self, paths, fmt, size, skip):
         """lunaratlas.py batch over the photos, the CLI's own sequential engine: its --results file is the progress."""
         import tempfile
@@ -424,22 +495,23 @@ class App:
         self.job.proc.terminate()
         return True
 
-    def thumb(self, h):
-        """/app/thumb?path=…: a small JPEG of an image in the work folder, kept in the cache folder."""
+    def thumb(self, h, side=160):
+        """/app/thumb?path=…: a small JPEG of an image in the work folder, kept in the cache folder. side=ALIGN_SIDE: the
+        working picture of the Place it by hand page."""
         from urllib.parse import parse_qs, urlparse
         try:
             path = self.inside(parse_qs(urlparse(h.path).query).get('path', [''])[0])
         except ValueError:
             return h.send_error(404)
         st = os.stat(path)
-        key = hashlib.sha1(f'{path}|{st.st_size}|{st.st_mtime}'.encode()).hexdigest()[:20]
+        key = hashlib.sha1(f'{path}|{st.st_size}|{st.st_mtime}|{side}'.encode()).hexdigest()[:20]
         out = os.path.join(CACHE, 'thumbs', key + '.jpg')
         if not os.path.exists(out):
             # OpenCV only reduces JPEG during decode.  A cold page of large
             # TIFF mosaics otherwise starts one full-frame decode per browser
             # connection (normally six), easily exhausting RAM.
             with THUMBNAIL_SLOTS:
-                data = thumbnail(path)
+                data = thumbnail(path, side, reduce=side <= 400)
             if data is None:
                 return h.send_error(404)
             private_dir(CACHE)
@@ -512,11 +584,11 @@ def taken(path):
     return f'{m[1]}-{m[2]}-{m[3]} {m[4]}:{m[5]}' if m else None
 
 
-def thumbnail(path, side=160):
+def thumbnail(path, side=160, reduce=True):
     """JPEG bytes of the image at most side px, stretched from the 0.5 to 99.8 percentile (16-bit and dark photos
-    show), or None when it cannot be read."""
+    show), or None when it cannot be read. reduce: let OpenCV decode a JPEG at an eighth (a small thumbnail)."""
     im = None
-    for flag in (cv2.IMREAD_REDUCED_COLOR_8, cv2.IMREAD_UNCHANGED):
+    for flag in ((cv2.IMREAD_REDUCED_COLOR_8,) if reduce else ()) + (cv2.IMREAD_UNCHANGED,):
         im = cv_imread(path, flag)
         if im is not None:
             break

@@ -11,9 +11,10 @@ import unittest
 from unittest import mock
 
 import _support as S
+import atlas_names as an
 import cv2
 import numpy as np
-from atlas_geo import sidecar_path
+from atlas_geo import load_geo, sidecar_path
 from atlas_app import App, already_running, copy_name, taken, thumbnail
 import atlas_view as av
 from atlas_view import start_server
@@ -549,6 +550,42 @@ class Launcher(S.TempDir):
         self.assertEqual(self.call('GET', '/app/thumb?path=/etc/passwd')[0], 404)
         for p in ('/theme.css', '/friendly.js', '/exif.js', '/lunaratlas.svg', '/fonts.css'):
             self.assertEqual(self.call('GET', p)[0], 200, p)
+
+    def test_placing_a_photo_by_hand(self):
+        """Place it by hand: the page's data, a fit that shows its errors, and keeping it opens the viewer."""
+        r = self.upload('hand.tif')[1]                         # no capture time: the libration is searched (synthetic Moon)
+        path = r['path']
+        code, info = self.call('GET', '/app/align/info?path=' + path)
+        self.assertEqual(code, 200, info)
+        self.assertEqual((info['width'], info['height']), (S.DISK['W'], S.DISK['H']))
+        self.assertIn('Tycho', [n for n, _ in info['names']])
+        geo = S.truth_geometry()
+        feats = {f['name']: f for f in an.load_features(S.quiet, sites=False)}
+        marks = []
+        for n in ('Copernicus', 'Tycho', 'Plato', 'Langrenus', 'Ptolemaeus'):
+            x, y, _ = geo.to_image(feats[n]['lat'], feats[n]['lon'])
+            marks.append(dict(name=n, x=float(x) + 0.7, y=float(y) - 0.5))
+        code, fit = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=marks)).encode())
+        self.assertEqual(code, 200, fit)
+        self.assertTrue(fit['ok'] and fit['rms'] < 2, fit)
+        self.assertEqual(len(fit['residuals']), 5)
+        names = {c['name'] for c in fit['overlay']}
+        self.assertTrue({'Clavius', 'Mare Imbrium'} <= names and len(names) <= 120, 'the big craters and maria, where the fit puts them')
+        self.assertFalse(os.path.exists(sidecar_path(path)), 'nothing kept before Use this fit')
+        bad = marks[:4] + [dict(name='Langrenus', x=5, y=5)]
+        code, j = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=bad, save=True)).encode())
+        self.assertEqual(code, 409, 'landmarks that disagree are not kept without force')
+        code, j = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=marks, save=True)).encode())
+        self.assertEqual(code, 200, j)
+        self.assertTrue(j['saved'])
+        st = self.wait(60)
+        self.assertEqual(st['phase'], 'ready', st)
+        self.assertTrue(load_geo(path)[1]['quality']['manual'])
+        for bad in (dict(path=path, marks=marks[:2]), dict(path=path, marks=[dict(name='Nowhere', x=1, y=1)] * 3),
+                    dict(path='/etc/passwd', marks=marks)):
+            self.assertEqual(self.call('POST', '/app/align', json.dumps(bad).encode())[0], 400, bad)
+        self.assertEqual(self.call('GET', '/align')[0], 200)
+        self.assertEqual(self.call('GET', '/align.js')[0], 200)
 
     def test_the_data_on_this_computer(self):
         """Settings › Data on this computer: what is there, and emptying the cache (refreshing the names is the CLI test)."""

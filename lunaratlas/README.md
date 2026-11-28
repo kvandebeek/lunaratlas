@@ -165,6 +165,7 @@ image", goes back.
 - **Capture time:** when the name has no SharpCap/WinJUPOS time, the page asks for it (local time; optional for full
   disks, needed for close-ups) and puts it in front of the copy's name, so every later step finds it.
 - **Refused photos:** a quality-gate refusal shows its reasons and an "Annotate anyway" button (`--force`).
+- **Place it by hand** (`/align`, `viewer/align.js`): when a photo is not found, the page offers to place it from landmarks: clicks on a picture of at most `ALIGN_SIDE` px, names from the gazetteer, `POST /app/align` fits (`lunaratlas.align_photo`) and returns the residuals and the big craters and maria where the fit puts them; with `save` (refused beyond 1 % of the radius unless `force`) it is kept as positioned by hand and opened.
 - **Equipment:** the first close-up with no equipment known stops and asks what took it: telescope (name, focal
   length), barlow and camera (searched by model or sensor in `viewer/cameras.json`, or a name and pixel size). Full
   disks never ask. Later photos get a "Taken with" choice, set to the last setup; "Not sure" searches every scale.

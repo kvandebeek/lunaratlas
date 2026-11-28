@@ -32,6 +32,13 @@ In order of likelihood:
 4. **A very thin crescent with no timestamp.** These are genuinely hard; see [Limits](Limits).
 5. **It is not a photo of the Moon.** It happens.
 
+If you can recognise a few features in it yourself, press **Place it by hand**. Click a crater or mare you
+know, type its name (the list offers every IAU name), and do the same for two or three more, spread over the
+photo. LunarAtlas fits the Moon to them and shows, for each landmark, how far it is from where the fit puts it,
+with the big craters and maria drawn where the fit expects them. If they sit on their features, **Use this
+fit**: the photo opens with all its names, marked as placed by hand. Without a capture time, give four
+landmarks or more.
+
 ## The photo was refused by the quality check
 
 That is [the quality check](The-quality-check) doing its job. The reasons are given in plain language

@@ -991,7 +991,7 @@ class Handler(BaseHTTPRequestHandler):
         if p in ('/favicon.svg', '/lunaratlas.svg'):
             self.file(os.path.join(PAGE, 'lunaratlas.svg'), 'image/svg+xml', cache=True)
         elif p in ('/viewer.js', '/boot.js', '/app.js', '/viewer.css', '/theme.css', '/friendly.js', '/exif.js',
-                   '/equipment.js', '/settings.js'):
+                   '/equipment.js', '/settings.js', '/align.js'):
             self.file(os.path.join(PAGE, p[1:]), 'text/javascript' if p.endswith('.js') else 'text/css')
         elif p == '/cameras.json':
             self.file(os.path.join(PAGE, 'cameras.json'), 'application/json', cache=True)

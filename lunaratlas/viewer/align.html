@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Place it by hand · LunarAtlas</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/theme.css">
+<style>
+* { box-sizing: border-box; }
+html { background: var(--bg-0); }
+body { margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 var(--font-ui); -webkit-font-smoothing: antialiased; background: var(--bg-0); }
+main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 40px; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 24px; font-weight: 600; }
+header a { color: var(--text-2); }
+.lead { color: var(--text-2); margin: 6px 0 18px; max-width: 70ch; }
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+@media (max-width: 860px) { .wrap { grid-template-columns: 1fr; } }
+.photo { position: relative; background: #000; border: 1px solid var(--line); border-radius: var(--radius-l); overflow: hidden; }
+.photo canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+.card { background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--radius-l); padding: 16px 18px; }
+.card h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+.hint { color: var(--text-3); font-size: 13px; margin: 6px 0; }
+ol#marks { margin: 8px 0; padding: 0 0 0 22px; }
+ol#marks li { margin: 6px 0; }
+ol#marks .m { display: grid; grid-template-columns: minmax(0, 1fr) 64px 28px; gap: 6px; align-items: center; }
+ol#marks input { width: 100%; font: inherit; background: var(--bg-0); color: var(--text); border: 1px solid var(--line-strong);
+  border-radius: 8px; padding: 5px 8px; color-scheme: dark; }
+ol#marks .res { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--text-2); }
+ol#marks .res.bad { color: var(--danger, #ff967d); }
+ol#marks li.on input { border-color: var(--accent); }
+.x { background: none; border: 0; color: var(--text-3); cursor: pointer; font-size: 18px; line-height: 1; }
+.x:hover { color: var(--text); }
+.fit { margin: 10px 0; font-size: 14px; }
+.fit b { font-variant-numeric: tabular-nums; }
+.fit.bad b { color: var(--danger, #ff967d); }
+.fit.good b { color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 8px 0; cursor: pointer; }
+.btn { height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text);
+  font: inherit; font-weight: 500; cursor: pointer; }
+.btn.primary { background: var(--accent); color: #1A1206; border-color: transparent; font-weight: 600; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible { outline: none; box-shadow: var(--focus); }
+.bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+#msg { min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Place it by hand</h1><a href="/app">Back</a></header>
+  <p class="lead">LunarAtlas could not find this photo on the Moon by itself. Show it three or more features you recognise:
+    click one in the photo, then type its name. With each landmark it fits the Moon to them and says how far each one is
+    from where the fit puts it. Nothing is kept until you say so, and the photo is marked as placed by hand.</p>
+  <div class="wrap">
+    <div class="photo"><canvas id="cv" aria-label="The photo: click a feature you recognise"></canvas></div>
+    <aside class="card">
+      <h2 id="pname">Landmarks</h2>
+      <p class="hint" id="taken"></p>
+      <ol id="marks"></ol>
+      <p class="hint" id="empty">Click a crater or a mare in the photo to add a landmark. Big, sharp, well-spread
+        features work best: one near each edge of what the photo shows. Drag a mark to move it.</p>
+      <datalist id="names"></datalist>
+      <div class="fit" id="fit" hidden></div>
+      <label class="check"><input type="checkbox" id="showfit" checked> Show the big craters and maria where the fit puts them</label>
+      <div class="bar"><button class="btn primary" id="use" disabled>Use this fit</button></div>
+      <p class="hint" id="msg" aria-live="polite"></p>
+    </aside>
+  </div>
+</main>
+<script src="/align.js"></script>
+</body>
+</html>

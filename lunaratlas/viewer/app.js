@@ -217,6 +217,7 @@ function fail(msg, refused) {
   const notFound = /close-up not found|no optics setup gives a close-up/.test(msg || '');
   show('#werr'); show('#stop', false); show('#again'); show('#force', !!refused);
   show('#anyscale', notFound && !lastAny); show('#othersetup', notFound);
+  show('#manual', !!path && !refused);         // not found: the person can show LunarAtlas where it is (/align)
   $('#wstep').textContent = '';
   $('#wtime').textContent = '';
   (refused ? $('#force') : $('#again')).focus();
@@ -485,3 +486,4 @@ $('#bstop').onclick = () => { $('#bstop').disabled = true; post('/app/batch/canc
 $('#bretry').onclick = () => runQueue(queue.filter((q) => q.status === 'failed' || q.status === 'refused'));
 $('#bshow').onclick = () => post('/app/folder');
 $('#bdone').onclick = () => { clearInterval(bTimer); show('#batch', false); queue = []; reset(); };
+$('#manual').onclick = () => { if (path) location.href = '/align?path=' + encodeURIComponent(path); };
