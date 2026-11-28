@@ -27,6 +27,7 @@ import cv2
 import numpy as np
 
 import atlas_geo as ag
+import atlas_render as ar
 from atlas_paths import cv_imread, cv_imwrite
 
 
@@ -498,6 +499,12 @@ class BrowserJourneys(Journey):
         self.assertGreaterEqual(len(lines), 6, '\n'.join(lines))
         self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
                          'the pin journey must leave no drawings behind')
+
+    def test_a_drawing_says_its_size_on_the_moon_as_the_export_does(self):
+        lines = self.drive('kmsize')
+        self.assertGreaterEqual(len(lines), 7, '\n'.join(lines))
+        seen = json.loads(next(l for l in lines if 'viewer size ' in l).split('viewer size ', 1)[1])
+        self.assertEqual(seen['text'], ar.shape_size(seen['shape'], self.geo), 'the viewer and the export measure alike')
 
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):

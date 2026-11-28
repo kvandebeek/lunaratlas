@@ -607,6 +607,85 @@ def fmt_km(km):
     return f'{km:.0f} km' if km >= 100 else f'{km:.1f} km' if km >= 10 else f'{km:.2f} km'
 
 
+def fmt_num(v):
+    """A length or an area without its unit, as fmt_km rounds it; thousands apart with a space (viewer.js fmtNum)."""
+    return f'{v:,.0f}'.replace(',', ' ') if v >= 100 else f'{v:.1f}' if v >= 10 else f'{v:.2f}'
+
+
+SIZED = ('circle', 'ellipse', 'rect', 'outline')        # the drawings that have a size in km (viewer.js sizeText)
+
+
+def _trace(s):
+    """A drawing's outline as dense image points (as drawn: straight in the image), and whether it is closed."""
+    k = s['kind']
+    if k == 'circle':
+        t = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+        return np.stack([s['cx'] + s['r'] * np.cos(t), s['cy'] + s['r'] * np.sin(t)], 1), True
+    if k == 'ellipse':
+        t = np.linspace(0, 2 * math.pi, 96, endpoint=False)
+        cx, cy, rx, ry = (s['x0'] + s['x1']) / 2, (s['y0'] + s['y1']) / 2, abs(s['x1'] - s['x0']) / 2, abs(s['y1'] - s['y0']) / 2
+        return np.stack([cx + rx * np.cos(t), cy + ry * np.sin(t)], 1), True
+    corners = ([[s['x0'], s['y0']], [s['x1'], s['y0']], [s['x1'], s['y1']], [s['x0'], s['y1']]] if k == 'rect'
+               else [list(p) for p in s['pts']])
+    closed = k == 'rect' or bool(s.get('closed'))
+    ring = corners + corners[:1] if closed else corners
+    out = []
+    for a, b in zip(ring[:-1], ring[1:]):                # each straight edge in steps of a few px, at most 64
+        n = int(min(64, max(1, math.hypot(b[0] - a[0], b[1] - a[1]) / 4)))
+        out += [[a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n] for i in range(n)]
+    if not closed:
+        out.append(ring[-1])
+    return np.array(out, float), closed
+
+
+def _units(geo, pts):
+    """Unit vectors of image points, or None when any of them is off the disk."""
+    lat, lon, ok = geo.to_latlon(pts[:, 0], pts[:, 1])
+    if not np.all(ok):
+        return None
+    return _unit(np.atleast_1d(lat), np.atleast_1d(lon)).T
+
+
+def _sphere_area(u):
+    """Area (km²) of the spherical polygon through unit vectors u: the fan of triangles from its first corner
+    (Van Oosterom & Strackee), with signs, so a concave outline is measured right."""
+    a, total = u[0], 0.0
+    for b, c in zip(u[1:-1], u[2:]):
+        num = float(a @ np.cross(b, c))
+        den = 1.0 + float(a @ b) + float(b @ c) + float(c @ a)
+        total += 2 * math.atan2(num, den)
+    return abs(total) * R_MOON ** 2
+
+
+def shape_size(s, geo):
+    """What a drawing measures on the Moon, as a short text: a circle's diameter, an ellipse's or a rectangle's width
+    and height, an outline's length; with the area inside when it is closed. Measured along the surface, from the
+    drawing as it is drawn. None for a drawing without a size, or one partly off the disk."""
+    if geo is None or s.get('kind') not in SIZED:
+        return None
+    pts, closed = _trace(s)
+    u = _units(geo, pts)
+    if u is None or len(u) < 2:
+        return None
+    gc = lambda p, q: math.acos(max(-1.0, min(1.0, float(p @ q)))) * R_MOON           # noqa: E731
+    area = f' · {fmt_num(_sphere_area(u))} km²' if closed and len(u) >= 3 else ''
+    k = s['kind']
+    if k == 'circle':
+        c = _units(geo, np.array([[s['cx'], s['cy']]]))
+        if c is None:
+            return None
+        return f'{fmt_num(2 * float(np.mean([gc(c[0], q) for q in u])))} km across' + area
+    if k in ('ellipse', 'rect'):
+        cx, cy = (s['x0'] + s['x1']) / 2, (s['y0'] + s['y1']) / 2
+        e = _units(geo, np.array([[s['x0'], cy], [s['x1'], cy], [cx, s['y0']], [cx, s['y1']]], float))
+        if e is None:
+            return None
+        return f'{fmt_num(gc(e[0], e[1]))} × {fmt_num(gc(e[2], e[3]))} km' + area
+    ring = np.vstack([u, u[:1]]) if closed else u
+    length = sum(gc(p, q) for p, q in zip(ring[:-1], ring[1:]))
+    return f'{fmt_num(length)} km {"around" if closed else "long"}' + area
+
+
 SHAPE_GEOMETRY = dict(circle=('cx', 'cy', 'r'), ellipse=('x0', 'y0', 'x1', 'y1'), rect=('x0', 'y0', 'x1', 'y1'),
                       arrow=('x0', 'y0', 'x1', 'y1'), text=('x', 'y'), pin=('x', 'y'), outline=(), measure=())
 PIN_R = 6                                         # a pin: a ring of this radius (px, times its size) and a dot (as the viewer)
@@ -674,6 +753,8 @@ def clean_shape(s):
         out['dash'] = True
     if s.get('fill') and kind in FILLABLE:
         out['fill'] = True
+    if s.get('showSize') and kind in SIZED:
+        out['showSize'] = True
     if (op := _num(s.get('opacity'))) is not None and op < 1:
         out['opacity'] = max(0.1, op)
     return out
@@ -872,6 +953,7 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                 continue
         except (KeyError, TypeError, ValueError):
             continue                                     # a damaged shape in the sidecar is skipped, never fatal
+        size_text = shape_size(s, geo) if s.get('showSize') else None
         if pts is not None:
             closed = kind != 'outline' or bool(s.get('closed'))
             fill = col[:3] + (int(round(255 * op * FILL_ALPHA)),) if s.get('fill') and closed else None
@@ -888,6 +970,10 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                 continue
             labels.append(text_label(fonts_for(s.get('font')), s['label'], float(ax), float(ay),
                                      max(8, int(round(15 * size * font_scale))), col, weight=500 if kind == 'text' else 520))
+        if size_text and pts is not None:                # under the shape, and under its label if it has one
+            ax, ay = pts[:, 0].mean(), pts[:, 1].max() + 14 * font_scale + (18 * size * font_scale if s.get('label') else 0)
+            labels.append(text_label(fonts_for(s.get('font')), size_text, float(ax), float(ay),
+                                     max(8, int(round(12.5 * size * font_scale))), col, weight=500))
     return lines, labels
 
 

@@ -70,6 +70,14 @@ The distance is the real one along the Moon's curved surface (a great circle), n
 photo. Click a saved measurement to adjust or delete it. Measurements are saved with the photo and are
 drawn into exports.
 
+**Sizes of your drawings.** A circle, ellipse, rectangle or outline also says what it measures on the Moon,
+in its editor under *On the Moon*: a circle's diameter, an ellipse's or rectangle's width × height, an
+outline's length, and the area inside any closed shape in km². Like the measurement, these follow the curved
+surface. Tick **Show it on the picture** to draw the figure under the shape, in the viewer and in exports.
+
+**Measuring a path.** Draw an outline (`O`, click the points, `Enter`), then untick **Closed**: it becomes an
+open path and says its length along the surface — a rille, a chain of craters, a wrinkle ridge.
+
 ## Drawing your own things
 
 | Key | Tool |

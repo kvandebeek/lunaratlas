@@ -106,6 +106,60 @@ class Primitives(unittest.TestCase):
         self.assertEqual(ar.geodesic_px(g, (0, 0), (560, 490)), (None, None))
 
 
+class ShapeSizes(unittest.TestCase):
+    """What a drawing measures on the Moon, along the surface (viewer.js sizeText computes the same)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        cls.tmp = tempfile.mkdtemp(prefix='lunaratlas_test_')
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
+        cls.img, cls.geo = S.moon_image(cls.tmp)
+        cls.c, cls.k = cls.geo.t, cls.geo.km_per_px
+
+    def km(self, text):
+        return [float(v.replace(' ', '')) for v in __import__('re').findall(r'\d[\d ]*\.?\d*', text)]
+
+    def test_a_circle_near_the_middle(self):
+        (cx, cy), k = self.c, self.k
+        t = ar.shape_size(dict(kind='circle', cx=cx, cy=cy, r=50), self.geo)
+        self.assertRegex(t, r'^[\d ]+ km across · [\d ]+ km²$')
+        d, a = self.km(t)
+        self.assertAlmostEqual(d / (100 * k), 1, delta=0.01)
+        self.assertAlmostEqual(a / (math.pi * 2500 * k * k), 1, delta=0.02)
+
+    def test_a_rectangle_and_an_outline(self):
+        (cx, cy), k = self.c, self.k
+        w, h, a = self.km(ar.shape_size(dict(kind='rect', x0=cx - 40, y0=cy - 20, x1=cx + 40, y1=cy + 20), self.geo))
+        self.assertAlmostEqual(w / (80 * k), 1, delta=0.01)
+        self.assertAlmostEqual(h / (40 * k), 1, delta=0.01)
+        tri = [[cx, cy], [cx + 100, cy], [cx + 100, cy + 50]]
+        (length,) = self.km(ar.shape_size(dict(kind='outline', pts=tri), self.geo))
+        self.assertAlmostEqual(length / (150 * k), 1, delta=0.01, msg='open: a path, its length only')
+        around, area = self.km(ar.shape_size(dict(kind='outline', pts=tri, closed=True), self.geo))
+        self.assertAlmostEqual(around / ((150 + math.hypot(100, 50)) * k), 1, delta=0.01)
+        self.assertAlmostEqual(area / (2500 * k * k), 1, delta=0.02)
+        concave = [[cx, cy], [cx + 100, cy], [cx + 100, cy + 100], [cx + 50, cy + 20], [cx, cy + 100]]
+        self.assertAlmostEqual(self.km(ar.shape_size(dict(kind='outline', pts=concave, closed=True), self.geo))[1]
+                               / (6000 * k * k), 1, delta=0.03, msg='a concave outline: its real area, by the shoelace')
+
+    def test_off_the_disk_or_no_size(self):
+        self.assertIsNone(ar.shape_size(dict(kind='circle', cx=0, cy=0, r=10), self.geo))
+        self.assertIsNone(ar.shape_size(dict(kind='arrow', x0=0, y0=0, x1=1, y1=1), self.geo))
+        self.assertIsNone(ar.shape_size(dict(kind='circle', cx=1, cy=1, r=1), None))
+
+    @S.needs_font
+    def test_the_export_draws_it_only_when_asked(self):
+        (cx, cy) = self.c
+        fonts = ar.Fonts('Roboto', S.quiet)
+        sh = dict(kind='circle', cx=cx, cy=cy, r=50, label='Basin')
+        view = (0, 0, 1.0, int(2 * cx), int(2 * cy))
+        texts = lambda s: [l['text'] for l in ar.shapes_overlay([s], self.geo, view, lambda f: fonts)[1]]   # noqa: E731
+        self.assertEqual(texts(sh), ['Basin'])
+        self.assertEqual(texts(dict(sh, showSize=True)), ['Basin', ar.shape_size(sh, self.geo)])
+        self.assertNotIn('showSize', ar.clean_shape(dict(kind='arrow', x0=0, y0=0, x1=1, y1=1, showSize=True)))
+
+
 @S.needs_font
 class FilledAndFaint(unittest.TestCase):
     """A drawing can be filled (its colour at a quarter inside) and made fainter as a whole, in the export as in the viewer."""

@@ -532,6 +532,36 @@
       ok(T.edits.shapes.length === n0, 'undo takes both pins away');
       key('v');
     },
+
+    // what a drawing measures on the Moon: in its editor, on the picture when asked; an open outline is a path
+    async kmsize() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry, sx = (x) => (x - T.view.x) * T.view.s + innerWidth / 2, sy = (y) => (y - T.view.y) * T.view.s + innerHeight / 2;
+      const cx = sx(G.t[0]), cy = sy(G.t[1]), r = 40;
+      key('c'); await drag(cx, cy, cx + r, cy); await wait(60);
+      const c = T.edits.shapes[n0], v = document.getElementById('aSizeV');
+      ok(!!c && !!v && / km across · [\d ]+ km²$/.test(v.textContent), `a circle's editor says its size ("${v ? v.textContent : 'none'}")`);
+      if (!c) return;
+      const want = 2 * c.r * window.ATLAS.km_per_px, got = parseFloat(v.textContent.replace(/ (?=\d)/g, ''));
+      ok(Math.abs(got / want - 1) < 0.02, `about twice its radius in km near the middle (${got} for ${want.toFixed(1)})`);
+      ok(true, 'viewer size ' + JSON.stringify({ shape: { kind: 'circle', cx: c.cx, cy: c.cy, r: c.r }, text: T.sizeText(c) }));
+      const texts = [], P = CanvasRenderingContext2D.prototype, ft0 = P.fillText;
+      P.fillText = function (t) { texts.push(String(t)); return ft0.apply(this, arguments); };
+      try {
+        const box = document.getElementById('aShowSize'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+        texts.length = 0; T.render();
+        ok(c.showSize === true && texts.includes(T.sizeText(c)), 'Show it on the picture draws the size under the circle');
+      } finally { P.fillText = ft0; }
+      key('Escape'); await wait(30);
+      key('o'); await click(cx + 80, cy); await click(cx + 160, cy); await click(cx + 160, cy + 60); key('Enter'); await wait(60);
+      const o = T.edits.shapes[n0 + 1];
+      ok(!!o && o.closed && /km around · [\d ]+ km²$/.test(document.getElementById('aSizeV').textContent), 'a closed outline: around, and its area');
+      const cl = document.getElementById('aClosed'); cl.checked = false; cl.dispatchEvent(new Event('change', { bubbles: true })); await wait(30);
+      ok(o && !o.closed && /^[\d .]+ km long$/.test(document.getElementById('aSizeV').textContent), `Closed off: a path, its length ("${document.getElementById('aSizeV').textContent}")`);
+      key('Escape'); key('z', { metaKey: true }); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes both away');
+      key('v');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

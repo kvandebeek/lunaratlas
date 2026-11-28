@@ -467,6 +467,8 @@
     return pts;
   }
   function fmtKm(km) { return km >= 100 ? km.toFixed(0) + ' km' : km >= 10 ? km.toFixed(1) + ' km' : km.toFixed(2) + ' km'; }
+  // a length or an area without its unit, rounded as fmtKm; thousands apart with a space (atlas_render.fmt_num)
+  const fmtNum = (v) => v >= 100 ? Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : v >= 10 ? v.toFixed(1) : v.toFixed(2);
   function measureKm(m) { const a = toLatLon(m.a.x, m.a.y), b = m.b && toLatLon(m.b.x, m.b.y); return a && b ? { km: gcKm(a.p, b.p), a, b } : null; }
   function drawMeasure(m, live) {
     if (!m.a || !m.b) return;
@@ -487,6 +489,48 @@
     ctx.restore();
   }
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+  // ------------------------------------------------------------ what a drawing measures (atlas_render.shape_size)
+  const SIZED = (s) => s.kind === 'circle' || s.kind === 'ellipse' || s.kind === 'rect' || s.kind === 'outline';
+  function trace(s) {                         // the outline as dense image points, as drawn (straight in the image)
+    if (s.kind === 'circle' || s.kind === 'ellipse') {
+      const [cx, cy, rx, ry] = s.kind === 'circle' ? [s.cx, s.cy, s.r, s.r]
+        : [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, Math.abs(s.x1 - s.x0) / 2, Math.abs(s.y1 - s.y0) / 2];
+      return { pts: Array.from({ length: 96 }, (_, i) => [cx + rx * Math.cos(i * Math.PI / 48), cy + ry * Math.sin(i * Math.PI / 48)]), closed: true };
+    }
+    const corners = s.kind === 'rect' ? [[s.x0, s.y0], [s.x1, s.y0], [s.x1, s.y1], [s.x0, s.y1]] : s.pts.map((p) => [p[0], p[1]]);
+    const closed = s.kind === 'rect' || !!s.closed, ring = closed ? [...corners, corners[0]] : corners, pts = [];
+    for (let k = 0; k + 1 < ring.length; k++) {
+      const [a, b] = [ring[k], ring[k + 1]], n = Math.floor(Math.min(64, Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]) / 4)));
+      for (let i = 0; i < n; i++) pts.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
+    }
+    if (!closed) pts.push(ring[ring.length - 1]);
+    return { pts, closed };
+  }
+  const units = (pts) => { const u = []; for (const [x, y] of pts) { const l = toLatLon(x, y); if (!l) return null; u.push(l.p); } return u; };
+  const cross = (b, c) => [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]];
+  function sphereArea(u) {                    // the fan of triangles from the first corner, with signs (Van Oosterom & Strackee)
+    let t = 0;
+    for (let i = 1; i + 1 < u.length; i++) t += 2 * Math.atan2(dot(u[0], cross(u[i], u[i + 1])), 1 + dot(u[0], u[i]) + dot(u[i], u[i + 1]) + dot(u[i + 1], u[0]));
+    return Math.abs(t) * RM * RM;
+  }
+  function sizeText(s) {
+    if (!SIZED(s)) return null;
+    const { pts, closed } = trace(s), u = units(pts);
+    if (!u || u.length < 2) return null;
+    const area = closed && u.length >= 3 ? ` · ${fmtNum(sphereArea(u))} km²` : '';
+    if (s.kind === 'circle') {
+      const c = toLatLon(s.cx, s.cy); if (!c) return null;
+      return `${fmtNum(2 * u.reduce((a, q) => a + gcKm(c.p, q), 0) / u.length)} km across${area}`;
+    }
+    if (s.kind === 'ellipse' || s.kind === 'rect') {
+      const cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2, e = units([[s.x0, cy], [s.x1, cy], [cx, s.y0], [cx, s.y1]]);
+      return e ? `${fmtNum(gcKm(e[0], e[1]))} × ${fmtNum(gcKm(e[2], e[3]))} km${area}` : null;
+    }
+    const ring = closed ? [...u, u[0]] : u;
+    let len = 0; for (let i = 0; i + 1 < ring.length; i++) len += gcKm(ring[i], ring[i + 1]);
+    return `${fmtNum(len)} km ${closed ? 'around' : 'long'}${area}`;
+  }
 
   // ------------------------------------------------------------ user drawings (image px)
   const SH_COL = ['#f5a742', '#ffffff', '#8fd8ec', '#ff967d', '#c4daff', '#aae4d6'];   // amber (the accent) first
@@ -595,6 +639,13 @@
     } else if (s.kind === 'text' && !live) {
       const [x, y] = scr(s.x, s.y); ctx.fillStyle = s.colour; ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill();
     }
+    const st = s.showSize && sizeText(s);
+    if (st) {                                  // under the shape, and under its label if it has one (as in the export)
+      let [x, y] = shapeAnchor(s); if (s.label) y += 18 * size * set.fs;
+      ctx.font = fontStr(500, Math.round(12.5 * size * set.fs), false, s.font); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = C.halo; ctx.shadowBlur = 6.4 * set.fs * dpr; ctx.fillStyle = s.colour;
+      ctx.fillText(st, x, y);
+    }
     ctx.restore();
     if (s === editing) drawHandles(s);
   }
@@ -654,6 +705,7 @@
       ctx.restore();
     }
     if (draft) drawShape(draft, true);
+    if (editing && $('#aSizeV')) $('#aSizeV').textContent = sizeText(editing) || 'partly off the disk';
     status();
   }
 
@@ -1002,6 +1054,9 @@
         <label style="flex:1.3"><span>Font</span>
           <select id="aFont"><option value="">Same as the names</option>${fonts.map((f) => `<option>${esc(f)}</option>`).join('')}</select></label>
       </div>
+      ${SIZED(s) ? `<div class="field sizeline"><span>On the Moon</span><b id="aSizeV">${esc(sizeText(s) || 'partly off the disk')}</b>
+        <div class="checks2"><label class="check"><input type="checkbox" id="aShowSize" ${s.showSize ? 'checked' : ''}> Show it on the picture</label>
+        ${s.kind === 'outline' ? `<label class="check"><input type="checkbox" id="aClosed" ${s.closed ? 'checked' : ''}> Closed</label>` : ''}</div></div>` : ''}
       ${s.kind !== 'text' && s.kind !== 'pin' ? `<div class="field checks2"><label class="check"><input type="checkbox" id="aDash" ${s.dash ? 'checked' : ''}> Dashed line</label>
         ${FILLABLE(s) ? `<label class="check"><input type="checkbox" id="aFill" ${s.fill ? 'checked' : ''}> Filled</label>` : ''}</div>` : ''}
       <div class="field opacity"><span>Opacity <b id="aOpV">${Math.round((s.opacity || 1) * 100)} %</b></span><input type="range" id="aOp" min="0.1" max="1" step="0.05" value="${s.opacity || 1}" aria-label="Opacity"></div>`}
@@ -1022,6 +1077,11 @@
     }
     wireColours(el.querySelector('.colours'), (c, final) => { s.colour = c; if (final) live(); else redraw(); });
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
+    if ($('#aShowSize')) $('#aShowSize').onchange = (e) => { if (e.target.checked) s.showSize = true; else delete s.showSize; live(); };
+    if ($('#aClosed')) $('#aClosed').onchange = (e) => {   // an open outline is a path: its length along the surface
+      if (e.target.checked) s.closed = true; else { delete s.closed; delete s.fill; }
+      const keep = editStart; openEditor(s); editStart = keep; live();     // the same edit: one undo step still
+    };
     if ($('#aFill')) $('#aFill').onchange = (e) => { if (e.target.checked) s.fill = true; else delete s.fill; live(); };
     if ($('#aOp')) $('#aOp').oninput = (e) => {
       const v = Math.round(+e.target.value * 100) / 100;
@@ -1565,7 +1625,7 @@
     redraw();
   }
   window.addEventListener('hashchange', applyHash);
-  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, view, render, hitFeature };   // for tests/viewer_selftest.js
+  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, view, render, hitFeature };   // for tests/viewer_selftest.js
   resize();
   showGate();
   fetch('/edits').then((r) => r.json()).then((e) => {
