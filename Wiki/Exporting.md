@@ -50,6 +50,14 @@ Tick what belongs in the picture:
 
 The **Output** line at the bottom always says exactly what you will get.
 
+## What the file says about itself
+
+Every export carries an XMP block, which photo libraries such as Lightroom, darktable, digiKam and Apple
+Photos read: the capture time, your title, a description, and the names in the picture as **keywords** (the
+largest first), so you can search your library for *Copernicus*. It also records where on the Moon the
+picture's centre is, its scale in km per pixel, and which way lunar north points. In a TIFF the description is
+in the ordinary ImageDescription field too. Your observing site is never written into it.
+
 ## What comes out
 
 A whole disk, exported at 1800 px with everything on:

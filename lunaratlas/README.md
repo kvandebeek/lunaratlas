@@ -11,6 +11,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `atlas_ephem.py` | Ephemeris (Meeus) from the SharpCap UTC time: libration, subsolar point, Earth–Moon distance. |
 | `atlas_quality.py` | The quality gate's measures and verdict; limits in `data/quality_thresholds.json`. |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
+| `atlas_meta.py` | The XMP metadata written into every export. |
 | `atlas_render.py` | Label layout and drawing, lat/lon grid, the viewer's drawings, and the info block. |
 | `atlas_view.py`, `viewer/` | `view`: the local browser viewer and editor. |
 | `atlas_app.py`, `viewer/app.html` | `app`: the browser launcher (pick a photo, locate, view, export), also what the packaged app runs. |
@@ -88,7 +89,7 @@ Command-line options override `.env`; environment variables of the same name ove
 
 `--fit` with `--around` sizes the view from the feature's diameter in the gazetteer (2.2 times it, at least 600 px); `--size` then gives only the shape. A feature without a diameter (a landing site) uses `--size` as it is.
 
-Files are written through a temporary file: an export that is stopped never leaves a half-written picture.
+Files are written through a temporary file: an export that is stopped never leaves a half-written picture. Each export carries an XMP packet (`atlas_meta.py`: APP1 in a JPEG, iTXt in a PNG, tag 700 plus ImageDescription in a classic TIFF): capture time, title, description, the placed names as `dc:subject` keywords (largest first, at most 400), and `lunaratlas:` fields for the centre's lat/lon, km per output px, north angle and mirroring. A BigTIFF is written without it.
 
 ### Several photos: `batch`
 

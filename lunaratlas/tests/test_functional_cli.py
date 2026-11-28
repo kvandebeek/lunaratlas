@@ -266,6 +266,45 @@ class Commands(S.TempDir, unittest.TestCase):
         self.assertIn('not both', str(S.run_main('find', self.img, 'Tycho', '--all')[0]))
         self.assertIn('--all', str(S.run_main('find', self.img)[0]))
 
+    def test_exports_carry_their_metadata(self):
+        """An XMP packet in every format (and an ImageDescription in a TIFF): capture time, keywords, where on the Moon."""
+        import struct
+        import atlas_meta as am
+        from PIL import Image
+        for fmt in ('jpg', 'png', 'tiff'):
+            out = os.path.join(self.tmp, f'm.{fmt}')
+            self.export('-o', out, '--format', fmt, '--overwrite', '--title', 'My Moon')
+            im = cv2.imread(out, cv2.IMREAD_UNCHANGED)
+            self.assertEqual(im.shape, (1000, 1100, 3), f'{fmt}: the picture still reads')
+            x = am.read_xmp(out)
+            self.assertIsNotNone(x, fmt)
+            for want in ('<rdf:li>Moon</rdf:li>', '<rdf:li>Copernicus</rdf:li>', 'My Moon', 'CreatorTool>LunarAtlas<',
+                         '<lunaratlas:kmPerPixel>', '<lunaratlas:centreLat>'):
+                self.assertIn(want, x, fmt)
+            if fmt == 'jpg':
+                self.assertIn('Copernicus', Image.open(out).info.get('xmp', b'').decode('utf-8'), 'Pillow finds it too')
+            if fmt == 'png':
+                self.assertIn('Copernicus', Image.open(out).info.get('XML:com.adobe.xmp', ''), 'Pillow finds it too')
+            if fmt == 'tiff':
+                with open(out, 'rb') as fh:
+                    data = fh.read()
+                e = '<' if data[:2] == b'II' else '>'
+                ifd = struct.unpack(e + 'I', data[4:8])[0]
+                n = struct.unpack(e + 'H', data[ifd:ifd + 2])[0]
+                tags = [struct.unpack(e + 'H', data[ifd + 2 + 12 * i: ifd + 4 + 12 * i])[0] for i in range(n)]
+                self.assertEqual(tags, sorted(tags), 'IFD entries stay in tag order')
+                self.assertTrue({270, 700, 256, 257} <= set(tags), tags)
+
+    def test_metadata_never_spoils_a_file_it_does_not_know(self):
+        import atlas_meta as am
+        p = os.path.join(self.tmp, 'odd.bin')
+        with open(p, 'wb') as fh:
+            fh.write(b'II+\x00' + bytes(100))                  # a BigTIFF header
+        self.assertFalse(am.embed(p, dict(title='x')))
+        with open(p, 'rb') as fh:
+            self.assertEqual(fh.read(), b'II+\x00' + bytes(100))
+        self.assertIn('&lt;b&gt;', am.xmp_packet(dict(title='<b>')).decode(), 'escaped')
+
     def test_export_formats(self):
         for fmt, dtype in (('tiff', np.uint16), ('png', np.uint16), ('jpg', np.uint8)):
             out = os.path.join(self.tmp, f'o.{fmt}')
