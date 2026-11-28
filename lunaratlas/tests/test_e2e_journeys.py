@@ -14,6 +14,7 @@ temporary directory. The browser checks live in tests/viewer_selftest.js and are
 """
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -518,6 +519,28 @@ class BrowserJourneys(Journey):
     def test_without_a_capture_time_a_shadow_cannot_be_measured(self):
         lines = self.drive('noshadow')
         self.assertTrue(any('needs the capture time' in l for l in lines), '\n'.join(lines))
+
+    @S.needs_relief
+    def test_a_measurement_shows_its_elevation_profile(self):
+        lines = self.drive('profile')
+        self.assertGreaterEqual(len(lines), 3, '\n'.join(lines))
+
+    def test_the_profile_route_checks_what_it_is_given(self):
+        v = S.Viewer(self.img, self.home)
+        self.addCleanup(v.close)
+        for bad in ('', 'a=1,2', 'a=1,2&b=x,3', 'a=1,2,3&b=1,2', 'a=nan,2&b=1,2', 'a=91,0&b=0,0'):
+            code, body, _ = v.request('/profile?' + bad)
+            self.assertEqual(code, 400, (bad, body))
+        code, body, _ = v.request('/profile?a=9.6,-21&b=9.6,-19')
+        if S.HAVE_RELIEF16:
+            self.assertEqual(code, 200, body)
+            self.assertEqual(len(body['km']), len(body['m']))
+            self.assertAlmostEqual(body['km'][-1], 2 * math.pi * ag.R_MOON / 360 * 2 * math.cos(math.radians(9.6)), delta=0.5)
+            self.assertLess(min(body['m']), -2000, 'the floor of Copernicus lies kilometres down')
+        else:
+            self.assertEqual(code, 404)
+        code, _, _ = v.request('/profile?a=9.6,-21&b=9.6,-19', auth=False)
+        self.assertNotEqual(code, 200, 'only this run\'s own page may ask')
 
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):

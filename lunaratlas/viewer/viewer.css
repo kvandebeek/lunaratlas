@@ -184,6 +184,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
 .colours .own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .popover .foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .popover .foot .grow { flex: 1; }
+.field.profile svg { display: block; margin-top: 8px; border-radius: 6px; background: rgba(255, 255, 255, .03); }
 .field.checks2, .sizeline .checks2 { display: flex; gap: 16px; flex-wrap: wrap; }
 .field.sizeline b { display: block; font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
 .field.opacity span { display: flex; justify-content: space-between; }

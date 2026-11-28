@@ -936,6 +936,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(dict(read_edits(s.image), rev=s.rev))
         if p == '/export/status':
             return self.json(s.job.status() if s.job else dict(state='none'))
+        if p == '/profile':                    # heights along a measurement, from the LOLA data already on disk
+            return self.profile(parse_qs(query))
         if p == '/disk.png':
             if not s.disk:
                 return self.send_error(404)
@@ -944,6 +946,21 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             return self.file(os.path.join(s.tiles, m[1], f'{m[2]}_{m[3]}.jpg'), 'image/jpeg', cache=True)
         self.send_error(404)
+
+    def profile(self, q):
+        """GET /profile?a=LAT,LON&b=LAT,LON: elevation_profile() as JSON; 404 when no LOLA data is on disk yet."""
+        try:
+            a, b = (tuple(float(v) for v in (q.get(k) or [''])[0].split(',')) for k in ('a', 'b'))
+            if len(a) != 2 or len(b) != 2 or not all(math.isfinite(v) for v in a + b) \
+                    or not all(-90 <= la <= 90 and -360 <= lo <= 360 for la, lo in (a, b)):
+                raise ValueError
+        except ValueError:
+            return self.json(dict(error='a and b must each be LAT,LON in degrees'), 400)
+        from atlas_closeup import elevation_profile
+        prof = elevation_profile(a, b)
+        if prof is None:
+            return self.json(dict(error='no elevation data yet: it is downloaded with the first close-up'), 404)
+        return self.json(prof)
 
     def session_gone(self, s, query):
         """True (after already answering 409) when the request names a session that is no longer the one open: the

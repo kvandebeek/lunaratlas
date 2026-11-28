@@ -481,6 +481,28 @@
     return { m: Math.max(0, (L * Math.tan(e) - L * L / (2 * RM)) * 1000), km: L, elev: e / rad };
   }
   const fmtHeight = (h) => String(h >= 100 ? Math.round(h / 10) * 10 : Math.round(h)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' m';
+  // heights along a measurement, from the LOLA elevation model on this computer (GET /profile), as a small chart
+  async function showProfile(m) {
+    const out = $('#aProfV'), r = measureKm(m);
+    if (!out || !r) return;
+    out.innerHTML = '<p class="hint">Reading the elevation model…</p>';
+    let j;
+    try {
+      const q = (e) => `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`;
+      const resp = await fetch(`/profile?a=${q(r.a)}&b=${q(r.b)}`);
+      j = await resp.json();
+      if (!resp.ok) throw new Error(j.error || resp.status);
+    } catch (e) { out.innerHTML = `<p class="hint">${esc(String(e.message || e))}</p>`; return; }
+    if (editing !== m) return;
+    const W = 264, H = 96, km = j.km, h = j.m, lo = Math.min(...h), hi = Math.max(...h), span = Math.max(hi - lo, 1), L = km[km.length - 1] || 1;
+    const pts = h.map((v, i) => `${(km[i] / L * W).toFixed(1)},${(H - 4 - (v - lo) / span * (H - 8)).toFixed(1)}`).join(' ');
+    out.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Elevation along the measurement">
+        <polygon points="0,${H} ${pts} ${W},${H}" fill="var(--accent-soft)"/><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>
+      <p class="hint"><b>${fmtHeight(hi - lo)}</b> from lowest to highest · ${fmtKm(L)} · LOLA ${j.ppd} px/°<br>
+        start ${fmtHeight(h[0] - lo)} and end ${fmtHeight(h[h.length - 1] - lo)} above the lowest point</p>`;
+    out.dataset.relief = String(hi - lo);
+    placeEditor();
+  }
   function measureText(m) {                   // what a measurement's label says, as in the export
     const hs = m.shadow && shadowHeight(m);
     return hs ? `≈ ${fmtHeight(hs.m)} high · shadow ${fmtKm(hs.km)}` : fmtKm((measureKm(m) || { km: 0 }).km);
@@ -1064,7 +1086,8 @@
       <h4>${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}</h4>
       ${s.kind === 'measure' ? `<p class="hint"><b id="aMeasV">${esc(measureText(s))}</b> · drag the end points to adjust. Saved with the image and included in exports.</p>
       <div class="field"><label class="check"><input type="checkbox" id="aShadow" ${s.shadow ? 'checked' : ''} ${SUN ? '' : 'disabled'}> It is a shadow: give the height that casts it</label>
-        <p class="hint">${SUN ? 'Measure from the peak or rim to where its shadow ends; either way round.' : 'Needs the capture time, for where the Sun was.'}</p></div>` : `
+        <p class="hint">${SUN ? 'Measure from the peak or rim to where its shadow ends; either way round.' : 'Needs the capture time, for where the Sun was.'}</p></div>
+      <div class="field profile"><button class="btn ghost" id="aProf" type="button">Elevation profile</button><div id="aProfV"></div></div>` : `
       <div class="field"><span>Label</span><input type="text" id="aLabel" value="${esc(s.label || '')}" placeholder="Pick a name below or type your own">
         <div class="suggest">${names.map((f) => `<button class="chip" data-n="${esc(f.n)}">${esc(f.n)}</button>`).join('')}</div></div>`}
       <div class="field"><span>Colour</span><div class="colours">${colourRow(SH_COL, s.colour || SH_COL[0])}</div></div>
@@ -1097,6 +1120,7 @@
     }
     wireColours(el.querySelector('.colours'), (c, final) => { s.colour = c; if (final) live(); else redraw(); });
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
+    if ($('#aProf')) $('#aProf').onclick = () => showProfile(s);
     if ($('#aShadow')) $('#aShadow').onchange = (e) => {
       if (e.target.checked) s.shadow = true; else delete s.shadow;
       if (s.shadow && !shadowHeight(s)) toast('No height: the end nearer the Sun is not sunlit, or the line leaves the disk');

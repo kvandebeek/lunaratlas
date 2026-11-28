@@ -70,6 +70,11 @@ The distance is the real one along the Moon's curved surface (a great circle), n
 photo. Click a saved measurement to adjust or delete it. Measurements are saved with the photo and are
 drawn into exports.
 
+**Elevation profile.** Click a measurement and then **Elevation profile**: a small chart of the ground's height
+along the line, from NASA's LOLA elevation model, with how far it rises from its lowest to its highest point.
+It uses the elevation data LunarAtlas already downloaded (the 64 px/° model after your first close-up, else the
+16 px/° one) and works offline.
+
 **Heights from shadows.** A mountain or a crater rim near the terminator casts a long shadow, and its
 length gives the height. Measure from the peak (or rim) to where its shadow ends, click the measurement, and
 tick **It is a shadow**. The label then reads, for example, *≈ 1 850 m high · shadow 12.3 km*, with the Sun's

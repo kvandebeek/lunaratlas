@@ -583,6 +583,23 @@
       ok(T.edits.shapes.length === n0, 'undo takes it away');
     },
 
+    // heights along a measurement, from the LOLA elevation model on this computer
+    async profile() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry;
+      const cx = (G.t[0] - T.view.x) * T.view.s + innerWidth / 2, cy = (G.t[1] - T.view.y) * T.view.s + innerHeight / 2;
+      key('m'); await click(cx - 60, cy); await click(cx + 60, cy); key('v'); await wait(60);
+      await click(cx, cy); await wait(60);
+      const btn = document.getElementById('aProf');
+      ok(!!btn, 'a measurement\'s editor offers its elevation profile');
+      if (btn) btn.click();
+      for (let i = 0; i < 50 && !document.querySelector('#aProfV svg'); i++) await wait(100);
+      const v = document.getElementById('aProfV');
+      ok(!!v && !!v.querySelector('svg polyline') && /from lowest to highest/.test(v.textContent), `the chart is drawn ("${v ? v.textContent.replace(/\s+/g, ' ').trim().slice(0, 60) : ''}")`);
+      key('Escape'); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes it away');
+    },
+
     // no capture time: the shadow choice is there, but says why it cannot be used
     async noshadow() {
       for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
