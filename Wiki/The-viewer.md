@@ -185,6 +185,18 @@ disk is unlit but you still want to know what is there.
 `L` switches all name layers off and on together, which is the quickest way to compare your picture with
 and without annotation.
 
+## With the keyboard alone
+
+Everything on the photo can be reached without a mouse. Press **?** for the full list of keys.
+
+- `N` and `⇧N` step through the names on screen, left to right and row by row, each with its card open: from
+  there you can hide it, recolour it or give it your own text.
+- `]` and `[` step through your drawings, each opened in its editor; the arrow keys move it (`⇧` for ten times
+  as far) and `Delete` deletes it.
+- With a drawing tool chosen, `Enter` puts one in the middle of the view, ready to label and move.
+
+A screen reader hears what was selected: the name, its kind and size, or the drawing and its measurement.
+
 ## Your edits are saved
 
 Everything — hidden names, moved names, colours, drawings, measurements, the layer switches — is saved

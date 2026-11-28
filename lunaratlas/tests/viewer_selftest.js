@@ -674,6 +674,41 @@
       ok(pop.hidden, 'Escape closes it');
     },
 
+    // the keyboard alone: names and drawings on the canvas, drawing without a pointer, the list of keys
+    async keyboard() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      key('v'); T.render();
+      const sr = document.getElementById('srstatus');
+      key('n'); await wait(60);
+      const card = document.getElementById('info'), first = card.querySelector('h2') && card.querySelector('h2').textContent;
+      ok(!card.hidden && !!first && sr.textContent.startsWith(first), `N opens the card of a name on screen, and says it ("${sr.textContent}")`);
+      key('n'); await wait(60);
+      const second = card.querySelector('h2').textContent;
+      ok(second !== first, `N again: the next one (${second})`);
+      key('N', { shiftKey: true }); await wait(60);
+      ok(card.querySelector('h2').textContent === first, 'Shift+N: back to the first');
+      key('Escape'); await wait(30);
+      const n0 = T.edits.shapes.length;
+      key('c'); key('Enter'); await wait(60);
+      const s = T.edits.shapes[n0];
+      ok(!!s && s.kind === 'circle' && Math.abs(s.cx - T.view.x) < 1 && !document.getElementById('annot').hidden,
+         'C then Enter: a circle in the middle of the view, open to edit');
+      document.getElementById('aLabel').blur(); key('ArrowRight', { shiftKey: true }); await wait(30);
+      ok(s && s.cx > T.view.x + 5 / T.view.s, 'the arrow keys move it');
+      key('Escape'); key('v'); await wait(30);
+      key(']'); await wait(60);
+      ok(!document.getElementById('annot').hidden && /Circle/.test(sr.textContent), `] opens the drawing ("${sr.textContent}")`);
+      key('Escape'); await wait(30);
+      key('?'); await wait(60);
+      const keys = document.getElementById('keys');
+      ok(!keys.hidden && /Next \/ previous name/.test(keys.textContent), '? lists the keys');
+      keys.querySelector('.dialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(30);
+      ok(keys.hidden, 'and Escape closes the list');
+      for (let i = 0; i < 3 && T.edits.shapes.length > n0; i++) { key('z', { metaKey: true }); await wait(60); }
+      await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes the circle away');
+    },
+
     // no capture time: the shadow choice is there, but says why it cannot be used
     async noshadow() {
       for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);

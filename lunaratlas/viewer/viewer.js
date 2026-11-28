@@ -826,10 +826,12 @@
     if (lay.classList.contains('collapsed')) return;
     if (lay.getBoundingClientRect().bottom + 8 > card.getBoundingClientRect().top) { lay.dataset.autofold = '1'; setLayersFolded(true); }
   }
+  const say = (t) => { const el = $('#srstatus'); if (el) el.textContent = t; };     // for a screen reader
   function select(f) {
     selected = f;
     const el = $('#info');
     if (!f) { el.hidden = true; makeRoom(); redraw(); return; }
+    say(`${f.n}, ${f.c === 'relief' || f.c === 'site' ? f.t : TYPE_NAME[f.c]}${f.d > 0 ? ', ' + fmtDiam(f.d) : ''}${hiddenSet.has(f.n) ? ', hidden' : ''}. Its card is open.`);
     const ov = E.labels[f.n] || {};
     const nameAfter = f.o ? `<div class="origin"><i>Named after</i>${esc(f.o)}</div>` : '';
     const sunlit = f.lit < 0.12 ? 'night side' : f.lit < 0.5 ? 'near the terminator' : 'sunlit';
@@ -1089,6 +1091,7 @@
   }
   function openEditor(s, fresh) {
     if (editing && editing !== s) closeEditor();
+    say(`${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}${s.label ? ' ' + s.label : ''}${s.kind === 'measure' ? ', ' + measureText(s) : ''}, open to edit. Arrow keys move it.`);
     if (shapePicks.size) { shapePicks.clear(); showPicks(); }
     editing = s;
     editStart = fresh ? null : snap();
@@ -1339,6 +1342,39 @@
     b.addEventListener('mouseleave', off); b.addEventListener('blur', off); b.addEventListener('click', off);
   });
   $('#undoBtn').onclick = doUndo; $('#redoBtn').onclick = doRedo;
+  // ---- the keyboard's way to the names and drawings on the canvas
+  const SHAPE_TOOLS = ['circle', 'ellipse', 'rect', 'arrow', 'text', 'pin'];
+  function stepName(dir) {                         // the names on screen in reading order: left to right, row by row
+    const list = placed.slice().sort((a, b) => (Math.round(a.y / 40) - Math.round(b.y / 40)) || (a.x - b.x));
+    if (!list.length) { toast('No names on screen: zoom out, or turn a layer on'); return; }
+    const i = list.findIndex((l) => l.f === selected);
+    select(list[(i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length)].f);
+  }
+  function stepShape(dir) {
+    if (!E.shapes.length) { toast('No drawings yet: pick a drawing tool, then press Enter or click'); return; }
+    const i = editing ? E.shapes.indexOf(editing) : -1, s = E.shapes[(i < 0 ? (dir > 0 ? 0 : E.shapes.length - 1) : (i + dir + E.shapes.length) % E.shapes.length)];
+    if (editing) closeEditor();
+    const [cx, cy] = shapeCentre(s), [sx, sy] = scr(cx, cy);
+    if (sx < 0 || sy < 0 || sx > VW || sy > VH) { view.x = cx; view.y = cy; }
+    openEditor(s); redraw();
+  }
+  function shapeAtCentre(kind) {                   // a drawing without a pointer: in the middle of the view, a sensible size
+    const d = 40 / view.s, x = view.x, y = view.y, colour = SH_COL[kind === 'text' ? 1 : 0];
+    const s = kind === 'circle' ? { kind, cx: x, cy: y, r: d, colour, size: 1 }
+      : kind === 'ellipse' || kind === 'rect' ? { kind, x0: x - 1.5 * d, y0: y - d, x1: x + 1.5 * d, y1: y + d, colour, size: 1 }
+      : kind === 'arrow' ? { kind, x0: x - 2 * d, y0: y + d, x1: x, y1: y, colour, size: 1 }
+      : { kind, x, y, colour, size: 1, label: '' };
+    if (kind !== 'text' && kind !== 'pin') s.label = '';
+    addShape(s);
+  }
+  function openKeys() {
+    const m = $('#keys'), back = document.activeElement;
+    m.hidden = false; m.querySelector('.dialog').focus();
+    const close = () => { m.hidden = true; (back && document.contains(back) ? back : canvas).focus(); };
+    $('#keysOk').onclick = close;
+    m.onclick = (e) => { if (e.target === m) close(); };
+    m.onkeydown = (e) => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); e.stopPropagation(); close(); } };
+  }
   const TOOLKEY = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow', p: 'pin' };
   window.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey;
@@ -1374,6 +1410,10 @@
       return;
     }
     if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+    else if (e.key === '?') { e.preventDefault(); openKeys(); }
+    else if (k === 'n' && !mod) { e.preventDefault(); stepName(e.shiftKey ? -1 : 1); }
+    else if ((e.key === ']' || e.key === '[') && !mod) { e.preventDefault(); stepShape(e.key === ']' ? 1 : -1); }
+    else if (k === 'enter' && !editing && !draft && SHAPE_TOOLS.includes(tool)) { e.preventDefault(); shapeAtCentre(tool); }
     else if (k === 'enter') closeOutline();
     else if (k === 'f') fit();
     else if (k === '1') flyTo(view.x, view.y, 1);

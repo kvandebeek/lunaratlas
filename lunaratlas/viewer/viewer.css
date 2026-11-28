@@ -306,3 +306,14 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
 .checks .xtitle input { width: 100%; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong);
   background: rgba(255, 255, 255, .05); color: inherit; font: inherit; font-size: 13px; }
 .checks .xtitle input:disabled { opacity: .45; }
+
+/* for screen readers only: what was just selected */
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+#map:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* the list of keys (?) */
+.dialog.keys { max-width: 720px; }
+.dialog.keys .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+@media (max-width: 640px) { .dialog.keys .cols { grid-template-columns: 1fr; } }
+.dialog.keys dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 8px 0; font-size: 13.5px; }
+.dialog.keys dt { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.dialog.keys dd { margin: 0; color: var(--text-2); }
