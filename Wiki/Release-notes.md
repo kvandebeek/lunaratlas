@@ -1,5 +1,62 @@
 # Release notes
 
+## Unreleased
+
+What the next release brings. Nothing here is in 1.0.2.
+
+### Annotating
+
+- **A colour of your own** for a name, a whole layer or a drawing, from your system's colour picker. Colours
+  you have used come back as swatches (follows [#4](https://github.com/kvandebeek/lunaratlas/issues/4)).
+- **Hidden names come back in one click**: the Layers panel counts them and lists them, with Show and Show all.
+- **A name can say something else**: type its label text, or add its diameter in one click.
+- **Drawings**: duplicate, copy and paste; move with the arrow keys; pick several with ⌥ and move, recolour,
+  copy or delete them together; fill a shape and make any drawing fainter; a new **pin** tool (`P`).
+- **Measuring**: drawings say their size on the Moon (diameter, width × height, length, area); an open outline
+  is a path; a measured **shadow gives the height** that casts it; a measurement shows its **elevation profile**.
+- **Maria, lakes and marshes have their real outlines**, from the LROC mare map.
+- **Everything with the keyboard**: step through names (`N`) and drawings (`]`), draw without a pointer, and
+  press `?` for every key. A screen reader hears what was selected.
+
+### Exporting
+
+- A **title** in the info block, kept with the photo.
+- **Only the markings, on transparency** (16-bit PNG or TIFF), or as an **SVG**, to lay over the photo in an
+  editor.
+- Exports carry their own **metadata**: capture time, title, and the names in the picture as keywords.
+- The **preview** shows the info block, and the turn of North up.
+- The export dialog starts from your `.env` settings
+  ([#4](https://github.com/kvandebeek/lunaratlas/issues/4)), and a whole layer can have its own colour.
+
+### Photos that are hard to place
+
+- **Place it by hand**: when a photo is not found, click three or more features you recognise and name them;
+  LunarAtlas fits the Moon to them, shows each one's error and the big craters where it puts them, and keeps it
+  only when you say so — marked as placed by hand. On the command line: `align`.
+- The status bar says **how a photo was positioned** and how closely.
+- **Long-focus close-ups**: limb panels and small crops at 3000–4000 mm now locate.
+- **FITS** photos open like any other.
+
+### Several photos
+
+- **Drop several photos on the app**: they are named and exported one after the other, with a row each.
+- `copy-edits` and `batch --edits-from` put one photo's edits on others, through the Moon.
+- `find --all` lists every feature in a picture; `--time-from-exif` takes a capture time from the camera,
+  with an explicit timezone.
+- `--ingest` opens a photo handed over by LunarMosaic, in place.
+
+### Under the hood
+
+- The **calibrated quality limits ship with the app**; a fresh install used lenient provisional ones.
+- An interrupted download of the Moon maps **continues where it stopped**.
+- **Settings › Data on this computer**: sizes and versions, fetch the names again, free space.
+- An **update notice**, off unless you ask for it.
+- Linux: programs LunarAtlas starts (the browser, the file manager) get your own library path, not the
+  app's ([#3](https://github.com/kvandebeek/lunaratlas/issues/3)).
+- Every push gets a quick automatic check; the whole suite runs on three systems every week.
+
+---
+
 ## 1.0.2 — Langrenus
 
 **The current release.** A bug fix.

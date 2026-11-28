@@ -45,7 +45,7 @@ Please check [Limits](Limits) before reporting — these are known, measured, an
 - very thin crescents without a capture time often do not locate;
 - close-ups always need a capture time;
 - names on the unlit side are extrapolated and can be a few pixels out;
-- maria have no real outlines, only craters do.
+- bays inside a mare (Sinus Iridum, Sinus Medii) have no outline of their own, only a centre mark.
 
 ## How to report it
 
