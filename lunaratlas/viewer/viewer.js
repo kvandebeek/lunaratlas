@@ -470,6 +470,21 @@
   // a length or an area without its unit, rounded as fmtKm; thousands apart with a space (atlas_render.fmt_num)
   const fmtNum = (v) => v >= 100 ? Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : v >= 10 ? v.toFixed(1) : v.toFixed(2);
   function measureKm(m) { const a = toLatLon(m.a.x, m.a.y), b = m.b && toLatLon(m.b.x, m.b.y); return a && b ? { km: gcKm(a.p, b.p), a, b } : null; }
+  // a measurement marked as a shadow: the height that casts it (atlas_render.shadow_height). The end nearer the Sun is
+  // the top; h = L tan e - L² / 2R, L the shadow's length along the surface, e the Sun's elevation at the top.
+  const SUN = A.sun ? (() => { const la = A.sun.lat * rad, lo = A.sun.lon * rad; return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]; })() : null;
+  function shadowHeight(m) {
+    const r = SUN && measureKm(m); if (!r) return null;
+    const [top, tip] = dot(r.a.p, SUN) >= dot(r.b.p, SUN) ? [r.a.p, r.b.p] : [r.b.p, r.a.p];
+    const e = Math.asin(clamp(dot(top, SUN), -1, 1)); if (e <= 0) return null;
+    const L = gcKm(top, tip);
+    return { m: Math.max(0, (L * Math.tan(e) - L * L / (2 * RM)) * 1000), km: L, elev: e / rad };
+  }
+  const fmtHeight = (h) => String(h >= 100 ? Math.round(h / 10) * 10 : Math.round(h)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' m';
+  function measureText(m) {                   // what a measurement's label says, as in the export
+    const hs = m.shadow && shadowHeight(m);
+    return hs ? `≈ ${fmtHeight(hs.m)} high · shadow ${fmtKm(hs.km)}` : fmtKm((measureKm(m) || { km: 0 }).km);
+  }
   function drawMeasure(m, live) {
     if (!m.a || !m.b) return;
     const r = measureKm(m); if (!r) return;
@@ -480,7 +495,9 @@
     ctx.setLineDash([]); ctx.fillStyle = m.colour || C.accent;
     for (const e of [m.a, m.b]) { const [sx, sy] = scr(e.x, e.y); ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill(); }
     const mid = pts[pts.length >> 1], [mx, my] = scr(mid[0], mid[1]);
-    const t1 = fmtKm(r.km), t2 = `${Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y).toFixed(0)} px`;
+    const hs = m.shadow && shadowHeight(m);
+    const t1 = hs ? `≈ ${fmtHeight(hs.m)} high` : fmtKm(r.km);
+    const t2 = hs ? `shadow ${fmtKm(hs.km)} · Sun ${hs.elev.toFixed(1)}° up` : `${Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y).toFixed(0)} px`;
     ctx.font = fontStr(600, 14, false); const w1 = ctx.measureText(t1).width; ctx.font = fontStr(400, 11.5, false); const w2 = ctx.measureText(t2).width;
     const w = Math.max(w1, w2) + 20;
     ctx.fillStyle = rgba(C.bg1, 0.92); roundRect(mx - w / 2, my - 48, w, 40, 8); ctx.fill();
@@ -706,6 +723,7 @@
     }
     if (draft) drawShape(draft, true);
     if (editing && $('#aSizeV')) $('#aSizeV').textContent = sizeText(editing) || 'partly off the disk';
+    if (editing && editing.kind === 'measure' && $('#aMeasV')) $('#aMeasV').textContent = measureText(editing);
     status();
   }
 
@@ -1044,7 +1062,9 @@
     const fonts = A.fonts && A.fonts.length ? A.fonts : ['IBM Plex Sans'];
     el.innerHTML = `
       <h4>${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}</h4>
-      ${s.kind === 'measure' ? `<p class="hint">${fmtKm((measureKm(s) || { km: 0 }).km)} · drag the end points to adjust. Saved with the image and included in exports.</p>` : `
+      ${s.kind === 'measure' ? `<p class="hint"><b id="aMeasV">${esc(measureText(s))}</b> · drag the end points to adjust. Saved with the image and included in exports.</p>
+      <div class="field"><label class="check"><input type="checkbox" id="aShadow" ${s.shadow ? 'checked' : ''} ${SUN ? '' : 'disabled'}> It is a shadow: give the height that casts it</label>
+        <p class="hint">${SUN ? 'Measure from the peak or rim to where its shadow ends; either way round.' : 'Needs the capture time, for where the Sun was.'}</p></div>` : `
       <div class="field"><span>Label</span><input type="text" id="aLabel" value="${esc(s.label || '')}" placeholder="Pick a name below or type your own">
         <div class="suggest">${names.map((f) => `<button class="chip" data-n="${esc(f.n)}">${esc(f.n)}</button>`).join('')}</div></div>`}
       <div class="field"><span>Colour</span><div class="colours">${colourRow(SH_COL, s.colour || SH_COL[0])}</div></div>
@@ -1077,6 +1097,11 @@
     }
     wireColours(el.querySelector('.colours'), (c, final) => { s.colour = c; if (final) live(); else redraw(); });
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
+    if ($('#aShadow')) $('#aShadow').onchange = (e) => {
+      if (e.target.checked) s.shadow = true; else delete s.shadow;
+      if (s.shadow && !shadowHeight(s)) toast('No height: the end nearer the Sun is not sunlit, or the line leaves the disk');
+      live();
+    };
     if ($('#aShowSize')) $('#aShowSize').onchange = (e) => { if (e.target.checked) s.showSize = true; else delete s.showSize; live(); };
     if ($('#aClosed')) $('#aClosed').onchange = (e) => {   // an open outline is a path: its length along the surface
       if (e.target.checked) s.closed = true; else { delete s.closed; delete s.fill; }
@@ -1625,7 +1650,7 @@
     redraw();
   }
   window.addEventListener('hashchange', applyHash);
-  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, view, render, hitFeature };   // for tests/viewer_selftest.js
+  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature };   // for tests/viewer_selftest.js
   resize();
   showGate();
   fetch('/edits').then((r) => r.json()).then((e) => {

@@ -402,13 +402,13 @@ class BrowserJourneys(Journey):
         super().setUp()
         self.img, self.geo = S.moon_image(self.tmp)
 
-    def drive(self, group, budget=None, patience=30):
-        """Run one journey group and return the PASS lines it wrote into <pre id="selftest">."""
+    def drive(self, group, budget=None, patience=30, img=None):
+        """Run one journey group and return the PASS lines it wrote into <pre id="selftest">. img: another photo."""
         # Chrome's own --virtual-time-budget, in simulated ms: real work gated behind it (image decode, the
         # gazetteer fetch, label layout) still costs real CPU time, so a loaded CI runner can run out of this
         # budget before that work is done even though the self-test's own polling loop still had time left
         budget = int(40000 * S.PERF) if budget is None else budget
-        v = S.Viewer(self.img, self.home)
+        v = S.Viewer(img or self.img, self.home)
         self.addCleanup(v.close)
         # in real time through Node (S.run_selftest); --dump-dom's virtual time stalled groups partway on CI runners
         url = f'{v.url}/selftest?group={group}&t={v.token}'
@@ -505,6 +505,19 @@ class BrowserJourneys(Journey):
         self.assertGreaterEqual(len(lines), 7, '\n'.join(lines))
         seen = json.loads(next(l for l in lines if 'viewer size ' in l).split('viewer size ', 1)[1])
         self.assertEqual(seen['text'], ar.shape_size(seen['shape'], self.geo), 'the viewer and the export measure alike')
+
+    def test_a_shadow_measurement_gives_a_height_as_the_export_does(self):
+        img, geo = S.moon_image(self.tmp, name='2026-09-25-2100_0-Moon.tif')      # a capture time: the Sun is known
+        lines = self.drive('shadow', img=img)
+        self.assertGreaterEqual(len(lines), 4, '\n'.join(lines))
+        seen = json.loads(next(l for l in lines if 'viewer height ' in l).split('viewer height ', 1)[1])
+        a, b = seen['shape']['a'], seen['shape']['b']
+        h, L, _ = ar.shadow_height(geo, (a['x'], a['y']), (b['x'], b['y']), ar.subsolar_unit(img))
+        self.assertEqual(seen['text'], f'≈ {ar.fmt_height(h)} high · shadow {ar.fmt_km(L)}', 'the viewer and the export agree')
+
+    def test_without_a_capture_time_a_shadow_cannot_be_measured(self):
+        lines = self.drive('noshadow')
+        self.assertTrue(any('needs the capture time' in l for l in lines), '\n'.join(lines))
 
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):

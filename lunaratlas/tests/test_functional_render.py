@@ -143,6 +143,37 @@ class ShapeSizes(unittest.TestCase):
         self.assertAlmostEqual(self.km(ar.shape_size(dict(kind='outline', pts=concave, closed=True), self.geo))[1]
                                / (6000 * k * k), 1, delta=0.03, msg='a concave outline: its real area, by the shoelace')
 
+    def test_a_shadow_gives_the_height_that_casts_it(self):
+        (cx, cy), k = self.c, self.k
+        top_px, tip_px = (cx, cy), (cx + 30, cy)                 # a 30 px shadow, east of the peak
+        la, lo, _ = self.geo.to_latlon(*top_px)
+        lb, lob, _ = self.geo.to_latlon(*tip_px)
+        top, tip = ar._unit(float(la), float(lo)), ar._unit(float(lb), float(lob))
+        away = top - tip - (top - tip) @ top * top               # along the surface, from the tip towards the top
+        away /= np.linalg.norm(away)
+        e = math.radians(3.0)
+        sun = math.cos(e) * away + math.sin(e) * top             # the Sun 3° up at the top, beyond it from the shadow
+        h, L, elev = ar.shadow_height(self.geo, top_px, tip_px, sun)
+        self.assertAlmostEqual(elev, 3.0, places=6)
+        self.assertAlmostEqual(L / (30 * k), 1, delta=0.01)
+        self.assertAlmostEqual(h, (L * math.tan(e) - L * L / (2 * ar.R_MOON)) * 1000, places=6)
+        self.assertEqual(ar.shadow_height(self.geo, tip_px, top_px, sun)[:2], (h, L), 'either way round')
+        self.assertIsNone(ar.shadow_height(self.geo, top_px, tip_px, -top), 'both ends in the dark: no height')
+        self.assertIsNone(ar.shadow_height(self.geo, top_px, tip_px, None), 'no capture time: no height')
+        self.assertEqual(ar.fmt_height(1846.0), '1 850 m')
+        self.assertEqual(ar.fmt_height(87.4), '87 m')
+
+    @S.needs_font
+    def test_the_export_writes_the_height_of_a_shadow(self):
+        img, geo = S.moon_image(self.tmp, name='2026-09-25-2100_0-Moon.tif')
+        (cx, cy) = geo.t
+        fonts = ar.Fonts('Roboto', S.quiet)
+        m = dict(kind='measure', a=dict(x=cx - 20, y=cy), b=dict(x=cx + 20, y=cy), shadow=True)
+        view = (0, 0, 1.0, int(2 * cx), int(2 * cy))
+        text = lambda sun: ar.shapes_overlay([m], geo, view, lambda f: fonts, sun=sun)[1][0]['text']   # noqa: E731
+        self.assertRegex(text(ar.subsolar_unit(img)), r'^≈ [\d ]+ m high · shadow [\d.]+ km$')
+        self.assertRegex(text(None), r'^[\d.]+ km$', 'no Sun: the plain distance, as before')
+
     def test_off_the_disk_or_no_size(self):
         self.assertIsNone(ar.shape_size(dict(kind='circle', cx=0, cy=0, r=10), self.geo))
         self.assertIsNone(ar.shape_size(dict(kind='arrow', x0=0, y0=0, x1=1, y1=1), self.geo))

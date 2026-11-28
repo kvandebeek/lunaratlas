@@ -562,6 +562,40 @@
       ok(T.edits.shapes.length === n0, 'undo takes both away');
       key('v');
     },
+
+    // a measurement marked as a shadow gives the height that casts it (the photo has a capture time)
+    async shadow() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry;
+      const cx = (G.t[0] - T.view.x) * T.view.s + innerWidth / 2, cy = (G.t[1] - T.view.y) * T.view.s + innerHeight / 2;
+      ok(!!window.ATLAS.sun, 'the page knows where the Sun was');
+      key('m'); await click(cx - 30, cy); await click(cx + 30, cy); key('v'); await wait(60);
+      const m = T.edits.shapes[n0];
+      await click(cx, cy); await wait(60);                      // on the line: opens it
+      const box = document.getElementById('aShadow');
+      ok(!!m && !!box && !box.disabled, 'its editor offers "It is a shadow"');
+      if (!m || !box) return;
+      box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); await wait(30); T.render();
+      const t = document.getElementById('aMeasV').textContent, hs = T.shadowHeight(m);
+      ok(m.shadow === true && !!hs && /^≈ [\d ]+ m high · shadow /.test(t), `it says the height ("${t}", Sun ${hs ? hs.elev.toFixed(1) : '?'}°)`);
+      ok(true, 'viewer height ' + JSON.stringify({ shape: { kind: 'measure', a: m.a, b: m.b }, text: t }));
+      key('Escape'); key('z', { metaKey: true }); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes it away');
+    },
+
+    // no capture time: the shadow choice is there, but says why it cannot be used
+    async noshadow() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, G = window.ATLAS.geometry;
+      const cx = (G.t[0] - T.view.x) * T.view.s + innerWidth / 2, cy = (G.t[1] - T.view.y) * T.view.s + innerHeight / 2;
+      key('m'); await click(cx - 30, cy); await click(cx + 30, cy); key('v'); await wait(60);
+      await click(cx, cy); await wait(60);
+      const box = document.getElementById('aShadow');
+      ok(!!box && box.disabled, 'with no capture time the shadow choice is greyed out');
+      ok(/needs the capture time/i.test(document.getElementById('annot').textContent), 'and it says it needs the capture time');
+      key('Escape'); key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'undo takes it away');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

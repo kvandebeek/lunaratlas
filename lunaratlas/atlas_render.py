@@ -612,6 +612,40 @@ def fmt_num(v):
     return f'{v:,.0f}'.replace(',', ' ') if v >= 100 else f'{v:.1f}' if v >= 10 else f'{v:.2f}'
 
 
+def subsolar_unit(image):
+    """Unit vector of the subsolar point at the photo's capture time, or None without a time."""
+    from atlas_ephem import capture_time as taken_at, ephemeris
+    t = taken_at(image)
+    if t is None:
+        return None
+    e = ephemeris(t)
+    return _unit(e['sub_sun_lat'], e['sub_sun_lon'])
+
+
+def shadow_height(geo, a, b, sun):
+    """The height that casts a shadow from image point a to b (either way round: the end nearer the Sun is the top),
+    from the shadow's length L along the surface and the Sun's elevation e at the top, at the capture time:
+    h = L tan e - L^2 / 2R, the second term for the surface curving away under a long shadow. Returns (metres, L km,
+    e degrees), or None: no Sun, an end off the disk, or the top not sunlit."""
+    if sun is None or geo is None:
+        return None
+    u = _units(geo, np.array([a, b], float))
+    if u is None:
+        return None
+    sun = np.asarray(sun, float)
+    top, tip = (u[0], u[1]) if float(u[0] @ sun) >= float(u[1] @ sun) else (u[1], u[0])
+    e = math.asin(max(-1.0, min(1.0, float(top @ sun))))
+    if e <= 0:
+        return None
+    L = math.acos(max(-1.0, min(1.0, float(top @ tip)))) * R_MOON
+    return max(0.0, (L * math.tan(e) - L * L / (2 * R_MOON)) * 1000), L, math.degrees(e)
+
+
+def fmt_height(m):
+    """'1 850 m', to the nearest 10 m (viewer.js fmtHeight): a shadow measurement is good to tens of metres at best."""
+    return f'{round(m / 10) * 10 if m >= 100 else round(m):,}'.replace(',', ' ') + ' m'
+
+
 SIZED = ('circle', 'ellipse', 'rect', 'outline')        # the drawings that have a size in km (viewer.js sizeText)
 
 
@@ -755,6 +789,8 @@ def clean_shape(s):
         out['fill'] = True
     if s.get('showSize') and kind in SIZED:
         out['showSize'] = True
+    if s.get('shadow') and kind == 'measure':
+        out['shadow'] = True
     if (op := _num(s.get('opacity'))) is not None and op < 1:
         out['opacity'] = max(0.1, op)
     return out
@@ -887,8 +923,9 @@ def clean_label_override(v):
     return out or None
 
 
-def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
+def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0, sun=None):
     """The viewer's drawings (image px, as saved in the sidecar's edits) in output px. fonts_for(family) -> Fonts.
+    sun: the subsolar unit vector at the capture time, for a measurement marked as a shadow (its height).
     Kinds: circle, ellipse, rect, outline, arrow, text, pin, measure. Returns (lines, labels)."""
     to_out, scale = view_mapper(view)
     lines, labels = [], []
@@ -948,7 +985,9 @@ def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0):
                     lines.append(dict(pts=np.stack([e[0] + r * np.cos(t), e[1] + r * np.sin(t)], 1), colour=mcol,
                                       width=1, closed=True, fill=mcol))
                 mid = P[len(P) // 2]
-                labels.append(text_label(fonts_for(s.get('font')), fmt_km(km), mid[0], mid[1] - 16 * font_scale,
+                hs = shadow_height(geo, (s['a']['x'], s['a']['y']), (s['b']['x'], s['b']['y']), sun) if s.get('shadow') else None
+                text = f'≈ {fmt_height(hs[0])} high · shadow {fmt_km(hs[1])}' if hs else fmt_km(km)
+                labels.append(text_label(fonts_for(s.get('font')), text, mid[0], mid[1] - 16 * font_scale,
                                          max(8, int(round(14 * font_scale))), (255, 255, 255, 250), weight=600))
                 continue
         except (KeyError, TypeError, ValueError):

@@ -70,6 +70,13 @@ The distance is the real one along the Moon's curved surface (a great circle), n
 photo. Click a saved measurement to adjust or delete it. Measurements are saved with the photo and are
 drawn into exports.
 
+**Heights from shadows.** A mountain or a crater rim near the terminator casts a long shadow, and its
+length gives the height. Measure from the peak (or rim) to where its shadow ends, click the measurement, and
+tick **It is a shadow**. The label then reads, for example, *≈ 1 850 m high · shadow 12.3 km*, with the Sun's
+elevation at the peak beside it. LunarAtlas knows where the Sun was from the capture time, so this needs one;
+which end you start from does not matter. It is the classic amateur method: good to a few tens of metres on a
+sharp photo, and best where the Sun is low, under about 10°.
+
 **Sizes of your drawings.** A circle, ellipse, rectangle or outline also says what it measures on the Moon,
 in its editor under *On the Moon*: a circle's diameter, an ellipse's or rectangle's width × height, an
 outline's length, and the area inside any closed shape in km². Like the measurement, these follow the curved

@@ -36,7 +36,7 @@ from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
 from atlas_render import (DEFAULT_FONT, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
-                          info_block, label_anchor, layout, light_levels, shapes_overlay, transform_edits)
+                          info_block, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit, transform_edits)
 
 T0 = time.perf_counter()
 
@@ -626,7 +626,9 @@ def cmd_export(a):
         return families[family]
     over_lines, over_labels, reserved = [], [], []
     if a.drawings and isinstance(edits.get('shapes'), list) and edits['shapes']:
-        sl, st = shapes_overlay(edits['shapes'], geo, vw, fonts_for, a.font_scale)
+        shadows = any(isinstance(sh, dict) and sh.get('shadow') for sh in edits['shapes'])
+        sl, st = shapes_overlay(edits['shapes'], geo, vw, fonts_for, a.font_scale,
+                                sun=subsolar_unit(a.image) if shadows else None)
         over_lines += sl
         over_labels += st
         reserved += [box_of(l) for l in st]
