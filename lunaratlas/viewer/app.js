@@ -487,3 +487,11 @@ $('#bretry').onclick = () => runQueue(queue.filter((q) => q.status === 'failed' 
 $('#bshow').onclick = () => post('/app/folder');
 $('#bdone').onclick = () => { clearInterval(bTimer); show('#batch', false); queue = []; reset(); };
 $('#manual').onclick = () => { if (path) location.href = '/align?path=' + encodeURIComponent(path); };
+
+// the update notice, when asked for in Settings and a newer version is out
+fetch('/app/update').then((r) => r.json()).then((u) => {
+  if (!u.newer) return;
+  const el = $('#update'); el.textContent = `LunarAtlas ${u.latest} is out (this is ${u.version}). `;
+  const a = document.createElement('a'); a.href = u.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Download it';
+  el.append(a); el.hidden = false;
+}).catch(() => {});

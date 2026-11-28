@@ -106,6 +106,9 @@ class App:
             h.json(atlas_data.datasets())
         elif p == '/app/batch':
             h.json(self.batch_status())
+        elif p == '/app/update':                       # the update notice (off unless asked for in Settings)
+            import atlas_update
+            h.json(atlas_update.status())
         elif p == '/align':                            # Place it by hand
             h.file(os.path.join(PAGE, 'align.html'), 'text/html; charset=utf-8')
         elif p == '/app/align/image':
@@ -173,6 +176,10 @@ class App:
             h.json(dict(ok=True))
         elif p == '/app/align':
             self.align(h)
+        elif p == '/app/update':
+            import atlas_update
+            o = h.body()
+            h.json(atlas_update.set_enabled(bool(o.get('enabled')) if isinstance(o, dict) else False))
         elif p == '/app/batch/cancel':
             b = self.batch
             if b and b['job'].proc.poll() is None:

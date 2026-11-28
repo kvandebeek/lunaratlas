@@ -12,6 +12,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `atlas_quality.py` | The quality gate's measures and verdict; the calibrated limits ship as `quality_thresholds.json` beside it (a `data/quality_thresholds.json` of your own wins). |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
 | `atlas_data.py` | The reference data on this computer (`data`, Settings › Data on this computer): sizes and versions, fetching the names again, removing optional data, emptying the cache. |
+| `atlas_update.py` | The opt-in update notice (Settings): at most once a day `api.github.com/…/releases/latest`, compared with `version.txt` (written into the app by the packaging spec); `prefs.json` in the data folder. |
 | `atlas_fits.py` | FITS input without astropy: the primary HDU, mono or three planes, 8/16/32-bit or float, BSCALE/BZERO, rows top-down (ROWORDER, else bottom-up), DATE-OBS as the capture time; `atlas_paths.cv_imread` hands `.fit/.fits/.fts` to it. |
 | `atlas_maria.py` | The maria's real outlines: the LROC global mare map (Nelson et al. 2014), read without a GIS library, matched to the gazetteer, cached as `data/maria/outlines.json`. |
 | `atlas_meta.py` | The XMP metadata written into every export. |

@@ -101,6 +101,8 @@ pre#log { background: var(--bg-0); border: 1px solid var(--line); border-radius:
 
 /* ---- earlier photos */
 ul.recent { list-style: none; padding: 0; margin: 0 -10px; }
+.update { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 14px; }
+.update a { color: var(--accent); font-weight: 600; }
 /* the queue of several photos */
 .bopts { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0; font-size: 14px; color: var(--text-2); }
 .bopts select, .bopts input { margin-left: 6px; height: 32px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text); padding: 0 8px; font: inherit; }
@@ -196,6 +198,7 @@ dialog#eqform::backdrop { background: var(--scrim); }
     </div>
   </header>
 
+  <p class="update" id="update" hidden role="status"></p>
   <section class="card" id="pick">
     <div id="drop" tabindex="0" role="button" aria-label="Choose a Moon photo">
       <svg class="moon" viewBox="0 0 120 120" aria-hidden="true">

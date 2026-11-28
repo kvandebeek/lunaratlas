@@ -188,6 +188,16 @@ async function loadData() {
   }
 }
 loadData().catch((e) => { $('#datamsg').textContent = 'Could not read the data: ' + e.message; });
+const post = (url, obj) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) }).then((r) => r.json());
+// ---- the update notice: off unless ticked
+function showUpdate(u) {
+  $('#updates').checked = !!u.enabled;
+  $('#upmsg').textContent = !u.enabled ? 'Once a day the app asks GitHub which release is the latest. Nothing about you or your photos is sent.'
+    : !u.version ? 'On. This copy runs from the source code, so there is no version to compare.'
+    : u.newer ? `LunarAtlas ${u.latest} is out (this is ${u.version}).` : `On. This is ${u.version}${u.latest ? ', the latest' : ''}.`;
+}
+fetch('/app/update').then((r) => r.json()).then(showUpdate).catch(() => {});
+$('#updates').onchange = (e) => post('/app/update', { enabled: e.target.checked }).then(showUpdate).catch(() => {});
 $('#save').onclick = save;
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 // the launcher stops a while after its last page is gone (browser mode): this page counts too

@@ -588,3 +588,50 @@ class ConcurrentEdits(S.TempDir, unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UpdateNotice(S.TempDir):
+    """The update notice asks GitHub only when it was asked for, with a version to compare, at most once a day."""
+
+    def setUp(self):
+        super().setUp()
+        import atlas_update as au
+        self.au = au
+        p = mock.patch.object(au, 'prefs_path', lambda: os.path.join(self.tmp, 'prefs.json'))
+        p.start(); self.addCleanup(p.stop)
+        self.asked = []
+
+    def fetch(self, tag):
+        def f(url, timeout=60, headers=None):
+            self.asked.append((url, headers))
+            return io.BytesIO(json.dumps(dict(tag_name=tag)).encode())
+        return f
+
+    def test_off_unless_asked_for(self):
+        with mock.patch.object(self.au, 'app_version', return_value='1.0.2'):
+            st = self.au.status(fetch=self.fetch('v9.9.9'))
+        self.assertEqual((st['enabled'], st['newer']), (False, False))
+        self.assertEqual(self.asked, [], 'nothing asked of GitHub')
+
+    def test_a_newer_release_once_a_day(self):
+        self.au.set_enabled(True)
+        with mock.patch.object(self.au, 'app_version', return_value='1.0.2'):
+            st = self.au.status(now=1000.0, fetch=self.fetch('v1.1.0-Plato'))
+            self.assertTrue(st['newer'])
+            self.assertEqual(st['latest'], 'v1.1.0-Plato')
+            self.au.status(now=1000.0 + 3600, fetch=self.fetch('v1.2.0'))
+            self.assertEqual(len(self.asked), 1, 'not again within the day')
+            self.assertEqual(self.asked[0][1]['User-Agent'], 'LunarAtlas', 'nothing about the user in the request')
+            self.assertFalse(self.au.status(now=1000.0 + 2 * 86400, fetch=self.fetch('v1.0.2'))['newer'], 'the same: no notice')
+        with mock.patch.object(self.au, 'app_version', return_value=None):
+            self.assertFalse(self.au.status(now=10 ** 9, fetch=self.fetch('v9.0.0'))['newer'], 'from source: nothing to compare')
+
+    def test_offline_or_odd_answers_show_nothing(self):
+        self.au.set_enabled(True)
+        def broken(*a, **k):
+            raise OSError('offline')
+        with mock.patch.object(self.au, 'app_version', return_value='1.0.2'):
+            self.assertFalse(self.au.status(fetch=broken)['newer'])
+        self.assertEqual(self.au.version_tuple('soon'), None)
+        self.assertEqual(self.au.version_tuple('v1.0.10'), (1, 0, 10))
+

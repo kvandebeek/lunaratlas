@@ -587,6 +587,18 @@ class Launcher(S.TempDir):
         self.assertEqual(self.call('GET', '/align')[0], 200)
         self.assertEqual(self.call('GET', '/align.js')[0], 200)
 
+    def test_the_update_notice_is_switched_in_settings(self):
+        import atlas_update
+        with mock.patch.object(atlas_update, 'prefs_path', lambda: os.path.join(self.tmp, 'prefs.json')), \
+                mock.patch.object(atlas_update, 'latest', return_value='v9.0.0'), \
+                mock.patch.object(atlas_update, 'app_version', return_value='1.0.2'):
+            self.assertFalse(self.call('GET', '/app/update')[1]['enabled'])
+            code, st = self.call('POST', '/app/update', json.dumps(dict(enabled=True)).encode())
+            self.assertEqual(code, 200)
+            self.assertTrue(st['enabled'] and st['newer'] and st['latest'] == 'v9.0.0', st)
+            self.assertFalse(self.call('POST', '/app/update', json.dumps(dict(enabled=False)).encode())[1]['newer'])
+        self.assertIn(b'Tell me when a new version', self.call('GET', '/settings')[1])
+
     def test_the_data_on_this_computer(self):
         """Settings › Data on this computer: what is there, and emptying the cache (refreshing the names is the CLI test)."""
         code, rows = self.call('GET', '/app/data')

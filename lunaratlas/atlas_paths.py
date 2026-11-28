@@ -214,6 +214,15 @@ def _fits_imread(path, flag):
     return im
 
 
+def app_version():
+    """The packaged app's version (version.txt, written by the build), or None from a checkout."""
+    try:
+        with open(os.path.join(HERE, 'version.txt'), encoding='utf-8') as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
+
+
 def image_size(path):
     """(width, height) of a photo from its header (FITS included), without decoding it."""
     if os.path.splitext(str(path))[1].lower() in ('.fit', '.fits', '.fts'):
