@@ -44,7 +44,7 @@ T0 = time.perf_counter()
 
 # every sub-command main() adds a parser for; the single source of truth for what the packaged launcher may run
 # directly (packaging/launcher.py) instead of treating as arguments to `app`
-COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch')
+COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits')
 
 
 def log(*a):
