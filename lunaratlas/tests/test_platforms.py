@@ -176,6 +176,32 @@ class PackagedEntryPoint(S.TempDir):
         finally:
             logged.close()
 
+    def frozen_env(self, env):
+        """system_libraries() in a packaged app unpacked at /opt/la/_internal, starting with this environment."""
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(sys, 'frozen', True, create=True), \
+                mock.patch.object(sys, '_MEIPASS', '/opt/la/_internal', create=True):
+            self.launcher().system_libraries()
+            return dict(os.environ)
+
+    def test_programs_it_starts_get_the_users_library_path_back(self):
+        """Issue #3: kde-open loaded the bundled libstdc++.so.6 and failed, so the browser never opened."""
+        env = self.frozen_env({'LD_LIBRARY_PATH': '/opt/la/_internal', 'LD_LIBRARY_PATH_ORIG': '/home/u/lib'})
+        self.assertEqual(env, {'LD_LIBRARY_PATH': '/home/u/lib'})
+
+    def test_without_a_library_path_of_its_own_programs_get_none(self):
+        env = self.frozen_env({'LD_LIBRARY_PATH': '/opt/la/_internal', 'HOME': '/home/u'})
+        self.assertEqual(env, {'HOME': '/home/u'})
+
+    def test_a_library_path_the_bundle_did_not_set_is_left_alone(self):
+        """macOS: the bootloader sets no LD_LIBRARY_PATH, so one in the environment is the user's own."""
+        env = self.frozen_env({'LD_LIBRARY_PATH': '/home/u/lib'})
+        self.assertEqual(env, {'LD_LIBRARY_PATH': '/home/u/lib'})
+
+    def test_from_source_the_environment_is_untouched(self):
+        with mock.patch.dict(os.environ, {'LD_LIBRARY_PATH': '/x', 'LD_LIBRARY_PATH_ORIG': '/y'}, clear=True):
+            self.launcher().system_libraries()
+            self.assertEqual(os.environ['LD_LIBRARY_PATH'], '/x')
+
     def test_downloads_use_the_bundled_certificates(self):
         try:
             import certifi

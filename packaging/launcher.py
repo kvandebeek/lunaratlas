@@ -23,7 +23,28 @@ def certificates():
     os.environ.pop('SSL_CERT_DIR', None)
 
 
+def system_libraries():
+    """Programs LunarAtlas starts get the user's own library path, not the bundle's (issue #3).
+
+    On Linux the PyInstaller bootloader points LD_LIBRARY_PATH at _internal/, and every child inherits it: the
+    browser opened through xdg-open, kde-open or gio, and the file manager. A desktop's own programs then load
+    the bundled libstdc++.so.6, older than the one they were built for, and fail ("GLIBCXX_3.4.32 not found").
+    The bootloader keeps the original value in LD_LIBRARY_PATH_ORIG. Undoing it here does not affect this
+    process: the dynamic loader read the variable once, at start. An export job is the packaged executable
+    again, so it goes through the bootloader and gets the bundle's path back."""
+    bundle = getattr(sys, '_MEIPASS', None)
+    if not getattr(sys, 'frozen', False) or not bundle:
+        return
+    for var in ('LD_LIBRARY_PATH', 'LIBPATH'):           # LIBPATH: the same thing on AIX
+        orig = os.environ.pop(var + '_ORIG', None)
+        if orig is not None:
+            os.environ[var] = orig
+        elif bundle in os.environ.get(var, ''):          # set by the bootloader, there was nothing before it
+            del os.environ[var]                          # (never a user's own path, where it did not touch it)
+
+
 def main():
+    system_libraries()
     certificates()
     args = [a for a in sys.argv[1:] if not a.startswith('-psn_')]      # macOS Finder's process serial number
     for stream in (sys.stdout, sys.stderr):
