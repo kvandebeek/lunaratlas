@@ -27,9 +27,11 @@ else:
 CPU = os.cpu_count() or 2
 
 
-def S(key, kind, default, help, lo=None, hi=None, choices=None, lo_open=False, hi_open=False, typical=None):
+def S(key, kind, default, help, lo=None, hi=None, choices=None, lo_open=False, hi_open=False, typical=None, shown=None):
+    """shown: what .env.example gives as the default when the real one depends on this machine (the CPU count), so
+    the file is the same wherever it is written and the CI's check that it is up to date holds."""
     return dict(key=key, kind=kind, default=default, help=help, lo=lo, hi=hi, choices=choices, lo_open=lo_open,
-                hi_open=hi_open, typical=typical)
+                hi_open=hi_open, typical=typical, shown=shown)
 
 
 LAYER_NAMES = ('area', 'crater', 'lettered', 'relief', 'landing')
@@ -100,7 +102,7 @@ SPECS = [
         S('MOSAIC_MODEL', 'choice', 'poly3+mesh', 'pose model for fine alignment',
           choices=('poly3+mesh', 'poly3', 'poly2', 'affine', 'similarity')),
         S('MOSAIC_NORTH_UP', 'bool', False, 'turn the mosaic itself north up (normally lunar_finish does it)'),
-        S('MOSAIC_WORKERS', 'int', max(1, CPU - 1), 'parallel worker threads', 1, 256),
+        S('MOSAIC_WORKERS', 'int', max(1, CPU - 1), 'parallel worker threads', 1, 256, shown='CPU cores − 1'),
         S('MOSAIC_PROXY_FACTOR', 'int', 4, 'proxy downscale factor for pair discovery (4 = 0.25×)', 1, 16),
         S('MOSAIC_FEATURES', 'int', 4000, 'SIFT keypoints per panel (on the proxy)', 100, 50000, typical='2000–8000'),
         S('MOSAIC_MIN_KEYPOINTS', 'int', 150, 'panels with fewer keypoints are not placed', 0, 50000),
@@ -123,7 +125,7 @@ SPECS = [
         S('MOSAIC_CLASSIFIER_TIERS', 'str', '10,25,75', 'percentile cut points, comma-separated, each 0–100'),
         S('MOSAIC_CLASSIFIER_RADIUS_TOL', 'int', 200, 'px: overlapping images compared at equal distance from their '
           'frame centres, within this', 1, 5000),
-        S('MOSAIC_CLASSIFIER_WORKERS', 'int', max(1, CPU - 2), 'parallel worker threads', 1, 256),
+        S('MOSAIC_CLASSIFIER_WORKERS', 'int', max(1, CPU - 2), 'parallel worker threads', 1, 256, shown='CPU cores − 2'),
     ]),
 ]
 BY_KEY = {s['key']: s for _, group in SPECS for s in group}
@@ -292,7 +294,7 @@ def example():
             note = s['help'] + (f' · range {r}' if r and s['kind'] not in ('bool',) else '') + \
                 (f' · typical {s["typical"]}' if s['typical'] else '')
             d = s['default']
-            d = ('1' if d else '0') if s['kind'] == 'bool' else d
+            d = ('1' if d else '0') if s['kind'] == 'bool' else s['shown'] or d
             lines.append(f'#   {note}')
             lines.append(f'# {s["key"]}={d}')
         lines.append('')
