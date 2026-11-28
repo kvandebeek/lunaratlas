@@ -3,6 +3,12 @@
 The packaged LunarAtlas is the `lunaratlas.py app` launcher with Python, numpy, OpenCV and Pillow built in
 (PyInstaller). Double-clicking it opens the launcher in a window of its own; nothing else needs installing.
 
+LunarMosaic integration is supported by the packaged launcher's `--ingest IMAGE` option. LunarMosaic exports a new
+TIFF beside its original panels and opens the installed LunarAtlas app with that path. LunarAtlas opens and annotates
+that image in place, so its sidecar and labelled exports remain beside the LunarMosaic handoff rather than being
+silently copied to `~/Pictures/LunarAtlas`. If LunarAtlas is already running, the packaged launcher forwards the
+handoff to that instance.
+
 The window is [pywebview](https://pywebview.flowrl.com) on the system's web engine: WebKit on macOS, Edge WebView2
 on Windows (part of Windows 10 and 11). Closing it stops the app, including a locate or export still running. Linux
 builds use the browser instead (pywebview there needs the distribution's GTK WebKit, which does not bundle well), and

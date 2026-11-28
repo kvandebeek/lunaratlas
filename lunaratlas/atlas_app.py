@@ -156,6 +156,19 @@ class App:
                 self.window.restore()
                 self.window.show()
             h.json(dict(window=self.window is not None))
+        elif p == '/app/ingest':
+            try:
+                o = h.body()
+                path = os.path.realpath(o.get('path')) if isinstance(o, dict) else None
+                if not path or os.path.splitext(path)[1].lower() not in IMAGE_EXT or not os.path.isfile(path):
+                    raise ValueError('the supplied path is not a readable TIFF, PNG or JPEG image')
+                if self.phase in ('locating', 'opening') or self.busy():
+                    return h.json(dict(error='busy with another image'), 409) or True
+                self.path, self.error, self.lines = path, None, []
+                self.open(path)
+            except (ValueError, AttributeError, TypeError) as e:
+                return h.json(dict(error=str(e)), 400) or True
+            h.json(dict(ok=True))
         else:
             return False
         return True
@@ -514,6 +527,21 @@ def focus(port, token):
         c.close()
 
 
+def ingest_request(port, token, path):
+    """Ask an already-running packaged app to open a local image without copying it."""
+    c = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
+    try:
+        body = json.dumps(dict(path=os.path.abspath(path))).encode()
+        c.request('POST', '/app/ingest', body, headers={'Host': 'localhost', 'Content-Type': 'application/json',
+                                                        'X-LA-Token': token})
+        response = c.getresponse()
+        return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        c.close()
+
+
 def webview_module():
     """pywebview when it is installed, else None (the browser is used)."""
     try:
@@ -535,12 +563,15 @@ def idle_exit(app, srv, seconds, log):
     threading.Thread(target=watch, daemon=True).start()
 
 
-def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=0.0):
+def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=0.0, ingest=None):
     """window: True = an app window (pywebview), False = the browser, None = a window when pywebview is there.
     idle: in browser mode, seconds without a page after which the launcher stops (0 = never)."""
     st = read_state()
     if st and already_running(st['port'], st['token']):
         log(f"already running: http://localhost:{st['port']}/app")
+        if ingest:
+            if not ingest_request(st['port'], st['token'], ingest):
+                log('could not hand the image to the running LunarAtlas app')
         if not focus(st['port'], st['token']) and open_browser:
             webbrowser.open(handoff_url(f"http://localhost:{st['port']}/app?t={st['token']}"))
         return
@@ -551,6 +582,8 @@ def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=
     srv = start_server(port, log, app=app)
     app.server = srv
     write_state(srv)
+    if ingest:
+        app.open(os.path.realpath(ingest))
     if webview is None:
         if idle:
             idle_exit(app, srv, idle, log)

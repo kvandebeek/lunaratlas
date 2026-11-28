@@ -737,7 +737,8 @@ def cmd_view(a):
 
 def cmd_app(a):
     from atlas_app import run
-    run(port=a.port, open_browser=a.open, folder=a.folder, log=log, window=a.window, idle=a.idle_exit)
+    run(port=a.port, open_browser=a.open, folder=a.folder, log=log, window=a.window, idle=a.idle_exit,
+        ingest=a.ingest)
 
 
 def add_export_options(s, output=True):
@@ -812,6 +813,7 @@ def main(argv=None):
                    help='its own app window (needs pywebview) instead of the browser; default: a window when pywebview is installed')
     s.add_argument('--idle-exit', type=float, default=0, metavar='SECONDS',
                    help='browser mode: stop this long after the last page was closed (0 = never)')
+    s.add_argument('--ingest', metavar='IMAGE', help='open an image supplied by another local Lunar app; keep its original folder')
     s.set_defaults(fn=cmd_app)
     s = sub.add_parser('export', help='labelled image: 16-bit TIFF / 16-bit PNG / JPEG',
                        formatter_class=argparse.ArgumentDefaultsHelpFormatter)
