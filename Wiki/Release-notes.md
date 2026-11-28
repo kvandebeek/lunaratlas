@@ -1,14 +1,32 @@
 # Release notes
 
-## Unreleased
+## 1.1.0 — Petavius
 
-On the development version, not yet in a release:
+**The current release.** New features and platform fixes:
 
 - **Long-focus limb panels and small crops locate.** At 3000–4000 mm, frames holding the limb, and small
   regions of interest, were refused. Two such limb panels that were refused now locate in under 30 s.
   Not every steeply oblique view will; see [Limits](Limits).
 - **Photos from LunarMosaic open in place** (`app --ingest IMAGE`): the sidecar and exports stay beside
-  LunarMosaic's export instead of a copy in `Pictures/LunarAtlas`.
+  LunarMosaic's export instead of a copy in `Pictures/LunarAtlas`. A photo that is not positioned yet is
+  located first, and a page that is already open follows the handed-over photo.
+- **Work folders on exFAT drives and network shares** take uploads. They used to be refused, because
+  those drives have no hard links; two uploads of the same name still never overwrite each other.
+- **Linux installer:** running `install.sh` again from the installed folder no longer deletes the app,
+  an update keeps the old version until the new one is fully copied, and the menu entry works when the
+  install path has spaces or other unusual characters.
+- **Linux: Ubuntu's Snap browsers** (Firefox, Chromium) can open the app. The small start page they
+  are sent to, `Open LunarAtlas.html`, is now in the work folder, which they may read, instead of
+  `~/.local/share`, which they may not.
+- **No browser, no window:** if no browser can be started, the app says which page to open by hand.
+  On Windows without the Edge WebView2 runtime the app opens in the browser instead of not starting.
+- **The work-folder link opens that folder**, rather than showing it inside its parent. Settings now
+  lists the photo, data and cache folders, each with an **Open** button.
+- **Windows:** "show in Explorer" after an export works when the folder name has a comma in it.
+- **Box selection with Shift-drag** as well as ⌥/Alt-drag, for KDE desktops where Alt with the mouse
+  moves windows.
+- Running from a checkout on a Python older than 3.14 now says so, instead of failing with a
+  confusing error.
 - **Linux: the browser opens again under KDE**
   ([#3](https://github.com/kvandebeek/lunaratlas/issues/3)). Programs the app starts no longer inherit
   the bundle's library path.
@@ -23,7 +41,7 @@ On the development version, not yet in a release:
 
 ## 1.0.2 — Langrenus
 
-**The current release.** A bug fix.
+A bug fix.
 
 **A name made Large or Extra large no longer disappears**
 ([#1](https://github.com/kvandebeek/lunaratlas/issues/1)). Choosing **Large** or **Extra large** in a
