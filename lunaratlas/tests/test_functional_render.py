@@ -118,7 +118,7 @@ class CleanShapes(unittest.TestCase):
             self.assertEqual(c['kind'], s['kind'])
 
     def test_only_known_typed_fields(self):
-        c = ar.clean_shape(dict(kind='circle', cx=1, cy=2, r=3, colour='#fff', size=10, label='x' * 900, font='Inter',
+        c = ar.clean_shape(dict(kind='circle', cx=1, cy=2, r=3, colour='#ffffff', size=10, label='x' * 900, font='Inter',
                                 dash=1, evil='<script>', hover=[1, 2]))
         self.assertEqual(set(c), {'kind', 'cx', 'cy', 'r', 'colour', 'size', 'label', 'font', 'dash'})
         self.assertEqual(c['size'], 3.0)                          # clamped
@@ -134,6 +134,15 @@ class CleanShapes(unittest.TestCase):
                   dict(kind='outline', pts='abc'), dict(kind='measure', a=dict(x=1, y=2)),
                   dict(kind='measure', a=dict(x=1, y=2), b=[3, 4])):
             self.assertIsNone(ar.clean_shape(s), s)
+
+    def test_only_a_plain_hex_colour_is_kept(self):
+        """The page puts a saved colour into a swatch's style: a sidecar from someone else must not get anything else there."""
+        self.assertEqual(ar.clean_hex('#A1b2C3'), '#a1b2c3')
+        for bad in ('#abc', 'red', '#12345g', '#1234567', '#123456;background:url(x)', '" onmouseover="x', None, 5):
+            self.assertIsNone(ar.clean_hex(bad), bad)
+            self.assertNotIn('colour', ar.clean_shape(dict(kind='circle', cx=1, cy=2, r=3, colour=bad)))
+            self.assertIsNone(ar.clean_label_override(dict(colour=bad)))
+        self.assertEqual(ar.clean_label_override(dict(colour='#ABCDEF')), dict(colour='#abcdef'))
 
     def test_label_override(self):
         self.assertEqual(ar.clean_label_override(dict(dx=1, dy=-2.5, colour='#aabbcc', size=0.1, junk=1)),

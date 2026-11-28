@@ -199,11 +199,11 @@ class Turning(S.TempDir):
     def test_the_drawings_turn_and_the_ellipse_becomes_an_outline(self):
         M, b = np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([10.0, 20.0])
         edits = dict(shapes=[dict(kind='circle', cx=1, cy=2, r=3), dict(kind='rect', x0=0, y0=0, x1=4, y1=2),
-                             dict(kind='ellipse', x0=0, y0=0, x1=4, y1=2, label='e', colour='#fff'),
+                             dict(kind='ellipse', x0=0, y0=0, x1=4, y1=2, label='e', colour='#ffffff'),
                              dict(kind='arrow', x0=0, y0=0, x1=1, y1=0), dict(kind='text', x=5, y=6, label='t'),
                              dict(kind='outline', pts=[[0, 0], [1, 0], [1, 1]], closed=True),
                              dict(kind='measure', a=dict(x=0, y=0), b=dict(x=2, y=0))],
-                     labels={'Tycho': dict(dx=3, dy=4, colour='#f00'), 'Bad': 'x'}, hidden=['A'], style=dict(fs=1))
+                     labels={'Tycho': dict(dx=3, dy=4, colour='#ff0000'), 'Bad': 'x'}, hidden=['A'], style=dict(fs=1))
         out = ar.transform_edits(edits, M, b)
         by = {s['kind']: s for s in out['shapes']}
         self.assertEqual((by['circle']['cx'], by['circle']['cy'], by['circle']['r']), (12.0, 19.0, 3))
@@ -216,8 +216,8 @@ class Turning(S.TempDir):
         self.assertEqual(rect['pts'], [[10.0, 20.0], [10.0, 16.0], [12.0, 16.0], [12.0, 20.0]])
         self.assertTrue(all(s.get('closed') for s in outlines))
         ell = next(s for s in outlines if s.get('label') == 'e')
-        self.assertEqual((len(ell['pts']), ell['colour']), (96, '#fff'), 'the ellipse keeps its label and colour')
-        self.assertEqual(out['labels'], {'Tycho': dict(dx=4.0, dy=-3.0, colour='#f00')}, 'offsets turn, with no shift')
+        self.assertEqual((len(ell['pts']), ell['colour']), (96, '#ffffff'), 'the ellipse keeps its label and colour')
+        self.assertEqual(out['labels'], {'Tycho': dict(dx=4.0, dy=-3.0, colour='#ff0000')}, 'offsets turn, with no shift')
         self.assertEqual((out['hidden'], out['style']), (['A'], dict(fs=1)))
         self.assertEqual(edits['shapes'][0], dict(kind='circle', cx=1, cy=2, r=3), 'the original is not touched')
 
@@ -235,7 +235,7 @@ class Turning(S.TempDir):
         home_old = ar.label_anchor(f, geo, fonts, min_px=10)
         self.assertIsNotNone(home_old)
         dx, dy = 15.0, -9.0                 # an arbitrary move away from the automatic spot
-        edits = dict(labels={'Tycho': dict(dx=dx, dy=dy, colour='#fff')})
+        edits = dict(labels={'Tycho': dict(dx=dx, dy=dy, colour='#ffffff')})
         for angle in (0.0, 73.0, 180.0):
             with self.subTest(angle=angle):
                 raw = np.zeros((int(S.DISK['H']), int(S.DISK['W']), 3), np.uint8)
@@ -266,7 +266,7 @@ class Turning(S.TempDir):
         """The documented legacy guarantee for data this packet cannot reconstruct exactly: old {dx,dy} data with
         no geometry/font context available still renders, as a plain rotation of the stored offset."""
         M, b = np.array([[0.0, 1.0], [-1.0, 0.0]]), np.array([5.0, 7.0])
-        edits = dict(labels={'Tycho': dict(dx=3.0, dy=4.0, colour='#f00')})
+        edits = dict(labels={'Tycho': dict(dx=3.0, dy=4.0, colour='#ff0000')})
         out = ar.transform_edits(edits, M, b)
         self.assertEqual(out['labels']['Tycho']['dx'], 4.0)
         self.assertEqual(out['labels']['Tycho']['dy'], -3.0)

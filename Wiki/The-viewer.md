@@ -94,6 +94,11 @@ stays honest.
 
 You can also recolour or resize a single name from its card. All of this is kept, and used by the export.
 
+**Your own colours.** Every row of colours — a name's card, a layer, a drawing — ends with a rainbow swatch that
+opens your system's colour picker. A colour you have used once in a photo appears as an ordinary swatch in every
+row from then on, so you can give a second name or an arrow the same colour in one click. One `⌘Z` undoes a
+colour, however long you spent in the picker.
+
 ## The Layers panel
 
 ![Craters switched off](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-layers-off.jpg)
@@ -113,7 +118,8 @@ The counts on the right tell you how many of each are in this picture.
 
 **Colour of a whole layer** — click the coloured dot in front of a name layer, for example to make all
 maria, lakes and bays one colour and all landing sites another. Click the same dot again to close the
-colours; the first colour in the row is the default. The choice is kept with the photo and used by the
+colours; the first colour in the row is the default. The last swatch, the rainbow one, opens your system's
+colour picker for any colour you like. The choice is kept with the photo and used by the
 export. A colour given to a single name from its card still wins. To start every photo with your own
 colours, set `LUNARATLAS_COLOURS` in `.env` (see [Settings reference](Settings-reference)).
 

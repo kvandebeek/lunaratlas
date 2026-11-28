@@ -273,6 +273,56 @@
         ok(T.edits.shapes.length === n0, 'undo removes the measurement again');
       } finally { P.stroke = stroke0; }
     },
+
+    // a colour of your own: the last swatch of each colour row opens the system picker, for one name, a whole
+    // layer and a drawing; a colour once used is offered again, and one undo puts a name's colour back
+    async colours() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300);
+      key('v'); T.render();
+      const pickIn = (root, c, final = true) => {
+        const inp = root.querySelector('.own input'); inp.value = c;
+        inp.dispatchEvent(new Event('input', { bubbles: true })); if (final) inp.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const p = T.placed.find((q) => q.f.c === 'crater' && !T.edits.labels[q.f.n] && q.x > 150 && q.x < innerWidth - 450 && q.y > 150 && q.y < innerHeight - 150);
+      ok(!!p, 'a crater name to recolour');
+      if (!p) return;
+      const name = p.f.n, undo0 = T.edits.labels[name];
+      await click(p.x, p.y);
+      const card = document.getElementById('info');
+      ok(!!card.querySelector('.own input[type=color]'), `${name}'s card ends its colours with your own`);
+      pickIn(card, '#a1b2c3', false); T.render();
+      ok((T.placed.find((q) => q.f.n === name) || {}).colour === '#a1b2c3', 'the name follows the picker while it moves');
+      pickIn(card, '#123abc'); await wait(60); T.render();
+      ok(T.edits.labels[name] && T.edits.labels[name].colour === '#123abc', 'closing the picker keeps the colour with the photo');
+      ok(!!document.querySelector('#info .colours button[data-c="#123abc"]'), 'and the card offers it as a swatch from then on');
+      key('z', { metaKey: true }); await wait(300); T.render();
+      ok(!T.edits.labels[name] || T.edits.labels[name].colour === (undo0 || {}).colour, 'one undo puts the colour back, however long the picker was open');
+      document.getElementById('infoClose').click(); await wait(60);
+
+      const dot = document.querySelector('[data-colour="crater"]');
+      dot.click(); await wait(60);
+      const row = document.getElementById('layerCol');
+      ok(!!row && !!row.querySelector('.own input'), 'a layer\'s colour row has your own colour too');
+      pickIn(row, '#00ff99'); await wait(60); T.render();
+      const craters = T.placed.filter((q) => q.f.c === 'crater' && !T.edits.labels[q.f.n]);
+      ok(craters.length > 0 && craters.every((q) => q.colour === '#00ff99'), `every crater name takes it (${craters.length})`);
+      row.querySelector('button').click(); await wait(60); T.render();          // the first swatch: the default again
+      ok(T.placed.filter((q) => q.f.c === 'crater').every((q) => q.colour !== '#00ff99'), 'the first swatch puts the layer back');
+      dot.click(); await wait(60);
+
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 120, cy = innerHeight / 2;
+      key('c'); await drag(cx, cy, cx + 50, cy); await wait(60);
+      const ed = document.getElementById('annot');
+      ok(T.edits.shapes.length === n0 + 1 && !ed.hidden && !!ed.querySelector('.own input'), 'a new circle\'s editor offers your own colour');
+      if (T.edits.shapes.length === n0 + 1) {
+        pickIn(ed, '#fedcba'); await wait(60);
+        ok(T.edits.shapes[n0].colour === '#fedcba', 'the circle takes it');
+        document.getElementById('aDel').click(); await wait(300);
+      }
+      ok(T.edits.shapes.length === n0, 'and is deleted again');
+      key('v');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

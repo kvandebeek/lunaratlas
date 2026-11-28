@@ -257,12 +257,16 @@ def light_levels(raw, geo, feats, xy):
     return lit_level(small.astype(np.float32), geo.resized(sx, sy), xy, radii)
 
 
+def clean_hex(c):
+    """'#rrggbb' (lower case), or None for anything else. Every colour the viewer saves (a layer's, a name's, a
+    drawing's) passes through here: the sidecar is shared, and the page puts a saved colour into a swatch's style,
+    so nothing but a plain hex colour may come back out of it."""
+    return c.lower() if isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c) else None
+
+
 def hex_rgba(c, alpha=255):
-    c = (c or '#ffffff').lstrip('#')
-    try:
-        return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (alpha,)
-    except ValueError:
-        return (255, 255, 255, alpha)
+    c = (clean_hex(c if not isinstance(c, str) or c.startswith('#') else '#' + c) or '#ffffff')[1:]
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) + (alpha,)
 
 
 def view_mapper(view):
@@ -654,8 +658,8 @@ def clean_shape(s):
         out['a'], out['b'] = _point(s.get('a')), _point(s.get('b'))
         if out['a'] is None or out['b'] is None:
             return None
-    if isinstance(s.get('colour'), str):
-        out['colour'] = s['colour'][:32]
+    if colour := clean_hex(s.get('colour')):
+        out['colour'] = colour
     if (size := _num(s.get('size'))) is not None:
         out['size'] = min(3.0, max(0.5, size))
     if isinstance(s.get('label'), str):
@@ -768,8 +772,7 @@ def clean_colours(v):
     else in a shared sidecar is dropped."""
     if not isinstance(v, dict):
         return {}
-    return {k: c.lower() for k, c in v.items()
-            if k in LAYERS and isinstance(c, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', c)}
+    return {k: c for k, given in v.items() if k in LAYERS and (c := clean_hex(given))}
 
 
 def clean_label_override(v):
@@ -780,8 +783,8 @@ def clean_label_override(v):
     dx, dy = _num(v.get('dx')), _num(v.get('dy'))
     if dx is not None and dy is not None:
         out['dx'], out['dy'] = dx, dy
-    if isinstance(v.get('colour'), str) and v['colour']:
-        out['colour'] = v['colour'][:32]
+    if colour := clean_hex(v.get('colour')):
+        out['colour'] = colour
     if (size := _num(v.get('size'))) is not None:
         out['size'] = min(3.0, max(0.5, size))
     return out or None

@@ -478,6 +478,34 @@
 
   // ------------------------------------------------------------ user drawings (image px)
   const SH_COL = ['#f5a742', '#ffffff', '#8fd8ec', '#ff967d', '#c4daff', '#aae4d6'];   // amber (the accent) first
+  // ------------------------------------------------------------ colour rows: the palette, your own colours, a picker
+  const HEX = /^#[0-9a-f]{6}$/i, hex = (c) => typeof c === 'string' && HEX.test(c) ? c.toLowerCase() : null;
+  function ownColours(palette) {            // colours of your own already used in this photo, to pick again in one click
+    const seen = new Set(palette), out = [];
+    const add = (c) => { c = hex(c); if (c && !seen.has(c)) { seen.add(c); out.push(c); } };
+    Object.values(set.colours).forEach(add);
+    Object.values(E.labels).forEach((o) => add(o && o.colour));
+    E.shapes.forEach((sh) => add(sh.colour));
+    return out.slice(-6);
+  }
+  // one row of round swatches and, last, a swatch that opens the system colour picker. current: the colour in effect.
+  // label(c) names a swatch for a screen reader. Returns HTML; wireColours() makes it work.
+  function colourRow(palette, current, label = (c) => c) {
+    const cur = hex(current), all = [...palette, ...ownColours(palette)];
+    const sw = all.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === cur ? 'on' : ''}" aria-label="${label(c)}"></button>`).join('');
+    const own = cur && !all.includes(cur);   // in effect, but in neither list: shown on the picker swatch itself
+    return sw + `<label class="own${own ? ' on' : ''}" title="Your own colour"${own ? ` style="background:${cur}"` : ''}><input type="color" value="${cur || '#ffffff'}" aria-label="Your own colour"></label>`;
+  }
+  // pick(c, final): c from a swatch (final), or from the picker while it moves (not final) and once it is closed (final)
+  function wireColours(row, pick) {
+    const mark = (el) => row.querySelectorAll('button, .own').forEach((x) => x.classList.toggle('on', x === el));
+    row.querySelectorAll('button[data-c]').forEach((b) => b.onclick = () => { mark(b); pick(b.dataset.c, true); });
+    const inp = row.querySelector('.own input'), lab = inp && inp.parentNode;
+    if (!inp) return;
+    const go = (final) => { const c = hex(inp.value); if (!c) return; lab.style.background = c; mark(lab); pick(c, final); };
+    inp.addEventListener('input', () => go(false));
+    inp.addEventListener('change', () => go(true));
+  }
   function shapePath(s, part) {    // part: 'shaft' or 'head' of an arrow, both when left out
     ctx.beginPath();
     if (s.kind === 'circle') { const [x, y] = scr(s.cx, s.cy); ctx.arc(x, y, s.r * view.s, 0, 2 * Math.PI); }
@@ -677,7 +705,7 @@
         <dt>Position</dt><dd>${fmtLat(f.la)}, ${fmtLon(f.lo)}</dd>${size}</dl>
       ${nameAfter}
       <div class="labelstyle"><span>Label</span>
-        <div class="colours">${[...new Set([layerColour(LAYER[f.c]), LABEL, ...SH_COL])].map((c) => `<button data-c="${c}" style="background:${c}" class="${(ov.colour || layerColour(LAYER[f.c])) === c ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div>
+        <div class="colours">${colourRow([...new Set([layerColour(LAYER[f.c]), LABEL, ...SH_COL])], ov.colour || layerColour(LAYER[f.c]))}</div>
         <select id="lSize"><option value="0.8">Small</option><option value="1">Normal</option><option value="1.3">Large</option><option value="1.7">Extra large</option></select>
       </div>
       <p class="hint">Drag the name to move it${ov.dx != null ? ' · <a href="#" id="lReset">back to its place</a>' : ''}</p>
@@ -692,7 +720,15 @@
     $('#infoClose').onclick = () => select(null);
     $('#infoZoom').onclick = () => flyToFeature(f);
     $('#infoHide').onclick = () => { change(() => hiddenSet.add(f.n)); toast(`“${f.n}” hidden · ⌘Z undoes`); select(null); };
-    el.querySelectorAll('.colours button').forEach((b) => b.onclick = () => { change(() => styleLabel(f, { colour: b.dataset.c === layerColour(LAYER[f.c]) ? null : b.dataset.c })); select(f); });
+    let before = null;                         // the picker: one undo step for the whole drag, taken when it closes
+    wireColours(el.querySelector('.colours'), (c, final) => {
+      if (before == null) before = snap();
+      styleLabel(f, { colour: c === layerColour(LAYER[f.c]) ? null : c });
+      if (!final) { redraw(); return; }
+      if (before !== snap()) { undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0; }
+      before = null; save(); redraw();
+      if (selected === f) select(f);            // the card again, with this colour among your own
+    });
     $('#lSize').onchange = (e) => change(() => styleLabel(f, { size: +e.target.value === 1 ? null : +e.target.value }));
     if ($('#lReset')) $('#lReset').onclick = (e) => { e.preventDefault(); change(() => styleLabel(f, { dx: null, dy: null })); select(f); };
     redraw();
@@ -863,7 +899,7 @@
       ${s.kind === 'measure' ? `<p class="hint">${fmtKm((measureKm(s) || { km: 0 }).km)} · drag the end points to adjust. Saved with the image and included in exports.</p>` : `
       <div class="field"><span>Label</span><input type="text" id="aLabel" value="${esc(s.label || '')}" placeholder="Pick a name below or type your own">
         <div class="suggest">${names.map((f) => `<button class="chip" data-n="${esc(f.n)}">${esc(f.n)}</button>`).join('')}</div></div>`}
-      <div class="field"><span>Colour</span><div class="colours">${SH_COL.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === (s.colour || SH_COL[0]) ? 'on' : ''}" aria-label="${c}"></button>`).join('')}</div></div>
+      <div class="field"><span>Colour</span><div class="colours">${colourRow(SH_COL, s.colour || SH_COL[0])}</div></div>
       ${s.kind === 'measure' ? '' : `<div class="field" style="display:flex;gap:10px">
         <label style="flex:1"><span>Size</span>
           <select id="aSize"><option value="0.8">Small</option><option value="1">Medium</option><option value="1.35">Large</option><option value="1.8">Extra large</option></select></label>
@@ -886,7 +922,7 @@
       lab.onkeydown = (e) => { if (e.key === 'Enter') closeEditor(); };
       el.querySelectorAll('.chip').forEach((b) => b.onclick = () => { lab.value = s.label = b.dataset.n; live(); });
     }
-    el.querySelectorAll('.colours button').forEach((b) => b.onclick = () => { s.colour = b.dataset.c; el.querySelectorAll('.colours button').forEach((x) => x.classList.toggle('on', x === b)); live(); });
+    wireColours(el.querySelector('.colours'), (c, final) => { s.colour = c; if (final) live(); else redraw(); });
     if ($('#aDash')) $('#aDash').onchange = (e) => { s.dash = e.target.checked; live(); };
     $('#aDel').onclick = () => { const i = E.shapes.indexOf(s); closeEditor(); change(() => { if (i >= 0) E.shapes.splice(i, 1); }); };
     $('#aOk').onclick = () => closeEditor();
@@ -1100,14 +1136,13 @@
     const row = document.createElement('div');
     row.className = 'colours layercol'; row.id = 'layerCol'; row.dataset.layer = l;
     row.setAttribute('role', 'group'); row.setAttribute('aria-label', btn.getAttribute('aria-label'));
-    row.innerHTML = [...new Set([base, LABEL, ...SH_COL])].map((c) => `<button data-c="${c}" style="background:${c}" class="${layerColour(l) === c ? 'on' : ''}" aria-label="${c}${c === base ? ' (default)' : ''}"></button>`).join('');
-    row.querySelectorAll('button').forEach((b) => b.onclick = () => {
-      if (b.dataset.c === base) delete set.colours[l]; else set.colours[l] = b.dataset.c;
-      row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-      syncLayerColours(); save(); redraw();
+    row.innerHTML = colourRow([...new Set([base, LABEL, ...SH_COL])], layerColour(l), (c) => c + (c === base ? ' (default)' : ''));
+    wireColours(row, (c, final) => {
+      if (c === base) delete set.colours[l]; else set.colours[l] = c;
+      syncLayerColours(); if (final) save(); redraw();
     });
     btn.closest('.row').after(row); btn.setAttribute('aria-expanded', 'true');
-    row.querySelector('.on, button').focus();
+    (row.querySelector('button.on') || row.querySelector('button')).focus();
   });
   syncLayerColours();
   document.querySelectorAll('#night button').forEach((b) => b.onclick = () => {
@@ -1336,7 +1371,10 @@
     if (st.night) { set.night = st.night; document.querySelectorAll('#night button').forEach((x) => x.classList.toggle('on', x.dataset.v === st.night)); }
     if (Array.isArray(st.layers)) { for (const l of LAYERS5) { set[l] = st.layers.includes(l); $('#l-' + l).checked = set[l]; } syncLettered(); }
     for (const k of ['grid', 'rims']) if (typeof st[k] === 'boolean') { set[k] = st[k]; $('#l-' + k).checked = st[k]; }
-    if (st.colours && typeof st.colours === 'object') { set.colours = { ...st.colours }; syncLayerColours(); }
+    if (st.colours && typeof st.colours === 'object') {
+      set.colours = Object.fromEntries(Object.entries(st.colours).filter(([k, c]) => LAYERS5.includes(k) && hex(c)));
+      syncLayerColours();
+    }
   }
   function applyHash() {
     const h = new URLSearchParams(location.hash.slice(1));
