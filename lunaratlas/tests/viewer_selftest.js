@@ -662,6 +662,18 @@
       key('Escape'); await wait(60);
     },
 
+    // how the photo was positioned: a chip with the matches and their rms, details on a click
+    async fitchip() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const chip = document.getElementById('fitchip'), q = window.ATLAS.quality || {};
+      ok(!chip.hidden && chip.textContent.includes(String(q.matches)), `the status bar says how it was positioned ("${chip.textContent.trim()}")`);
+      chip.click(); await wait(60);
+      const pop = document.getElementById('fitPop');
+      ok(!pop.hidden && /patches of terrain|placed from landmarks/.test(pop.textContent), 'a click explains it');
+      key('Escape'); await wait(60);
+      ok(pop.hidden, 'Escape closes it');
+    },
+
     // no capture time: the shadow choice is there, but says why it cannot be used
     async noshadow() {
       for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);

@@ -1624,6 +1624,40 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { close(); chip.focus(); } });
   }
 
+  // ------------------------------------------------------------ how the photo was positioned (a chip in the status bar)
+  // terrain matches and their rms, or "placed by hand" with its landmarks: how far the names can be trusted
+  function showFit() {
+    const q = A.quality || {}, chip = $('#fitchip'), pop = $('#fitPop'), km = (px) => (px * A.km_per_px).toFixed(2);
+    if (!(q.rms_px >= 0) || !q.matches) { chip.hidden = true; return; }
+    const hand = !!q.manual;
+    chip.querySelector('span').textContent = hand ? `Placed by hand · ${q.matches} landmarks · ${(+q.rms_px).toFixed(1)} px`
+      : `${q.matches} matches · ${(+q.rms_px).toFixed(2)} px`;
+    chip.classList.toggle('hand', hand);
+    chip.title = 'How this photo was positioned, and how closely';
+    chip.hidden = false;
+    const close = () => { pop.hidden = true; chip.setAttribute('aria-expanded', 'false'); redraw(); };
+    chip.onclick = (e) => {
+      e.stopPropagation();
+      if (!pop.hidden) { close(); return; }
+      pop.innerHTML = `<button class="close" aria-label="Close"><svg width="16" height="16"><use href="#i-x"/></svg></button>
+        <h4>${hand ? 'Placed by hand' : 'Found by its terrain'}</h4>` + (hand
+        ? `<p>This photo was placed from landmarks you named, not found by LunarAtlas. They agree within ${(+q.rms_px).toFixed(1)} px
+           (${km(q.rms_px)} km) rms; names far from them may be further out.</p>
+           <table>${(q.landmarks || []).map((m) => `<tr><td>${esc(m.name)}</td><td>${(+m.residual_px).toFixed(1)} px</td></tr>`).join('')}</table>`
+        : `<p>${q.matches} patches of terrain matched the lit relief, within ${(+q.rms_px).toFixed(2)} px (${km(q.rms_px)} km) rms.
+           That is how closely names sit on the sunlit side; on the night side they are extrapolated and can be a few pixels out.</p>`);
+      pop.hidden = false;
+      const r = chip.getBoundingClientRect();
+      pop.style.left = Math.max(14, Math.min(r.left, VW - pop.offsetWidth - 14)) + 'px';
+      chip.setAttribute('aria-expanded', 'true');
+      pop.querySelector('.close').onclick = close;
+      pop.querySelector('.close').focus();
+      redraw();
+    };
+    document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target)) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { close(); chip.focus(); } });
+  }
+
   // the export's look in small: the same drawing code on a small canvas, names and lines scaled as in the output
   let prevT = null;
   function schedulePreview(box, outScale, o) {
@@ -1777,6 +1811,7 @@
   window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature };   // for tests/viewer_selftest.js
   resize();
   showGate();
+  showFit();
   fetch('/edits').then((r) => r.json()).then((e) => {
     try {
       const p = JSON.parse(localStorage.getItem(PENDING) || 'null');

@@ -145,6 +145,15 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
 .qchip:active { background: rgba(245, 167, 66, .12); }
 .qchip:focus-visible { outline: none; box-shadow: var(--focus); }
 .qchip[aria-expanded=true] { background: var(--accent); color: var(--accent-ink); }
+/* how the photo was positioned: terrain matches and their rms, or placed by hand */
+.fitchip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; flex: none; cursor: pointer;
+  border: 1px solid var(--line-strong); background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.fitchip:hover { color: var(--text); border-color: rgba(255, 255, 255, .26); }
+.fitchip:focus-visible { outline: none; box-shadow: var(--focus); }
+.fitchip.hand { border-color: var(--accent-line); color: var(--accent); }
+.fitchip[aria-expanded=true] { background: var(--bg-2); color: var(--text); }
+#fitPop table { border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+#fitPop td { padding: 2px 10px 2px 0; font-variant-numeric: tabular-nums; }
 .scalebar { display: flex; align-items: center; gap: 9px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
 .scalebar .bar { height: 6px; border: 1.5px solid var(--text); border-top: 0; }
 .zoom { display: flex; align-items: center; gap: 4px; flex: none; }

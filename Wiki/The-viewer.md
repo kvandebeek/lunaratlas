@@ -10,7 +10,9 @@ Four areas:
 - **top bar** — the photo's name, the Moon's phase that night, and the search box;
 - **tool rail**, left — pan, measure, and the drawing tools;
 - **Layers panel**, right — which names appear, how many, and how dense;
-- **status bar**, below — where your cursor is on the Moon, the scale, the zoom, and **Export**.
+- **status bar**, below — where your cursor is on the Moon, the scale, the zoom, and **Export**. A small chip
+  says how the photo was positioned and how closely: *620 matches · 1.55 px* for one LunarAtlas found by its
+  terrain, *Placed by hand · 5 landmarks* for one you placed. Click it for what that means.
 
 ## Moving around
 
