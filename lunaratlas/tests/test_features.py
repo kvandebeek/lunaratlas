@@ -320,6 +320,18 @@ class Commands(S.TempDir):
         self.assertLess(abs(xs.mean() - 250), 12)                    # and it is round Copernicus, in the middle of the view
         self.assertLess(abs(ys.mean() - 200), 12)
 
+    def test_a_title_in_the_info_block(self):
+        with open(ag.sidecar_path(self.img)) as fh:
+            d = json.load(fh)
+        d['edits'] = dict(title='  Moon from\n the garden ')
+        with open(ag.sidecar_path(self.img), 'w') as fh:
+            json.dump(d, fh)
+        out = os.path.join(self.tmp, 't.jpg')
+        self.assertIn('title: Moon from the garden', self.export('--max-size', '400', '-o', out, '--overwrite'))
+        self.assertIn('title: Given', self.export('--max-size', '400', '-o', out, '--overwrite', '--title', 'Given'))
+        self.assertNotIn('title:', self.export('--max-size', '400', '-o', out, '--overwrite', '--title', ''))
+        self.assertNotIn('title:', self.export('--max-size', '400', '-o', out, '--overwrite', '--no-info'))
+
     def test_fit_sizes_the_view_from_the_feature(self):
         f = la.find_feature(la.project(la.load_features(S.quiet, sites=True), self.geo), 'Copernicus')
         dpx = f['diam'] / ag.R_MOON * self.geo.radius_px

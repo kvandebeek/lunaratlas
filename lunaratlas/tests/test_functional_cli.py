@@ -365,6 +365,12 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual((empty['shapes'], empty['hidden'], empty['labels'], empty['style']), ([], [], {}, {}))
         self.assertEqual(av.clean_edits(dict(shapes='x', hidden='abc', labels=[1], style=[]))['hidden'], [])
 
+    def test_the_title_is_kept_with_the_edits(self):
+        self.assertEqual(av.clean_edits(dict(title=' A\ntitle ')).get('title'), 'A title')
+        for bad in ('', '   ', 5, ['x']):
+            self.assertNotIn('title', av.clean_edits(dict(title=bad)))
+        self.assertEqual(len(av.clean_edits(dict(title='x' * 999))['title']), 120)
+
     def test_layer_colours_are_kept_with_the_edits(self):
         e = av.clean_edits(dict(style=dict(colours={'area': '#FF967D', 'landing': '#8fd8ec', 'crater': 'red',
                                                     'evil': '#000000'})))

@@ -36,7 +36,8 @@ from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
 from atlas_render import (DEFAULT_FONT, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
-                          info_block, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit, transform_edits)
+                          clean_title, info_block, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit,
+                          transform_edits)
 
 T0 = time.perf_counter()
 
@@ -636,8 +637,11 @@ def cmd_export(a):
     if a.info:
         from atlas_ephem import capture_time as taken_at, phase_text
         taken = taken_at(a.image)
+        title = clean_title(a.title) if a.title is not None else clean_title(edits.get('title'))
         il, it, box = info_block(geo, vw, fonts, a.font_scale, date=capture_time(a.image), optics=optics_text(a.image),
-                                 sky=phase_text(taken) if taken else None)
+                                 sky=phase_text(taken) if taken else None, title=title)
+        if title:
+            log(f'title: {title}')
         over_lines += il
         over_labels += it
         reserved.append(box)
@@ -775,6 +779,8 @@ def add_export_options(s, output=True):
     s.add_argument('--grid', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_GRID'), help='lat/lon grid')
     s.add_argument('--drawings', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_DRAWINGS'), help="the drawings and measurements made in the viewer")
     s.add_argument('--info', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_INFO'), help='info block (date, optics, scale bar, north arrow)')
+    s.add_argument('--title', help='a title at the top of the info block (default: the one set in the viewer\'s export dialog; '
+                                   '"" for none)')
     s.add_argument('--quality', type=int, default=ts.get('LUNARATLAS_JPEG_QUALITY', 92, int), help='JPEG quality')
     s.add_argument('--force', action='store_true', help='annotate even if the quality gate refuses the image')
     s.add_argument('--overwrite', action='store_true', help='with -o: replace the file if it already exists (the default name is always replaced)')

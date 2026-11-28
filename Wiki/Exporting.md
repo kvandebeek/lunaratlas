@@ -41,7 +41,9 @@ Tick what belongs in the picture:
 - **Crater outlines**;
 - **Lat/lon grid**, labelled along the equator and the central meridian;
 - **Your drawings and measurements**;
-- **Info block** — capture time, phase, your optics, a scale bar and north/east arrows;
+- **Info block** — capture time, phase, your optics, a scale bar and north/east arrows; with a **title** at its
+  top if you type one under the switches. The title is kept with the photo, so a later export, from the app
+  or the command line, has it too;
 - **North up, east right** — turns the picture so lunar north is up, never mirrored. Turning by anything
   other than a right angle makes the canvas larger, with black corners. It works on the whole picture or
   around a feature, but not with "current view".

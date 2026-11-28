@@ -1484,6 +1484,7 @@
         <label><input type="checkbox" id="xGrid" ${on('grid')}> Lat/lon grid</label>
         <label><input type="checkbox" id="xMine" ${on('drawings')}> My drawings and measurements (${E.shapes.length})</label>
         <label><input type="checkbox" id="xInfo" ${on('info')}> Info block (date, scale bar, north)</label>
+        <label class="xtitle"><span>Title in the info block</span><input type="text" id="xTitle" maxlength="120" value="${esc(E.title || '')}" placeholder="e.g. Moon, 25 September, from my garden"></label>
         <label><input type="checkbox" id="xNorth"> North up, east right <small>(turns the picture; not with the current view)</small></label>
       </div></fieldset>
       <div class="outsize"><span>Output</span><b id="outSize"></b></div>
@@ -1524,6 +1525,10 @@
       return o;
     };
     el.querySelectorAll('input').forEach((i) => i.addEventListener('input', opts));
+    const xt = $('#xTitle');                       // kept with the photo, like the drawings: the command line uses it too
+    xt.addEventListener('input', () => { const t = xt.value.replace(/\s+/g, ' ').trim(); if (t) E.title = t; else delete E.title; save(); });
+    const syncTitle = () => { xt.disabled = !$('#xInfo').checked; };
+    $('#xInfo').addEventListener('change', syncTitle); syncTitle();
     opts();
     $('#xCancel').onclick = () => { if (!jobRunning) closeExport(); };
     el.onclick = (e) => { if (e.target === el && !jobRunning) closeExport(); };
@@ -1687,6 +1692,7 @@
     } catch { /* no storage */ }
     clearPending();
     E = { shapes: Array.isArray(e.shapes) ? e.shapes : [], hidden: [], labels: e.labels || {}, style: e.style || {} };
+    if (typeof e.title === 'string' && e.title) E.title = e.title;
     hiddenSet = new Set(Array.isArray(e.hidden) ? e.hidden : []);
     applyStyle(E.style); syncLettered();
     $('#n-mine').textContent = E.shapes.length;

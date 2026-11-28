@@ -35,7 +35,7 @@ from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, 
 from atlas_names import load_features
 from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
                          self_command, temp_beside, user_dir)
-from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_label_override, clean_shapes, light_levels, rim_polygons
+from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_title, clean_label_override, clean_shapes, light_levels, rim_polygons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, 'viewer')
@@ -492,6 +492,8 @@ def clean_edits(e):
         del out['style']['font']
     if colours := clean_colours(st.get('colours')):           # the name colour of a whole layer (issue #4)
         out['style']['colours'] = colours
+    if title := clean_title(e.get('title')):                  # the export's title, in its info block
+        out['title'] = title
     return out
 
 

@@ -112,7 +112,7 @@ Exports include:
 - the lat/lon grid, labelled along the equator and the central meridian;
 - the drawings and measurements made in the viewer;
 - names hidden, moved or restyled in the viewer;
-- an info block with the capture time, the optics, a scale bar and N/E arrows.
+- an info block with an optional title (`--title`, else `edits.title` from the export dialog), the capture time, the optics, a scale bar and N/E arrows.
 
 On close-ups, night-side names are hidden by the Sun's elevation at the capture time.
 

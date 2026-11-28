@@ -542,6 +542,11 @@ class BrowserJourneys(Journey):
         code, _, _ = v.request('/profile?a=9.6,-21&b=9.6,-19', auth=False)
         self.assertNotEqual(code, 200, 'only this run\'s own page may ask')
 
+    def test_the_export_title_is_typed_in_the_dialog_and_kept(self):
+        lines = self.drive('title')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+        self.assertNotIn('title', S.sidecar(self.img).get('edits', {}))
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

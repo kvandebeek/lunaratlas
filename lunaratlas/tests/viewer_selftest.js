@@ -600,6 +600,25 @@
       ok(T.edits.shapes.length === n0, 'undo takes it away');
     },
 
+    // the export's title: typed in the export dialog, kept with the photo, greyed out without the info block
+    async title() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      document.getElementById('exportBtn').click(); await wait(100);
+      const t = document.getElementById('xTitle'), info = document.getElementById('xInfo');
+      ok(!!t, 'the export dialog has a title field');
+      if (!t) return;
+      t.value = '  Moon  from the garden '; t.dispatchEvent(new Event('input', { bubbles: true })); await wait(500);
+      ok(T.edits.title === 'Moon from the garden', `it is kept with the photo ("${T.edits.title}")`);
+      const saved = await fetch('/edits').then((r) => r.json());
+      ok(saved.title === 'Moon from the garden', 'and saved in the sidecar, for the command line too');
+      info.checked = false; info.dispatchEvent(new Event('change', { bubbles: true }));
+      ok(t.disabled, 'no info block: no title to give');
+      info.checked = true; info.dispatchEvent(new Event('change', { bubbles: true }));
+      t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); await wait(500);
+      ok(!('title' in T.edits) && !('title' in await fetch('/edits').then((r) => r.json())), 'emptied, it is gone again');
+      key('Escape'); await wait(60);
+    },
+
     // no capture time: the shadow choice is there, but says why it cannot be used
     async noshadow() {
       for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);

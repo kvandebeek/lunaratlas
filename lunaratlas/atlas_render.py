@@ -902,6 +902,11 @@ def clean_colours(v):
     return {k: c for k, given in v.items() if k in LAYERS and (c := clean_hex(given))}
 
 
+def clean_title(v):
+    """The export's title from the viewer (edits.title) or --title: one line, at most LABEL_TEXT_MAX characters, or None."""
+    return (' '.join(v.split())[:LABEL_TEXT_MAX] or None) if isinstance(v, str) else None
+
+
 LABEL_TEXT_MAX = 120                            # a name's own text: one line, as long as a long caption
 
 
