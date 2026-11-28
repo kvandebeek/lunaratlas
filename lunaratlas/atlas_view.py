@@ -409,6 +409,9 @@ def page_data(image, load_raw, geo, side, levels, log):
             r['e'] = ellipses[i]
         rows.append(r)
     log(f'{len(rows)} features on the visible side')
+    from atlas_maria import load_outlines, project_outlines         # the maria's real outlines, where the LROC map has them
+    areas = {r['n'] for r in rows if r['c'] == 'area'}
+    outlines = project_outlines(load_outlines(sorted(f['name'] for f in feats if f['cls'] == 'area'), log), geo, areas)
     from atlas_ephem import capture_time as taken_at, ephemeris, sky_text
     when = taken_at(image)
     sun = None
@@ -419,7 +422,7 @@ def page_data(image, load_raw, geo, side, levels, log):
                 geometry=geo.as_dict(), radius_px=geo.radius_px, km_per_px=geo.km_per_px, R_moon=R_MOON,
                 quality=side.get('quality', {}), gate=(side.get('quality_gate') or {}).get('line'),
                 globe=2 * geo.radius_px > 1.15 * max(W, H),      # a close-up: the Moon is far bigger than the
-                features=rows, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
+                features=rows, outlines=outlines, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
                 defaults=export_defaults())
                 # frame, so there is a real globe to zoom out onto (see Session.disk)
 

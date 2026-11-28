@@ -50,7 +50,8 @@ Pick a result and the viewer flies there and selects it.
 ![A feature card](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer-feature-card.jpg)
 
 Clicking a name selects the feature, outlines it, and opens a card with what the gazetteer knows about
-it: its kind, diameter, position, and where that is in your picture.
+it: its kind, diameter, position, and where that is in your picture. A mare, lake or marsh gets its real
+outline, traced on LROC images (the LROC global mare map, downloaded once, about 9 MB); a crater its rim.
 
 To pick **several** names at once, hold ⌥ (Alt on Windows and Linux) and click them, or ⌥-drag a box
 around an area. `Delete` (or the Hide button) hides them all in one step, which you can undo. `Esc`
@@ -158,7 +159,7 @@ colour, however long you spent in the picker.
 | Lettered craters | The satellite craters: Copernicus A, B, … (follows the Craters switch) |
 | Mountains, rilles, ridges | Montes, Rimae, Dorsa, Rupes, … |
 | Landing sites | Apollo, Luna, Surveyor, Chang'e, … (positions are approximate) |
-| All crater outlines | Normally only the selected crater is outlined; this shows them all |
+| All outlines | Normally only the selected feature is outlined; this shows the rim of every named crater and the outline of every named mare |
 | Lat/lon grid | `G` |
 | My drawings | Everything you drew and measured |
 

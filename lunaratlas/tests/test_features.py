@@ -320,6 +320,14 @@ class Commands(S.TempDir):
         self.assertLess(abs(xs.mean() - 250), 12)                    # and it is round Copernicus, in the middle of the view
         self.assertLess(abs(ys.mean() - 200), 12)
 
+    def test_mare_outlines_go_with_the_crater_outlines(self):
+        import atlas_maria as am
+        if not os.path.exists(am.ZIP) and not os.path.exists(am.CACHE):
+            self.skipTest('the LROC mare map is not in lunaratlas/data')
+        out = os.path.join(self.tmp, 'r.jpg')
+        self.assertIn('mare outlines', self.export('--max-size', '600', '-o', out, '--overwrite', '--rims'))
+        self.assertNotIn('mare outlines', self.export('--max-size', '600', '-o', out, '--overwrite', '--no-rims'))
+
     def test_a_title_in_the_info_block(self):
         with open(ag.sidecar_path(self.img)) as fh:
             d = json.load(fh)

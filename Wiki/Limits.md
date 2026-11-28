@@ -44,14 +44,13 @@ The smooth correction field is fitted on the sunlit terrain and extrapolated ont
 it can be off by up to about 4 pixels. That is why night-side names are hidden by default; `dim` and
 `show` are there when you want them anyway.
 
-## Maria have no real outlines
+## Bays and marshes inside a mare have no outline of their own
 
-Clicking a crater draws its rim, because the gazetteer gives each crater a centre and a diameter, and
-craters are close enough to circular for that to be true.
-
-Maria are not. Mare Imbrium's entry is one centre and a nominal 1145 km diameter, but Imbrium is a
-pear-shaped basin — a circle that size would be plain wrong and would swallow its neighbours. Real mare
-outlines need true boundary polygons, which LunarAtlas does not have. Deferred rather than approximated.
+Clicking a mare, lake or marsh draws its real outline, from the LROC global mare map (Nelson et al. 2014),
+which traces the lava itself. That map draws a bay that is part of a larger mare — Sinus Iridum in Mare
+Imbrium, Sinus Medii, Palus Putredinis — as part of that mare, so those keep a small circle at their centre
+rather than an invented boundary. Rilles and ridges are names at one point, and an elongated crater is drawn as
+the circle the gazetteer's diameter gives.
 
 ## Landing-site positions are approximate
 

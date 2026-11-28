@@ -171,7 +171,8 @@ Precedence: command-line option → environment variable → `.env` → built-in
 ## Credits
 
 Names from the **USGS Gazetteer of Planetary Nomenclature** (IAU). Terrain from the **LROC WAC** 643 nm
-albedo mosaic (NASA/GSFC/Arizona State University) and **LOLA** gridded elevation (NASA/GSFC), lit from
+albedo mosaic (NASA/GSFC/Arizona State University), mare outlines from the **LROC global mare map**
+(Nelson et al. 2014), and **LOLA** gridded elevation (NASA/GSFC), lit from
 where the Sun actually was that night — which is why it works at any phase.
 [Full credits](https://github.com/kvandebeek/lunaratlas/wiki/Credits-and-licences).
 

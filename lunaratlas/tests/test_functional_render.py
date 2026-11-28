@@ -106,6 +106,57 @@ class Primitives(unittest.TestCase):
         self.assertEqual(ar.geodesic_px(g, (0, 0), (560, 490)), (None, None))
 
 
+class MareOutlines(unittest.TestCase):
+    """The maria's real outlines (atlas_maria): the shapefile read without a GIS library, names matched to the gazetteer."""
+
+    @staticmethod
+    def shapefile(rings):
+        """A minimal polygon .shp: one record, the rings given as lists of (lon, lat)."""
+        import struct
+        pts = [p for r in rings for p in r]
+        parts, at = [], 0
+        for r in rings:
+            parts.append(at); at += len(r)
+        rec = struct.pack('<I4d2I', 5, 0, 0, 0, 0, len(rings), len(pts)) + struct.pack(f'<{len(parts)}I', *parts) \
+            + b''.join(struct.pack('<2d', *p) for p in pts)
+        body = struct.pack('>2I', 1, len(rec) // 2) + rec
+        head = struct.pack('>7I', 9994, 0, 0, 0, 0, 0, (100 + len(body)) // 2) + struct.pack('<2I4d4d', 1000, 5, *([0.0] * 8))
+        return head + body
+
+    def test_reading_a_polygon(self):
+        import atlas_maria as am
+        sq = [(-20.0, 30.0), (-10.0, 30.0), (-10.0, 40.0), (-20.0, 40.0), (-20.0, 30.0)]
+        (rings,) = am.read_polygons(self.shapefile([sq]))
+        self.assertEqual(rings[0].tolist(), [list(p) for p in sq])
+
+    def test_names(self):
+        import atlas_maria as am
+        self.assertEqual(am.base_name('Mare Orientale - south'), 'Mare Orientale')
+        self.assertEqual(am.base_name('Lacus Temporis South'), 'Lacus Temporis')
+        self.assertEqual(am.base_name('Lacus Somniorium'), 'Lacus Somniorum', 'a slip in the file, put right')
+        self.assertEqual(am.plain('Chrétien'), am.plain('Chrtien'.replace('Chrt', 'Chret')))
+
+    def test_simplify_keeps_the_shape(self):
+        import atlas_maria as am
+        t = np.linspace(0, 2 * np.pi, 2000)
+        ring = np.stack([10 * np.cos(t), 10 * np.sin(t)], 1)
+        s = am.simplify(ring, 0.05)
+        self.assertLess(len(s), 200)
+        self.assertTrue(np.allclose(s[0], s[-1]), 'still closed')
+        self.assertLess(np.abs(np.hypot(*s.T) - 10).max(), 0.06)
+
+    def test_the_real_map_where_it_is_on_disk(self):
+        import atlas_maria as am
+        if not os.path.exists(am.ZIP):
+            self.skipTest('the LROC mare map is not in lunaratlas/data')
+        with open(am.ZIP, 'rb') as fh:
+            out = am.build(fh.read(), ['Mare Imbrium', 'Lacus Somniorum', 'Mare Cognitum', 'Sinus Iridum', 'Grimaldi'])
+        self.assertTrue({'Mare Imbrium', 'Lacus Somniorum', 'Mare Cognitum'} <= set(out))
+        self.assertNotIn('Grimaldi', out, 'a flooded crater floor is not a mare')
+        lat = np.array([p[0] for r in out['Mare Imbrium'] for p in r]); lon = np.array([p[1] for r in out['Mare Imbrium'] for p in r])
+        self.assertTrue(20 < lat.mean() < 45 and -35 < lon.mean() < 0, 'round where Mare Imbrium is')
+
+
 class ShapeSizes(unittest.TestCase):
     """What a drawing measures on the Moon, along the surface (viewer.js sizeText computes the same)."""
 

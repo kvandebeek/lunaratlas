@@ -10,6 +10,7 @@ missions that mapped the Moon and the people who published the results openly.
 | **Gazetteer of Planetary Nomenclature** | USGS Astrogeology / IAU | Every name, its position, its class and its diameter. 9087 lunar features. |
 | **LROC WAC empirically normalized 643 nm mosaic** | NASA / GSFC / Arizona State University | The albedo map: what the Moon reflects, independent of lighting. |
 | **LOLA gridded elevation, LDEM 16 and 64 px/degree** | NASA / GSFC | The shape of the Moon, lit from where the Sun actually was, which is what your photo is matched against. |
+| **LROC global mare boundaries** | NASA / Arizona State University; Nelson, Koeber, Daud, Robinson, Watters, Banks & Williams (2014), *Mapping lunar maria extents and lobate scarps using LROC image products*, LPSC 45, 2861 | The real outlines of the maria, lakes and marshes. |
 
 Landing-site positions are approximate.
 

@@ -348,6 +348,16 @@
     return out;
   }
 
+  // a mare's real outline (the LROC mare map, atlas_maria), where it has one: image-px runs, cut at the limb
+  const OUTL = A.outlines || {};
+  function drawOutline(f, alpha, width, colour) {
+    const runs = OUTL[f.n]; if (!runs) return false;
+    ctx.strokeStyle = colour || rgba(C.accent, 0.45 * alpha); ctx.lineWidth = width || 1;
+    ctx.beginPath();
+    for (const run of runs) run.forEach(([x, y], i) => { const [sx, sy] = scr(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.stroke();
+    return true;
+  }
   function drawRim(f, alpha, width, colour) {
     const [ex, ey] = scr(f.e[0], f.e[1]);
     ctx.strokeStyle = colour || rgba(C.accent, 0.45 * alpha); ctx.lineWidth = width || 1;
@@ -372,7 +382,7 @@
     let fading = false;
     for (const l of placed) { l.fade = fadeOf(l, now); if (l.fade < 1) fading = true; }
     ctx.save();
-    if (set.rims) for (const l of placed) if (l.f.e && l.D >= 8) drawRim(l.f, l.alpha * l.fade);
+    if (set.rims) for (const l of placed) { if (l.f.e && l.D >= 8) drawRim(l.f, l.alpha * l.fade); else if (l.f.c === 'area') drawOutline(l.f, l.alpha * l.fade); }
     for (const l of placed) if (l.moved && l.f !== (dragLabel && dragLabel.f)) {   // a moved name keeps a thin line to its feature
       const [X, Y] = scr(l.f.x, l.f.y), [x0, y0, x1, y1] = l.box, ex = clamp(X, x0, x1), ey = clamp(Y, y0, y1);
       if (Math.hypot(ex - X, ey - Y) < 6) continue;
@@ -715,6 +725,7 @@
       const f = selected;
       ctx.save(); ctx.shadowColor = C.halo; ctx.shadowBlur = 4 * dpr;
       if (f.e) drawRim(f, 1, 2, C.accent);              // outlines only for the selected crater (unless all are on)
+      else if (drawOutline(f, 1, 2, C.accent)) { /* a mare: its real outline */ }
       else { const [x, y] = scr(f.x, f.y); ctx.strokeStyle = C.accent; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
       ctx.restore();
     }
@@ -723,6 +734,7 @@
       ctx.setLineDash([5, 3]);                // several picked: dashed, the single selection is solid
       for (const f of picks.values()) {
         if (f.e) drawRim(f, 1, 2, PICK);
+        else if (drawOutline(f, 1, 2, PICK)) { /* a mare */ }
         else { const [x, y] = scr(f.x, f.y); ctx.strokeStyle = PICK; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.stroke(); }
       }
       ctx.restore();

@@ -547,6 +547,13 @@ class BrowserJourneys(Journey):
         self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
         self.assertNotIn('title', S.sidecar(self.img).get('edits', {}))
 
+    def test_a_selected_mare_shows_its_real_outline(self):
+        import atlas_maria as am
+        if not os.path.exists(am.ZIP) and not os.path.exists(am.CACHE):
+            self.skipTest('the LROC mare map is not in lunaratlas/data')
+        lines = self.drive('mare')
+        self.assertGreaterEqual(len(lines), 3, '\n'.join(lines))
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)

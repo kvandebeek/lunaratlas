@@ -619,6 +619,26 @@
       key('Escape'); await wait(60);
     },
 
+    // a mare's real outline: clicking its name draws it (from the LROC mare map), not a small circle
+    async mare() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      await Promise.race([document.fonts.ready, wait(5000)]); await wait(300); key('v'); T.render();
+      const outl = window.ATLAS.outlines || {};
+      ok(Object.keys(outl).length > 5, `the page has the maria's outlines (${Object.keys(outl).length})`);
+      const p = T.placed.find((q) => q.f.c === 'area' && outl[q.f.n] && q.x > 150 && q.x < innerWidth - 450 && q.y > 120 && q.y < innerHeight - 150);
+      ok(!!p, 'a mare name with an outline to click');
+      if (!p) return;
+      let n = 0; const P = CanvasRenderingContext2D.prototype, lt0 = P.lineTo;
+      P.lineTo = function () { n++; return lt0.apply(this, arguments); };
+      try {
+        T.render(); const before = n;
+        await click(p.x, p.y); n = 0; T.render();
+        const pts = outl[p.f.n].reduce((a, r) => a + r.length, 0);
+        ok(n - before >= pts - outl[p.f.n].length - 2, `${p.f.n} selected: its outline is drawn (${pts} points)`);
+      } finally { P.lineTo = lt0; }
+      document.getElementById('infoClose').click(); await wait(60);
+    },
+
     // no capture time: the shadow choice is there, but says why it cannot be used
     async noshadow() {
       for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);

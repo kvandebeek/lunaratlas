@@ -75,7 +75,9 @@ jobs:
           from atlas_names import load_features
           from atlas_closeup import lola_path
           Reference()
-          load_features()
+          feats = load_features()
+          from atlas_maria import load_outlines
+          assert load_outlines([f['name'] for f in feats if f['cls'] == 'area']), 'the LROC mare map'
           lola_path(16)
           if os.environ.get('FULL'):
               lola_path(64)

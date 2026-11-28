@@ -11,6 +11,7 @@ IAU feature names on your own lunar images, like LROC QuickMap but with your dat
 | `atlas_ephem.py` | Ephemeris (Meeus) from the SharpCap UTC time: libration, subsolar point, Earth–Moon distance. |
 | `atlas_quality.py` | The quality gate's measures and verdict; limits in `data/quality_thresholds.json`. |
 | `atlas_names.py` | IAU nomenclature (9087 features) and landing sites. |
+| `atlas_maria.py` | The maria's real outlines: the LROC global mare map (Nelson et al. 2014), read without a GIS library, matched to the gazetteer, cached as `data/maria/outlines.json`. |
 | `atlas_meta.py` | The XMP metadata written into every export. |
 | `atlas_render.py` | Label layout and drawing, lat/lon grid, the viewer's drawings, and the info block. |
 | `atlas_view.py`, `viewer/` | `view`: the local browser viewer and editor. |
@@ -133,7 +134,7 @@ A local server on 127.0.0.1 opens the page in the browser.
 - **Tiles** are cached in `~/Library/Caches/LunarAtlas` (Windows `%LOCALAPPDATA%\LunarAtlas\Cache`, Linux
   `~/.cache/lunaratlas`) and rebuilt when the image changes.
 - **Only this machine, and only its own page:** requests with a foreign `Host` (DNS rebinding), another site's `Origin` or `Sec-Fetch-Site` (a script or image include, a frame), or without this run's token are refused; only GET and POST are answered. The token is made at every start; the address the browser is sent to carries it once and it is then kept in an HttpOnly, SameSite=Strict cookie (`lunaratlas.py view --no-open` prints that address, `--open` sends the browser to it and prints none). `LUNARATLAS_TOKEN` sets a token instead (for scripts and tests). Pages get a strict Content-Security-Policy (no inline script, no framing), the page data is JSON that the page fetches (`/data.json`; it does not name your account), and request bodies, uploads and drawings have size limits.
-- **Names** appear by zoom level: craters from 24 px across, one label colour. Crater outlines show for the selected crater only; a switch shows them all.
+- **Names** appear by zoom level: craters from 24 px across, one label colour. Outlines show for the selected feature only (a crater's rim, a mare's real outline from `atlas_maria`); a switch shows them all, and exports draw them with `--rims`.
 - **Search and info:** search, an info card, and a lat/lon grid (G).
 - **Measuring:** km along the great circle. A measurement's editor draws its elevation profile (`GET /profile?a=LAT,LON&b=LAT,LON` → `atlas_closeup.elevation_profile`, the finest LOLA LDEM on disk, memory-mapped, never downloaded there). Circles, ellipses, rectangles and outlines say their size on the Moon (`atlas_render.shape_size`, `viewer.js sizeText`: diameter, width × height, length, and the area of a closed shape, from the drawing as drawn); `showSize` draws it in the viewer and the export. An open outline (Closed unticked) is a path. A measurement marked `shadow` gives the height that casts it (`atlas_render.shadow_height`: h = L tan e − L²/2R, e the Sun's elevation at the end nearer the Sun, from the capture time; the page gets the subsolar point as `sun`).
 - **Your own drawings:** circles, ellipses, rectangles, outlines, arrows, text and pins (`P`: a ring and a dot, label above).

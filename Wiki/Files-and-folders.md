@@ -41,6 +41,7 @@ exports beside it.
 | IAU nomenclature | ≈ 24 MB |
 | LROC WAC 643 nm albedo mosaic | ≈ 88 MB |
 | LOLA elevation, 16 px/degree | ≈ 33 MB |
+| LROC mare boundaries (`maria/`) | ≈ 9 MB |
 | LOLA elevation, 64 px/degree (close-ups only) | ≈ 530 MB |
 | Fonts, quality thresholds | small |
 

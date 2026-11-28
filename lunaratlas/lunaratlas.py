@@ -683,14 +683,15 @@ def cmd_export(a):
                     hidden=edits.get('hidden', ()), overrides=edits.get('labels'), reserved=reserved,
                     colours=_resolve_colours(a.image))
     log(f'{len(labels)} labels placed' + (f" ({len(edits.get('hidden', []))} hidden in the viewer)" if edits.get('hidden') else ''))
+    mare_lines = mare_outline_lines(feats, labels, geo, vw, a.font_scale) if a.rims else []
 
     def mark_up(img):
         draw(img, grid_labels, fonts, a.font_scale, lines=grid_lines)
-        draw(img, labels, fonts, a.font_scale)
+        draw(img, labels, fonts, a.font_scale, lines=mare_lines)
         draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
         return img
     if fmt == 'svg':          # the markings alone, as vector graphics: nothing is drawn into pixels
-        svg = svg_overlay([(grid_labels, grid_lines), (labels, []), (over_labels, over_lines)], ow, oh, fonts, a.font_scale)
+        svg = svg_overlay([(grid_labels, grid_lines), (labels, mare_lines), (over_labels, over_lines)], ow, oh, fonts, a.font_scale)
         def write_svg(tmp):
             with open(tmp, 'w', encoding='utf-8') as fh:
                 fh.write(svg)
@@ -726,6 +727,27 @@ def cmd_export(a):
     write_atomic(out, write)
     write_export_manifest(a.image, out, a, fmt)    # published only now: a crash before this leaves no fresh record
     log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB)')
+
+
+def mare_outline_lines(feats, labels, geo, view, font_scale=1.0):
+    """The real outlines (atlas_maria) of the maria, lakes and marshes whose names are in this export, in output px,
+    drawn as the crater rims are (--rims)."""
+    from atlas_maria import load_outlines, project_outlines
+    from atlas_render import STYLE, view_mapper
+    named = {feats[l['feature']]['name'] for l in labels if feats[l['feature']]['cls'] == 'area'}
+    if not named:
+        return []
+    outl = project_outlines(load_outlines(sorted(f['name'] for f in feats if f['cls'] == 'area'), log), geo, named)
+    to_out, _ = view_mapper(view)
+    lines = []
+    for runs in outl.values():
+        for run in runs:
+            p = np.asarray(run, float)
+            lines.append(dict(pts=np.stack(to_out(p[:, 0], p[:, 1]), 1), colour=STYLE['colours']['rim'],
+                              width=max(1.0, font_scale)))
+    if lines:
+        log(f'{len(outl)} mare outlines')
+    return lines
 
 
 def overlay_rgba(on_black, on_white):
