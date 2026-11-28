@@ -94,6 +94,9 @@ and made dashed. `⌘Z` / `Ctrl+Z` undoes, `⇧⌘Z` redoes.
 included. `⌘C` / `Ctrl+C` copies it, and `⌘V` / `Ctrl+V` pastes the copy where the pointer is, which is the
 quickest way to circle five craters the same way.
 
+**Small moves.** With a drawing open, the arrow keys move it by one screen pixel, or ten with `⇧`. One `⌘Z`
+undoes the whole series of moves.
+
 ## Moving a name out of the way
 
 Drag a name and it moves; a thin dashed line stays, pointing at the feature it belongs to, so the picture

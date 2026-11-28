@@ -1145,6 +1145,14 @@
     if (mod && k === 'd') { e.preventDefault(); if (editing) duplicate(editing); return; }
     if (mod && k === 'c' && editing) { e.preventDefault(); clipboard = copyOf(editing, 0, 0); toast('Copied · ' + (MAC ? '⌘V' : 'Ctrl+V') + ' pastes it at the pointer'); return; }
     if (mod && k === 'v') { e.preventDefault(); paste(); return; }
+    const NUDGE = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+    if (NUDGE[k] && editing && !mod) {           // one screen pixel, ten with Shift; one undo step with the rest of the edit
+      e.preventDefault();
+      const step = (e.shiftKey ? 10 : 1) / view.s;
+      translate(editing, NUDGE[k][0] * step, NUDGE[k][1] * step);
+      placeEditor(); save(); redraw();
+      return;
+    }
     if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
     else if (k === 'enter') closeOutline();
     else if (k === 'f') fit();

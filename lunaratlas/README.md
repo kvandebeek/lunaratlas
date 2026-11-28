@@ -130,6 +130,7 @@ A local server on 127.0.0.1 opens the page in the browser.
 - **Several names at once:** hold Alt (⌥ on a Mac) and click names to add them to a selection or take them out
   again, or Alt-drag a box around an area. Delete (or the Hide button) hides them all in one undo step; Esc clears.
 - **Copies:** Duplicate in a drawing's editor (⌘D) puts a copy beside it; ⌘C and ⌘V paste one at the pointer.
+- **Nudging:** the arrow keys move the open drawing by a screen pixel (Shift: ten), in one undo step with the rest of the edit.
 - **Hidden names:** the Layers panel counts them; its list shows one or all of them again, or flies to one (its card then offers Show label).
 - **Editing:** drag drawings and their square handles; drag a name to move it, and recolour, resize or retext it in its card (`edits.labels[NAME].text`, one line, at most 120 characters); undo and redo with ⌘Z and ⇧⌘Z.
 - **Colours:** every colour row (a name's card, a layer, a drawing) ends with the system colour picker (`<input type="color">`); colours already used in the photo are offered as swatches. Only `#rrggbb` is saved: `atlas_render.clean_hex` drops anything else from a shared sidecar.

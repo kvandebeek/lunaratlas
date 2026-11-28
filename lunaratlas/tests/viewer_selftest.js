@@ -417,6 +417,36 @@
       await wait(300);
       ok(T.edits.shapes.length === n0, 'undo takes the copies and the circle away again');
     },
+
+    // the arrow keys move the open drawing: one screen pixel, ten with Shift, all of it one undo step
+    async nudge() {
+      for (let i = 0; i < 60 && T.placed.length === 0; i++) await wait(200);
+      const n0 = T.edits.shapes.length, cx = innerWidth / 2 - 150, cy = innerHeight / 2;
+      key('r'); await drag(cx, cy, cx + 60, cy + 40); await wait(60);
+      const s = T.edits.shapes[n0];
+      ok(!!s, 'a rectangle to move');
+      if (!s) return;
+      document.getElementById('aLabel').blur();
+      const x0 = s.x0, y0 = s.y0, px = 1 / T.view.s;
+      key('ArrowRight'); key('ArrowRight'); key('ArrowDown', { shiftKey: true }); await wait(30);
+      ok(Math.abs(s.x0 - x0 - 2 * px) < 1e-6 && Math.abs(s.y0 - y0 - 10 * px) < 1e-6, 'two to the right, ten down with Shift');
+      key('ArrowLeft'); key('ArrowUp'); await wait(30);
+      ok(Math.abs(s.x0 - x0 - px) < 1e-6 && Math.abs(s.y0 - y0 - 9 * px) < 1e-6, 'and back by one each way');
+      key('Escape'); await wait(30);
+      const x1 = s.x0, y1 = s.y0;
+      key('v'); const [ex, ey] = [(s.x0 - T.view.x) * T.view.s + innerWidth / 2, ((s.y0 + s.y1) / 2 - T.view.y) * T.view.s + innerHeight / 2];
+      await click(ex, ey);                       // a click on its left edge opens it again
+      ok(!document.getElementById('annot').hidden, 'a click on the rectangle opens it again');
+      key('ArrowRight', { shiftKey: true }); key('ArrowRight', { shiftKey: true }); await wait(30);
+      key('Escape'); await wait(30);
+      ok(Math.abs(s.x0 - x1 - 20 * px) < 1e-6, 'nudged 20 px');
+      key('z', { metaKey: true }); await wait(60);
+      const t = T.edits.shapes[n0];
+      ok(!!t && Math.abs(t.x0 - x1) < 1e-6 && Math.abs(t.y0 - y1) < 1e-6, 'one undo puts back both nudges');
+      key('z', { metaKey: true }); await wait(300);
+      ok(T.edits.shapes.length === n0, 'and the next takes the rectangle away');
+      key('v');
+    },
   };
 
   const only = new URLSearchParams(location.search).get('group');

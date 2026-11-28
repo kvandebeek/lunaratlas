@@ -479,6 +479,10 @@ class BrowserJourneys(Journey):
         self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
                          'the duplicate journey must leave no drawings behind')
 
+    def test_the_arrow_keys_nudge_a_drawing(self):
+        lines = self.drive('nudge')
+        self.assertGreaterEqual(len(lines), 5, '\n'.join(lines))
+
     @S.label_sweep
     def test_no_name_vanishes_at_any_size_zoomed_in_or_out(self):
         lines = self.drive('sizesweep', budget=int(120000 * S.PERF), patience=120)
