@@ -417,6 +417,23 @@ class CaptureTime(S.TempDir, unittest.TestCase):
         t = ae.capture_time(os.path.join(self.tmp, 'mosaic_finished.tif'))
         self.assertEqual(t, datetime(2026, 9, 25, 21, 14, tzinfo=timezone.utc))
 
+    def test_mosaic_layout_with_an_untimed_panel_name_ends(self):
+        # a panel name without a time was looked up as a file in the working folder, where this very layout was
+        # found again and again (RecursionError); a panel's time comes from its name alone
+        panels = {'a': dict(path='panels/2026-09-25-2110_0-Moon.tif'), 'b': dict(path='/data/2026-09-25-2130_0-Moon.tif'),
+                  'c': dict(path='panels/plain.tif')}
+        with open(os.path.join(self.tmp, 'mosaic_layout.json'), 'w') as fh:
+            json.dump(dict(panels=panels), fh)
+        old = os.getcwd()
+        os.chdir(self.tmp)
+        try:
+            self.assertEqual(ae.capture_time('mosaic.tif'), datetime(2026, 9, 25, 21, 30, tzinfo=timezone.utc))
+            with open('mosaic_layout.json', 'w') as fh:
+                json.dump(dict(panels={'c': panels['c']}), fh)
+            self.assertIsNone(ae.capture_time('mosaic.tif'))
+        finally:
+            os.chdir(old)
+
     def test_image_layout_wins_over_folder_layout(self):
         with open(os.path.join(self.tmp, 'mosaic_layout.json'), 'w') as fh:
             json.dump(dict(panels={'a': dict(path='2026-01-01-0000_0-x.tif')}), fh)
