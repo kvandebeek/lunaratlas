@@ -205,7 +205,7 @@ class HandoffPage(S.TempDir):
         self.assertEqual(PureWindowsPath(r'C:\Users\Ann Lee\open#1.html').as_uri(), 'file:///C:/Users/Ann%20Lee/open%231.html')
         self.assertEqual(PureWindowsPath(r'\\nas\home\open.html').as_uri(), 'file://nas/home/open.html')
 
-    @unittest.skipUnless(os.name == 'posix', 'file modes')
+    @unittest.skipUnless(os.name == 'posix', 'modes need POSIX')
     def test_on_linux_it_is_in_the_visible_work_folder_and_private(self):
         """Review LNX-07: a Snap browser cannot read ~/.local; the work folder is visible and left as it is."""
         work = os.path.join(self.tmp, 'Pictures', 'LunarAtlas')
