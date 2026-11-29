@@ -102,7 +102,9 @@ def simplify(ring, tol_deg):
             continue
         seg = p[b] - p[a]
         L = float(np.hypot(*seg))
-        d = (np.abs(np.cross(seg, p[a + 1:b] - p[a])) / L) if L > 0 else np.hypot(*(p[a + 1:b] - p[a]).T)
+        q = p[a + 1:b] - p[a]
+        # the 2-D cross product written out: numpy 2.5 (the locked version) no longer takes 2-D vectors in np.cross
+        d = (np.abs(seg[0] * q[:, 1] - seg[1] * q[:, 0]) / L) if L > 0 else np.hypot(*q.T)
         i = int(np.argmax(d))
         if d[i] > tol_deg:
             keep[a + 1 + i] = True
