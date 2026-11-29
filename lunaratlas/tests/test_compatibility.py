@@ -296,11 +296,21 @@ class Platforms(unittest.TestCase):
                 self.assertEqual(text, t.strftime('%Y-%m-%d %H:%M UTC'), name)
 
     def test_reveal_never_uses_a_shell(self):
-        with mock.patch.object(av.subprocess, 'Popen') as po:
-            av.reveal('/tmp/a; rm -rf ~.tif')
-        args, kw = po.call_args
-        self.assertIsInstance(args[0], list)
-        self.assertNotIn('shell', kw)
+        for platform in ('darwin', 'linux'):
+            with mock.patch.object(av.sys, 'platform', platform), mock.patch.object(av.subprocess, 'Popen') as po:
+                av.reveal('/tmp/a; rm -rf ~.tif')
+            args, kw = po.call_args
+            self.assertIsInstance(args[0], list, platform)
+            self.assertNotIn('shell', kw)
+        # Windows: one line for Explorer itself (its /select needs it, review MW-07), never through a shell, with the
+        # path inside quotes it cannot close
+        with mock.patch.object(av.sys, 'platform', 'win32'), mock.patch.object(av.subprocess, 'Popen') as po, \
+                mock.patch.object(av.os.path, 'normpath', lambda p: p):
+            av.reveal(r'C:\Moon & co\a; b.tif')
+            self.assertEqual(po.call_args[0][0], r'explorer /select,"C:\Moon & co\a; b.tif"')
+            self.assertNotIn('shell', po.call_args[1])
+            av.reveal('C:\\x"; calc; ".tif')
+            self.assertEqual(po.call_args[0][0], ['explorer', os.path.dirname('C:\\x"; calc; ".tif')], 'a " is never put in quotes')
 
     def test_tile_cache_location(self):
         import atlas_paths

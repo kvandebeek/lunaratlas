@@ -661,12 +661,15 @@ def reveal(path):
     whatever xdg-open picks. False when no file manager could be started (a headless box): the export still succeeded.
 
     Explorer gets one command line, not a list: it splits a /select argument at commas, and the list form quotes the
-    whole "/select,PATH" so that a comma in the path broke it (review MW-07). Windows paths cannot contain "."""
+    whole "/select,PATH" so that a comma in the path broke it (review MW-07). Still no shell: without shell=True the
+    line goes to Explorer itself, and the path sits in quotes it cannot leave, since a path with a " in it (which
+    Windows does not allow anyway) only gets its folder opened."""
     try:
         if sys.platform == 'darwin':
             subprocess.Popen(['open', '-R', path])
         elif sys.platform == 'win32':
-            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+            p = os.path.normpath(path)
+            subprocess.Popen(f'explorer /select,"{p}"' if '"' not in p else ['explorer', os.path.dirname(p)])
         else:
             subprocess.Popen(['xdg-open', os.path.dirname(os.path.abspath(path))])
     except OSError:

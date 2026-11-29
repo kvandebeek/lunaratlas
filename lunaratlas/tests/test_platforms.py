@@ -186,7 +186,10 @@ class HandoffPage(S.TempDir):
 
     def test_awkward_folder_names_give_a_url_that_names_the_file(self):
         """Review LNX-02: spaces, # ? % and non-ASCII in a folder name stay part of the path."""
-        for name in ('with space', 'hash#tag', 'what?', '100% moon', 'Mondkrater ü', 'a&b;c'):
+        names = ['with space', 'hash#tag', '100% moon', 'Mondkrater ü', 'a&b;c']
+        if os.name != 'nt':
+            names.append('what?')                # ? cannot be in a Windows file name
+        for name in names:
             with self.subTest(name):
                 folder = os.path.join(self.tmp, name)
                 url = self.page('darwin', folder)

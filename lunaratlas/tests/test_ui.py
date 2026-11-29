@@ -53,9 +53,9 @@ class UI(S.TempDir):
         super().setUp()
         self.folder = os.path.join(self.tmp, 'work')
         os.makedirs(self.folder)
-        self.revealed = []
-        for mod in (atlas_app, atlas_view):
-            p = mock.patch.object(mod, 'reveal', self.revealed.append)
+        self.revealed = []                       # what was shown in the file manager: an export, or the work folder
+        for mod, name in ((atlas_view, 'reveal'), (atlas_app, 'open_folder')):
+            p = mock.patch.object(mod, name, lambda path: self.revealed.append(path) or True)
             p.start()
             self.addCleanup(p.stop)
         self.app = App(self.folder, S.quiet)
