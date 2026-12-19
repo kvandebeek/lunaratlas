@@ -320,6 +320,7 @@ class ViewerServer(unittest.TestCase):
         code2, saved2, _ = v.request('/edits', dict(body))
         self.assertEqual((code1, code2), (200, 200))
         self.assertEqual(saved1, saved2)
+        self.assertEqual(v.request('/edits', dict(body, hidden=['different']))[0], 409)
         self.assertEqual(S.sidecar(img)['edits']['hidden'], ['once'])
 
     def test_bad_requests(self):

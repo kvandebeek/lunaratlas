@@ -232,9 +232,33 @@ def sky_text(t, obs=SITE):
 SHARPCAP = re.compile(r'(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})_(\d)')
 
 
+def handoff(path):
+    """Only trust capture hints bound to these exact rendered pixels."""
+    if not os.path.isfile(path + '.handoff.json'):
+        return None
+    from atlas_geo import image_signature
+    try:
+        with open(path + '.handoff.json', encoding='utf-8') as f:
+            data = json.loads(f.read(65536))
+        if (isinstance(data, dict) and data.get('schema') == 'lunarmosaic.handoff/1'
+                and data.get('file') == os.path.basename(path) and data.get('sha256') == image_signature(path)['sha256']):
+            return data
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
 def capture_time(name):
     """UTC datetime from a SharpCap / WinJUPOS name 'YYYY-MM-DD-HHMM_T-…' (T = tenths of a minute); for a mosaic
     without one, the middle of its panels' times (IMAGE_layout.json or mosaic_layout.json next to it); else None."""
+    name = os.fspath(name)
+    if os.path.exists(name + '.handoff.json'):
+        data = handoff(name)
+        try:
+            when = (data or {}).get('capture_utc')
+            return _sidecar_time(name) or (parse_when(when) if isinstance(when, str) else None)
+        except ValueError:
+            return None
     if not SHARPCAP.search(os.path.basename(name)):
         from atlas_fits import capture_time as fits_time, is_fits
         return _sidecar_time(name) or (fits_time(name) if is_fits(name) else None) or _layout_time(name)
@@ -257,10 +281,12 @@ def _sidecar_time(path):
     """The capture time given with --time (kept in the sidecar's quality block), for a name that does not carry one.
     Resolved through atlas_geo's sidecar identity rules (canonical per-extension file, or a validated legacy one),
     not a bare splitext guess, so this agrees with load_geo()/save_geo() about which sidecar belongs to path."""
-    from atlas_geo import resolve_sidecar                      # local: atlas_geo does not import this module
+    from atlas_geo import image_signature, matches_image, resolve_sidecar                      # local: atlas_geo does not import this module
     try:
         _, d = resolve_sidecar(os.path.abspath(path))
         if d is None or 'problem' in d and set(d) == {'problem'}:
+            return None
+        if 'image_signature' in d and not matches_image(d['image_signature'], image_signature(path)):
             return None
         when = d['quality']['capture_utc']
         return datetime.strptime(when, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc)
@@ -289,7 +315,10 @@ def _layout_time(path):
             continue
         # a panel's time is the one in its name: a bare panel name looked up as a file would be searched in the
         # working folder, and when that folder holds this very layout the lookup never ended
-        times = sorted(t for t in (_name_time(v.get('path', k)) for k, v in panels.items() if isinstance(v, dict)) if t)
+        if not isinstance(panels, dict):
+            continue
+        times = sorted(t for t in (_name_time(v.get('path', k)) for k, v in panels.items()
+                                   if isinstance(v, dict) and isinstance(v.get('path', k), str)) if t)
         if times:
             return times[len(times) // 2]
     return None

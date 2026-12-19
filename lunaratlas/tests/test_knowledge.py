@@ -1110,7 +1110,7 @@ class NewerEditsAreNotOverwritten(S.TempDir):
         for odd in ('lunaratlas.edits/x', 'other/3', 'lunaratlas.edits/0', 3, ['lunaratlas.edits/3']):
             self.assertIsNone(v(dict(schema=odd)), odd)
         self.assertIsNone(self.av.newer_edits(dict(schema='lunaratlas.edits/2')))
-        self.assertIsNone(self.av.newer_edits(dict(schema='something else')), 'a damaged schema is no reason to refuse')
+        self.assertIn('unrecognized', self.av.newer_edits(dict(schema='something else')))
         self.assertIn('newer LunarAtlas', self.av.newer_edits(dict(schema='lunaratlas.edits/3')))
 
     def test_a_newer_record_is_refused_and_left_alone(self):
@@ -1134,9 +1134,10 @@ class NewerEditsAreNotOverwritten(S.TempDir):
         src = located_disk(self.tmp, 'src.tif')
         put_edits(self.img, dict(schema='lunaratlas.edits/3', shapes=[dict(kind='pin', x=5, y=5)]))
         put_edits(src, dict(shapes=[dict(kind='pin', x=500, y=500)]))
-        edits, _ = lunaratlas.carry_edits(src, self.img, ('drawings',), replace=True)
-        with self.assertRaisesRegex(SystemExit, 'moon.tif: these edits were saved by a newer LunarAtlas'):
-            lunaratlas.save_carried(self.img, edits)
+        for a, b in ((src, self.img), (self.img, src)):
+            with self.assertRaisesRegex(SystemExit, 'these edits were saved by a newer LunarAtlas'):
+                lunaratlas.carry_edits(a, b, ('drawings',), replace=True)
+        self.assertEqual(S.sidecar(self.img)['edits']['schema'], 'lunaratlas.edits/3')
 
 
 class CopyEditsLeavesCardsAlone(S.TempDir):

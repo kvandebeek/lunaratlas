@@ -34,9 +34,11 @@ def main():
     # NumPy itself to compile would add needless hours to a release build.
     with tempfile.TemporaryDirectory(prefix='lunaratlas-opencv-wheel-') as wheel_dir, \
          tempfile.TemporaryDirectory(prefix='lunaratlas-opencv-source-') as source_dir:
-        env = dict(os.environ, CMAKE_ARGS=FLAGS, CMAKE_BUILD_PARALLEL_LEVEL=os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL', '4'))
+        constraint = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'opencv-build-constraints.txt')
+        env = dict(os.environ, CMAKE_ARGS=FLAGS, PIP_BUILD_CONSTRAINT=constraint,
+                   CMAKE_BUILD_PARALLEL_LEVEL=os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL', '4'))
         run(sys.executable, '-m', 'pip', 'download', '--no-binary=opencv-python-headless', '--no-cache-dir', '--no-deps',
-            '--dest', source_dir, PACKAGE)
+            '--dest', source_dir, PACKAGE, env=env)
         sources = glob.glob(os.path.join(source_dir, 'opencv_python_headless-*.tar.gz'))
         if len(sources) != 1:
             raise SystemExit(f'expected exactly one OpenCV source archive, found {sources}')

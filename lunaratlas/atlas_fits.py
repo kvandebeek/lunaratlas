@@ -113,5 +113,8 @@ def capture_time(path):
         if isinstance(v, str):
             m = re.match(r'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})', v)
             if m:
-                return datetime(*map(int, m.groups()), tzinfo=timezone.utc)
+                try:
+                    return datetime(*map(int, m.groups()), tzinfo=timezone.utc)
+                except ValueError:
+                    continue
     return None

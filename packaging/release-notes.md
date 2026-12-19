@@ -3,7 +3,15 @@ coordinates, no plate solving, no calibration.
 
 **[Full manual](https://github.com/kvandebeek/lunaratlas/wiki)** · [Your first photo](https://github.com/kvandebeek/lunaratlas/wiki/Your-first-photo) · [Troubleshooting](https://github.com/kvandebeek/lunaratlas/wiki/Troubleshooting)
 
-<!-- Before publishing: add a "## What is new in {VERSION}" section here, in plain language. -->
+## What's new in {VERSION}
+
+- Explore lunar features with **K** and place cited fact cards on your photo. Exports include a sources file when needed.
+- Receive TIFFs from compatible LunarMosaic builds with capture time and image scale when available.
+- Protect edits during photo switches and conflicting saves, preserve changed export files and stop batches during copying.
+- Check manual landmark fits and warn early when a mosaic exceeds processing limits.
+
+**Keep photos with fact cards in LunarAtlas {VERSION} or later.** Earlier releases can erase cards when saving other edits.
+The desktop downloads below contain LunarAtlas only.
 
 ## Which file
 

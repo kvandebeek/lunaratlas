@@ -17,6 +17,7 @@ import copy
 import csv
 import difflib
 import hashlib
+import tempfile
 import json
 import math
 import re
@@ -39,7 +40,7 @@ from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, lo
                        north_up_turn, resize, resolve_sidecar, save_geo, sidecar_path, unresize, write_atomic,
                        write_json_atomic, R_MOON)
 from atlas_meta import embed as embed_metadata  # noqa: E402
-from atlas_paths import IMAGE_EXT, app_version, cv_imread, cv_imwrite, is_export_name  # noqa: E402
+from atlas_paths import IMAGE_EXT, app_version, check_size, check_space, cv_imread, cv_imwrite, default_output, file_lock, image_size, is_export_name, publish_set  # noqa: E402
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
 from atlas_render import (CARD_PANELS, DEFAULT_FONT, LAYER_OF, LAYERS, MAX_OUTPUT_PIXELS, PANEL_RGB, Fonts,  # noqa: E402
@@ -51,15 +52,32 @@ T0 = time.perf_counter()
 
 # every sub-command main() adds a parser for; the single source of truth for what the packaged launcher may run
 # directly (packaging/launcher.py) instead of treating as arguments to `app`
-COMMANDS = ('locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits', 'data', 'align')
+COMMANDS = ('receive', 'locate', 'info', 'find', 'view', 'app', 'export', 'batch', 'copy-edits', 'data', 'align')
 
 
 def log(*a):
     print(f'[{time.perf_counter() - T0:6.1f} s]', *a, flush=True)
 
 
+def preflight(image):
+    try:
+        w, h = image_size(image)
+        check_space(image, w * h, copies=6)
+    except (ValueError, OSError) as exc:
+        raise SystemExit(f'cannot read {image}: {exc}') from None
+
+
+def supported(side):
+    from atlas_view import require_supported
+    try:
+        require_supported(side)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+
+
 def quality_gate(image):
     """Quality measures on the pixels (and the limb, when one is found): (ok, reasons, line, measures)."""
+    preflight(image)
     raw = cv_imread(image, cv2.IMREAD_UNCHANGED)
     if raw is None:
         raise SystemExit(f'cannot read {image}')
@@ -104,6 +122,8 @@ def geometry(image, relocate=False, force=False, gate=True, when=None, setup=Non
                 raise SystemExit('not annotated: the quality gate refused this image (use --force to annotate anyway)')
         return geo
     if d is not None:
+        if 'unsupported schema' in str(d.get('problem')):
+            raise SystemExit(d['problem'])
         log(f"{d['problem']}: locating again")
     ok, reasons, line, qm = quality_gate(image)
     log(line)
@@ -140,6 +160,13 @@ def geometry(image, relocate=False, force=False, gate=True, when=None, setup=Non
             if optics is None:
                 raise SystemExit(f'no setup {setup} in the equipment (Settings)')
             optics['text'] = eq.text(optics)
+        elif not any_scale and os.path.exists(image + '.handoff.json'):
+            from atlas_ephem import handoff
+            scale = (handoff(image) or {}).get('arcsec_per_pixel')
+            if type(scale) in (float, int) and 0.0001 < scale < 100:
+                optics = dict(text=f'Mosaic ({scale:.4f}″/px)', focal_mm=206.265, pixel_um=scale)
+            else:
+                any_scale = True
         elif ask and not any_scale and not eq.setups():
             raise SystemExit(f'{eq.NEED}: {e}, and no telescope or camera is known yet')
         log(f'{e}: searching the image as a close-up')
@@ -148,6 +175,12 @@ def geometry(image, relocate=False, force=False, gate=True, when=None, setup=Non
         except SystemExit as e2:
             hint = f' The quality gate found: {"; ".join(reasons)}.' if reasons else ''
             raise SystemExit(f'{e2}{hint}') from None
+    if os.path.exists(image + '.handoff.json'):
+        from atlas_ephem import handoff
+        data = handoff(image) or {}
+        if stamp := (when or _when(image)):
+            q['capture_utc'] = stamp.strftime('%Y-%m-%d %H:%M:%S')
+        q['mosaic'] = {k: data[k] for k in ('revision', 'arcsec_per_pixel', 'capture_start', 'capture_end', 'time_source') if k in data}
     keep = {k: v for k, v in qm.items() if k != 'profile'}
     p = save_geo(image, geo, q, q.pop('width'), q.pop('height'),
                  quality_gate=dict(ok=ok, forced=bool(force and not ok), reasons=reasons, line=line, measures=keep,
@@ -323,7 +356,7 @@ def cmd_info(a):
     print(f"  lunar north is rotated {turn} from up, {'mirrored' if der['mirrored'] else 'not mirrored'}")
     print(f"  libration: latitude {der['libration_lat']:+.2f}°, longitude {der['libration_lon']:+.2f}°")
     if all(k in q for k in ('matches', 'rms_px', 'correction_degree', 'seconds')):
-        print(f"  {q['matches']} terrain matches, {q['rms_px']} px rms ({q['rms_px'] * der['km_per_px']:.2f} km), "
+        print(f"  {q['matches']} {'manual landmarks' if q.get('manual') else 'terrain matches'}, {q['rms_px']} px rms ({q['rms_px'] * der['km_per_px']:.2f} km), "
               f"correction degree {q['correction_degree']}, located in {q['seconds']} s")
     g = d.get('quality_gate')
     if isinstance(g, dict) and 'line' in g:
@@ -470,7 +503,15 @@ def _export_fingerprint(image, side, options):
         src_sig = image_signature(image)
     except OSError:
         src_sig = None
-    payload = dict(version=EXPORT_MANIFEST_VERSION,
+    import atlas_names, atlas_maria, atlas_equipment
+    extra = {}
+    for path in (atlas_names.GAZ_JSON, atlas_names.GAZ_DBF, atlas_maria.CACHE,
+                 os.path.splitext(image)[0] + '_layout.json', image + '.handoff.json',
+                 os.path.join(os.path.dirname(image), 'mosaic_layout.json'),
+                 os.path.join(os.path.dirname(image), 'lunaratlas_optics.json')):
+        if os.path.isfile(path):
+            extra[os.path.basename(path)] = image_signature(path)
+    payload = dict(version=EXPORT_MANIFEST_VERSION, inputs=extra, site=atlas_equipment.site(),
                    source=os.path.abspath(image), source_signature=src_sig,
                    sidecar=json.dumps(side, sort_keys=True, default=str) if isinstance(side, dict) else None,
                    options=options)
@@ -518,6 +559,7 @@ def export_is_current(image, out, a, fmt):
         except OSError:
             return False
     _, side = load_geo(image)
+    supported(side)
     want = _export_fingerprint(image, side, _effective_export_options(a, fmt, image))
     return m.get('fingerprint') == want
 
@@ -526,18 +568,39 @@ def write_export_manifest(image, out, a, fmt, sources=None):
     """Published only after out has been written successfully (the caller does this last): a crash between
     writing the image and this call leaves no manifest, so the next run regenerates rather than trusting a
     possibly-incomplete publish as current."""
-    _, side = load_geo(image)
-    fp = _export_fingerprint(image, side, _effective_export_options(a, fmt, image))
+    d = dict(version=EXPORT_MANIFEST_VERSION, source=os.path.abspath(image), output_signature=image_signature(out),
+             fingerprint=a.render_fingerprint, sources=sources)
+    write_json_atomic(_export_manifest_path(out), d, indent=1)
+
+
+def publish_export(a, fmt, out, cards, write):
+    # Stage beside the destination so commit is a rename even on an external volume.
     try:
-        out_sig = image_signature(out)
-    except OSError:
-        return                                      # the output vanished right after being written: no manifest
-    d = dict(version=EXPORT_MANIFEST_VERSION, source=os.path.abspath(image), output_signature=out_sig,
-             fingerprint=fp, sources=sources)      # the *_sources.json of its fact cards (written first), or None
-    try:
-        write_json_atomic(_export_manifest_path(out), d, indent=1)
-    except SystemExit:
-        pass                                         # a manifest that cannot be written only costs a fast-skip
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(out)), prefix='.atlas-') as folder:
+            temp = os.path.join(folder, os.path.basename(out))
+            write_atomic(temp, write)
+            sources = write_sources(a.image, temp, cards)
+            write_export_manifest(a.image, temp, a, fmt, sources)
+            output_lock = os.path.join(os.path.dirname(out), '.' + os.path.basename(out))
+            with file_lock(output_lock), file_lock(sidecar_path(a.image)):
+                if output_plan(a) != (fmt, out):
+                    raise SystemExit('Output path changed during the export. Try again.')
+                _, side = load_geo(a.image)
+                if _export_fingerprint(a.image, side, _effective_export_options(a, fmt, a.image)) != a.render_fingerprint:
+                    raise SystemExit('The photo, edits or reference data changed during export. Try again.')
+                old = sources_path(out)
+                if os.path.lexists(old):
+                    try:
+                        with open(old, encoding='utf-8') as f:
+                            owned = json.load(f).get('schema') == SOURCES_SCHEMA
+                    except (OSError, ValueError, AttributeError):
+                        owned = False
+                    if not owned:
+                        raise SystemExit(f'Unrelated file at {old}. Choose a different output name.')
+                publish_set([(temp, out), (sources_path(temp) if sources else None, old),
+                             (_export_manifest_path(temp), _export_manifest_path(out))])
+    except OSError as exc:
+        raise SystemExit(f'cannot write {out}: {exc}') from None
 
 
 def output_plan(a):
@@ -558,29 +621,20 @@ def output_plan(a):
         tag += '_overlay'
     out = a.output
     if out is None:
-        # a same-stem sibling (moon.tif vs moon.jpg) must not share a default output name (bugs-overview BUG-05's
-        # output-collision note): the full basename, extension included, disambiguates them; an unambiguous
-        # image keeps the familiar short default name
-        folder = os.path.dirname(os.path.abspath(a.image)) or '.'
-        own_stem = os.path.splitext(os.path.basename(a.image))[0].lower()
-        try:
-            ambiguous = any(os.path.splitext(n)[0].lower() == own_stem and
-                            os.path.splitext(n)[1].lower() in IMAGE_EXT and
-                            os.path.abspath(os.path.join(folder, n)) != os.path.abspath(a.image)
-                            for n in os.listdir(folder))
-        except OSError:
-            ambiguous = False
-        name_base = os.path.basename(a.image) if ambiguous else os.path.splitext(os.path.basename(a.image))[0]
-        out = os.path.join(folder, f"{name_base}_atlas{tag}{EXTENSIONS[fmt][0]}")
+        if getattr(a, 'region', None):
+            x, y, w, h = parse_ints(a.region, 4, '--region x,y,w,h')
+            tag = f'_region_{x}_{y}_{w}x{h}' + tag
+        out = default_output(os.path.abspath(a.image), tag + EXTENSIONS[fmt][0])
     if not os.path.isdir(os.path.dirname(os.path.abspath(out))):
         raise SystemExit(f'output folder {os.path.dirname(os.path.abspath(out))} does not exist')
     for keep in (a.image, sidecar_path(a.image), resolve_sidecar(a.image)[0]):   # a legacy sidecar too
         if os.path.exists(out) and os.path.exists(keep) and os.path.samefile(out, keep):
             raise SystemExit(f'refusing to overwrite {keep}: choose another -o')
-    if a.output and os.path.lexists(out) and not getattr(a, 'overwrite', False):
+    managed = not a.output or getattr(a, 'managed_output', False)
+    if not managed and os.path.lexists(out) and not getattr(a, 'overwrite', False):
         raise SystemExit(f'{out} already exists: choose another -o, or add --overwrite to replace it '
                          '(the default name IMAGE_atlas….ext is replaced without asking)')
-    if a.output is None and os.path.lexists(out):
+    if managed and os.path.lexists(out):
         # the default name is replaced without asking, EXCEPT when it is actually owned by a different source
         # (an export from before default names were disambiguated, or two images that still collide by chance):
         # overwriting that one would destroy another photo's export, not refresh this one's own
@@ -588,6 +642,15 @@ def output_plan(a):
         if owner is not None and os.path.abspath(owner) != os.path.abspath(a.image):
             raise SystemExit(f'{out} already exists and belongs to a different source image ({owner}); '
                              'choose -o to pick another name')
+        try:
+            with open(_export_manifest_path(out)) as f:
+                record = json.load(f)
+            sig = record.get('output_signature')
+            ours = owner is not None and isinstance(sig, dict) and sig.get('sha256') == image_signature(out)['sha256']
+        except (OSError, ValueError, AttributeError):
+            ours = False
+        if not ours:
+            raise SystemExit(f'{out} is unowned or has changed. Choose another name with -o or explicitly use --overwrite.')
     return fmt, out
 
 
@@ -729,6 +792,12 @@ def clear_of_info(cards, box, ow, oh, gap):
         if p.x >= bx1 or p.x + W <= bx0 or p.y >= by1 or p.y + H <= by0:
             continue
         ways = [(x, y) for x, y in ((p.x, by0 - gap - H), (bx1 + gap, p.y)) if x >= 0 and y >= 0 and x + W <= ow and y + H <= oh]
+        def free(pos):
+            x, y = pos
+            return all(j == i or x + W <= q.x or y + H <= q.y or
+                       q.x + q.layout['W'] <= x or q.y + q.layout['H'] <= y
+                       for j, q in enumerate(cards['photo']))
+        ways = list(filter(free, ways))
         if ways:
             x, y = min(ways, key=lambda w: abs(w[0] - p.x) + abs(w[1] - p.y))
             cards['photo'][i] = p._replace(x=x, y=y)
@@ -808,6 +877,10 @@ def write_sources(image, out, cards):
 def refuse_too_large(P):
     """SystemExit when the whole output (photo and card panel, plan_panel's W x H) is over MAX_OUTPUT_PIXELS: checked by
     the export before it allocates anything, and by export_plan, so the dialog says so instead of showing a size."""
+    try:
+        check_size(P['W'], P['H'])
+    except ValueError as exc:
+        raise SystemExit(f'the export would be too large: {exc}') from None
     if P['W'] * P['H'] > MAX_OUTPUT_PIXELS:
         raise SystemExit(f"the export would be {P['W']} x {P['H']} px{' with its fact cards' if P['side'] else ''}, more "
                          'than this computer is allowed to make in one go: choose a smaller scale or a smaller view')
@@ -833,6 +906,7 @@ def export_plan(a):
         raise SystemExit(f'{os.path.basename(a.image)} is not positioned')
     W, H = int(side['width']), int(side['height'])
     turn = None
+    supported(side)
     if a.north_up:
         geo, turn, W, H = north_up_turn(geo, W, H)
     region = export_region(a, geo, W, H, lambda: project(load_features(lambda *x: None, sites=True), geo))
@@ -888,10 +962,22 @@ def cmd_export(a):
     if (a.around or a.region) and (sw < 1 or sh < 1):
         raise SystemExit('the view width and height must be at least 1 px')
 
+    preflight(a.image)
+    initial = image_signature(a.image)
+    geo = geometry(a.image, force=a.force, when=when_of(a))
+    current_geo, side = load_geo(a.image)
+    if current_geo is None or initial != image_signature(a.image):
+        raise SystemExit('The source changed during positioning. Reopen the photo.')
+    supported(side)
+    geo = current_geo
+    catalogue = load_features(log, sites=True)
+    if a.rims:
+        import atlas_maria
+        atlas_maria.load_outlines([f['name'] for f in catalogue if f['cls'] == 'area'], log)
+    a.render_fingerprint = _export_fingerprint(a.image, side, _effective_export_options(a, fmt, a.image))
     raw = cv_imread(a.image, cv2.IMREAD_UNCHANGED)
     if raw is None:
         raise SystemExit(f'cannot read {a.image}')
-    geo = geometry(a.image, force=a.force, when=when_of(a))
     if raw.ndim == 3:                     # a mono photo (the usual lunar capture) stays 2-D as long as possible:
         raw = raw[..., :3]               # light_levels and north_up both take either; only what draw() marks up
                                           # (the cropped, resized output) is ever turned into three channels
@@ -901,13 +987,20 @@ def cmd_export(a):
         raw = (np.clip(np.nan_to_num(f32) * (65535.0 if top <= 1.5 else 1.0), 0, 65535) + 0.5).astype(np.uint16)
         log(f'{kind} input converted to 16-bit ({"0–1" if top <= 1.5 else "0–65535"} scale)')
     H, W = raw.shape[:2]
-    feats = project(load_features(log, sites=True), geo)      # all features can be looked up; layers filter labels
+    feats = project(catalogue, geo)      # all features can be looked up; layers filter labels
     light = light_levels(raw, geo, feats, [(f['x'], f['y']) for f in feats])   # night side, from the whole image
     quality = (load_geo(a.image)[1] or {}).get('quality')
     if isinstance(quality, dict) and quality.get('closeup'):
         # a close-up has no sky to compare brightness with: the Sun's elevation from the capture time decides
         light = sun_elevation_light(a.image, feats)
     turn, old_geo, old_feats = None, None, None
+    if a.north_up:
+        _, _, rw, rh = north_up_turn(geo, W, H)
+        try:
+            check_size(rw, rh)
+            check_space(out, rw * rh, copies=5)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
     if a.north_up:                                             # after the night side is known: the corners are black
         old_geo, old_feats = geo, feats                        # kept for transform_edits' moved-label anchors below
         raw, geo, turn = north_up(raw, geo)
@@ -933,6 +1026,10 @@ def cmd_export(a):
             + (f" ({P['note']})" if P['note'] else ''))
     refuse_too_large(P)
 
+    try:
+        check_space(out, P['W'] * P['H'], copies=10 if a.overlay else 6, output=True)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     vw = (x0, y0, (ow / sw, oh / sh), ow, oh)
     families = {a.font: fonts}
     if turn is not None:
@@ -1010,8 +1107,7 @@ def cmd_export(a):
         def write_svg(tmp):
             with open(tmp, 'w', encoding='utf-8') as fh:
                 fh.write(svg)
-        write_atomic(out, write_svg)
-        write_export_manifest(a.image, out, a, fmt, write_sources(a.image, out, cards))
+        publish_export(a, fmt, out, cards, write_svg)
         log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB, vector: the markings to lay over the photo)')
         return
     if a.overlay:             # the markings alone: drawn over black and over white, the difference is their alpha
@@ -1048,9 +1144,12 @@ def cmd_export(a):
             raise OSError('the image encoder refused it')
         if not embed_metadata(tmp, meta):            # an unusual file (a BigTIFF) is written without it, never refused
             log('metadata: not added to this kind of file')
-    write_atomic(out, write)
-    sources = write_sources(a.image, out, cards)   # before the manifest, which records it
-    write_export_manifest(a.image, out, a, fmt, sources)    # published only now: a crash before this leaves no fresh record
+    meta['sources_file'] = os.path.basename(sources_path(out))
+    if fmt == 'jpg' and meta['facts']:
+        from atlas_meta import xmp_packet
+        if len(xmp_packet(meta)) > 65504:
+            log('JPEG metadata limit reached. Full citations are in ' + meta['sources_file'])
+    publish_export(a, fmt, out, cards, write)
     log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB)')
 
 
@@ -1194,7 +1293,10 @@ def carry_edits(src_image, dst_image, what=CARRY, replace=False):
         if g is None:
             raise SystemExit(f'{os.path.basename(img)} is not positioned yet: locate it first'
                              + (f" ({d['problem']})" if isinstance(d, dict) and d.get('problem') else ''))
-    from atlas_view import clean_edits
+    from atlas_view import clean_edits, edits_rev, tile_version
+    supported(src_side)
+    supported(dst_side)
+    base = edits_rev(dst_side), tile_version(dst_image)
     src = clean_edits((src_side or {}).get('edits'))
     own = clean_edits((dst_side or {}).get('edits'))
     out = {} if replace else own
@@ -1226,6 +1328,7 @@ def carry_edits(src_image, dst_image, what=CARRY, replace=False):
         if src.get('title'):
             out['title'] = src['title']
         report.append('the look' + (' and the title' if src.get('title') else ''))
+    out['_base'] = base
     return out, report
 
 
@@ -1233,14 +1336,19 @@ def save_carried(dst_image, edits):
     """Write carried edits into the destination's sidecar, as the viewer writes its own; not when they are what it
     already has, so a batch run again leaves a current export current (--skip-existing)."""
     import threading
-    from atlas_view import NewerEdits, clean_edits, write_edits
-    old = (load_geo(dst_image)[1] or {}).get('edits')
+    from atlas_view import clean_edits, write_edits
+    destination = load_geo(dst_image)[1] or {}
+    supported(destination)
+    supported({'edits': edits})
+    old = destination.get('edits')
     same = lambda e: {k: v for k, v in clean_edits(e).items() if k != 'saved'}         # noqa: E731
     if isinstance(old, dict) and same(old) == same(edits):
         return False
     try:
-        write_edits(dst_image, edits, threading.Lock())
-    except NewerEdits as e:
+        base, sid = edits.get('_base', (None, None))
+        if not write_edits(dst_image, edits, threading.Lock(), base=base, sid=sid)[0]:
+            raise SystemExit('Destination changed while copying edits. Review and retry.')
+    except ValueError as e:
         raise SystemExit(f'{os.path.basename(dst_image)}: {e}') from None
     return True
 
@@ -1294,7 +1402,7 @@ def align_photo(image, landmarks, when=None):
     try:
         geo, res, rms = fit_landmarks([(x, y) for _, x, y in landmarks], [(f['lat'], f['lon']) for f, _, _ in landmarks],
                                       sub['sub_obs_lat'] if sub else None, sub['sub_obs_lon'] if sub else None)
-    except ValueError as e:
+    except (ValueError, np.linalg.LinAlgError) as e:
         raise SystemExit(str(e)) from None
     return geo, res, rms, t
 
@@ -1318,7 +1426,7 @@ def cmd_align(a):
     feats = load_features(log, sites=True)
     marks = parse_landmarks(a.landmarks, feats)
     geo, res, rms, t = align_photo(a.image, marks, when_of(a))
-    log(f"seen from {geo.lat0:+.2f}° {geo.lon0:+.2f}° ({'the capture time' if t else 'searched: no capture time'}), "
+    log(f"seen from {geo.lat0:+.2f}° {geo.lon0:+.2f}° ({'the capture time' if t else 'assumed zero tilt' if len(marks) == 3 else 'searched: no capture time'}), "
         f"north {geo.north_angle:.1f}° from up, {'mirrored' if geo.mirrored else 'not mirrored'}, disk {2 * geo.radius_px:.0f} px across")
     for (f, x, y), r in zip(marks, res):
         print(f"  {f['name']:<28} x {x:8.1f}  y {y:8.1f}   off by {r:6.2f} px ({r * geo.km_per_px:.2f} km)")
@@ -1453,6 +1561,17 @@ def cmd_view(a):
 
 
 
+def cmd_receive(a):
+    from atlas_app import receive
+    try:
+        result = receive(a.image, a.request)
+    except (ValueError, OSError, RuntimeError) as exc:
+        result = dict(status='failed', error=str(exc))
+    print(json.dumps(result), flush=True)
+    if result.get('status') not in ('supported', 'accepted', 'ready', 'needs_input'):
+        raise SystemExit(1)
+
+
 def cmd_app(a):
     from atlas_app import run
     run(port=a.port, open_browser=a.open, folder=a.folder, log=log, window=a.window, idle=a.idle_exit,
@@ -1507,6 +1626,7 @@ def add_export_options(s, output=True):
                                    '"" for none)')
     s.add_argument('--quality', type=int, default=ts.get('LUNARATLAS_JPEG_QUALITY', 92, int), help='JPEG quality')
     s.add_argument('--force', action='store_true', help='annotate even if the quality gate refuses the image')
+    s.add_argument('--managed-output', action='store_true', help=argparse.SUPPRESS)
     s.add_argument('--overwrite', action='store_true', help='with -o: replace the file if it already exists (the default name is always replaced)')
     s.add_argument('--overlay', action='store_true', help='only the names, drawings, grid and info block, on a transparent '
                                                         'background (PNG or TIFF, 16-bit with alpha): the same size as '
@@ -1530,6 +1650,10 @@ def main(argv=None):
     # with an error (exit 2), one that answers also knows `app --ingest`
     p.add_argument('--version', action='version', version=f"LunarAtlas {app_version() or 'checkout'}")
     sub = p.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('receive', help='receive an immutable LunarMosaic image or report supported handoff formats')
+    s.add_argument('image', nargs='?')
+    s.add_argument('--request', help='unique delivery ID')
+    s.set_defaults(fn=cmd_receive)
     s = sub.add_parser('locate', help='position the image on the Moon (saves IMAGE.atlas.json)')
     s.add_argument('image')
     s.add_argument('--force', action='store_true', help='locate and annotate even if the quality gate refuses the image')

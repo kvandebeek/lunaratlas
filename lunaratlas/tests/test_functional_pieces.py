@@ -179,7 +179,7 @@ class ExportOptions(S.TempDir, unittest.TestCase):
         # to whatever the environment's own CLI defaults happen to be for the same-named flags
         self.assertEqual(self.args(), ['export', self.IMG, '--format', 'tiff', '--max-size', '100000', '--layers', 'none',
                                        '--no-lettered', '--no-landing', '--rims', '--grid', '--drawings', '--info',
-                                       '--night', 'hide', '--knowledge-cards', '--card-panel', 'auto', '--overwrite', '-o',
+                                       '--night', 'hide', '--knowledge-cards', '--card-panel', 'auto', '--managed-output', '-o',
                                    '/x/moon_atlas.tif'])
         self.assertEqual(self.args(format='png')[-1], '/x/moon_atlas.png')
         self.assertEqual(self.args(format='jpg')[-1], '/x/moon_atlas.jpg')
@@ -201,7 +201,7 @@ class ExportOptions(S.TempDir, unittest.TestCase):
     def test_the_current_view_becomes_a_region(self):
         a = self.args(region='view', box=[10, 20, 300, 400])
         self.assertEqual(a[a.index('--region') + 1], '10,20,300,400')
-        self.assertTrue(self.out(region='view', box=[10, 20, 300, 400]).endswith('_region_10_20.tif'))
+        self.assertTrue(self.out(region='view', box=[10, 20, 300, 400]).endswith('_region_10_20_300x400.tif'))
 
     def test_a_named_feature_becomes_an_around(self):
         a = self.args(region='feature', name='Tycho', size=[500, 400])

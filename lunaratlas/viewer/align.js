@@ -71,7 +71,7 @@
     $('#empty').hidden = marks.length > 0;
   }
   const named = () => marks.filter((m) => known.has(m.name.trim()));
-  function schedule() { clearTimeout(fitT); fitT = setTimeout(refit, 350); }
+  function schedule() { seq++; fit = null; $('#use').disabled = true; clearTimeout(fitT); fitT = setTimeout(refit, 350); }
   async function refit() {
     const ms = named();
     if (ms.length < 3 || ms.length !== marks.length) {
@@ -89,7 +89,7 @@
     const f = $('#fit'); f.hidden = false; f.className = 'fit ' + (j.ok ? 'good' : 'bad');
     f.innerHTML = `They agree within <b>${j.rms.toFixed(1)} px</b> rms (${j.rms_km.toFixed(1)} km)` +
       (j.ok ? ', which is close enough to keep.' : `: more than ${j.limit.toFixed(1)} px. Look for a landmark in the wrong place or with the wrong name.`) +
-      `<br><span class="hint">North ${j.north.toFixed(0)}° from up${j.mirrored ? ', mirrored' : ''}; ${j.time ? 'tilt from the capture time' : `tilt ${j.libration[0]}°, ${j.libration[1]}° worked out`}.</span>`;
+      `<br><span class="hint">North ${j.north.toFixed(0)}° from up${j.mirrored ? ', mirrored' : ''}; ${j.time ? 'tilt from the capture time' : ms.length === 3 ? 'tilt assumed zero (add a fourth landmark to measure it)' : `tilt ${j.libration[0]}°, ${j.libration[1]}° worked out`}.</span>`;
     $('#use').disabled = false; $('#use').textContent = j.ok ? 'Use this fit' : 'Use it anyway';
     $('#msg').textContent = 'Check that the amber circles sit on their craters before you use it.';
     renderList(); draw();

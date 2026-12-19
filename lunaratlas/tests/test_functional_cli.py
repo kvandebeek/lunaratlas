@@ -93,7 +93,7 @@ class OutputPlan(S.TempDir, unittest.TestCase):
         with open(out, 'wb') as fh:
             fh.write(b'an old export of this same image')
         with open(out + '.export.json', 'w') as fh:
-            json.dump(dict(source=os.path.abspath(self.img)), fh)
+            json.dump(dict(source=os.path.abspath(self.img), output_signature=ag.image_signature(out)), fh)
         self.assertEqual(ma.output_plan(ns(self.img))[1], out)        # no refusal
 
     def test_never_the_sidecar(self):
@@ -614,7 +614,7 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--font-scale') + 1], '0.3')
         self.assertEqual(cmd[cmd.index('--night') + 1], 'dim')
         self.assertEqual(cmd[cmd.index('--font') + 1], 'Source Sans 3')
-        self.assertTrue(out.endswith('moon_atlas_region_10_21.jpg'))
+        self.assertTrue(out.endswith('moon_atlas_region_10_21_300x1.jpg'))
 
     def test_export_command_overlay(self):
         img = os.path.join(self.tmp, 'moon.tif')

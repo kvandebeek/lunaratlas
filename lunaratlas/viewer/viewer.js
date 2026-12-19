@@ -99,7 +99,11 @@
   function doUndo() { if (nudgeT) endNudge(); if (!undo.length) { toast('Nothing to undo'); return; } closeEditor(true); redo.push(snap()); restore(undo.pop()); if (selected) select(selected); toast('Undone'); }
   function doRedo() { if (!redo.length) { toast('Nothing to redo'); return; } closeEditor(true); undo.push(snap()); restore(redo.pop()); if (selected) select(selected); toast('Redone'); }
   let saveT = null, dirty = false, inflight = 0, chain = Promise.resolve();
-  let rev = Date.now();                       // every save is numbered (later than any earlier page's): the server drops a late one
+  let loaded = false, conflict = false, rev = 0;
+  document.querySelector('body').inert = true;
+  const sidQuery = '?sid=' + encodeURIComponent(A.tiles_v);
+  const editURL = '/edits' + sidQuery;
+  let loadError = false;                       // every save is numbered (later than any earlier page's): the server drops a late one
   let sessionGone = false;                    // this image is no longer the one open on the server (another tab, or
                                               // the launcher, replaced or closed it): saving is stopped for good
   let newerEdits = '';                        // the sidecar's edits are from a newer LunarAtlas: shown, never saved over
@@ -107,19 +111,24 @@
     E.hidden = [...hiddenSet];
     E.style = { font: set.font, minPx: set.minPx, fs: set.fs, night: set.night, grid: set.grid, rims: set.rims,
                 layers: LAYERS5.filter((l) => set[l]), colours: set.colours };
-    return JSON.stringify({ ...E, rev: ++rev, sid: A.tiles_v });
+    return JSON.stringify({ ...E, base: rev, rev: rev + 1, sid: A.tiles_v });
   }
   function clearPending() { try { localStorage.removeItem(PENDING); } catch { /* no storage */ } }
   // One save after the other, each with the edits as they are when it starts. Rejects when the edits could not be saved.
   function post() {
     const send = () => {
-      if (sessionGone) return Promise.resolve();      // stop for good: nothing left to save this image with
+      if (sessionGone || conflict) throw new Error('Reopen the image before saving');      // stop for good: nothing left to save this image with
+      if (!dirty) return;
       dirty = false; inflight++;
       const sentCards = E.knowledge_cards.map((c) => c.id);
       return fetch('/edits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body() })
-        .finally(() => { inflight--; })
         .then(async (r) => {
-          if (r.ok) { $('#saveState').textContent = 'saved'; clearPending(); cardsSaved(sentCards, await r.json().catch(() => null)); return; }
+          if (r.ok) {
+            const saved = await r.json();
+            if (!Number.isSafeInteger(saved.rev)) throw new Error('Missing save confirmation');
+            rev = saved.rev;
+            $('#saveState').textContent = 'saved'; clearPending(); cardsSaved(sentCards, saved); return;
+          }
           const j = await r.json().catch(() => ({}));
           if (r.status === 409 && j.newer) {          // a newer LunarAtlas saved these edits: stop, keep them intact
             stopForNewer(typeof j.error === 'string' ? j.error : 'these edits were saved by a newer LunarAtlas');
@@ -136,28 +145,20 @@
             dirty = true;
             const e = new Error('session gone'); e.handled = true; throw e;
           }
-          if (r.status === 409) {                     // this request was superseded by a higher revision
-            if (typeof j.rev === 'number' && j.rev > rev) {
-              // a genuinely later write, from another tab on this same image: say so, and catch our own
-              // revision counter up so the next edit is accepted instead of being rejected forever
-              rev = j.rev;
-              $('#saveState').textContent = 'not saved — edited in another window just now';
-              toast('This image was edited in another window: your last change was not saved');
-              dirty = true;              // rejects: see the comment on the 'gone' branch just above
-              const e = new Error('conflict'); e.handled = true; throw e;
-            }
-            $('#saveState').textContent = 'saved';     // our own later request already landed this content
-            clearPending();
-            return;
-          }
-          throw new Error(r.status);
+          if (r.status === 409) {
+            conflict = true;
+            try { localStorage.setItem(PENDING + '.conflict.' + Date.now(), body()); } catch {}
+            $('#saveState').textContent = 'Not saved. Another window edited this image. Reload to review its changes.';
+          } else $('#saveState').textContent = 'Not saved. ' + (j.error || r.statusText);
+          throw Object.assign(new Error('Save refused'), { handled: true });
         })
         .catch((e) => {
           dirty = true;
           if (!e.handled) $('#saveState').textContent = 'not saved — is lunaratlas view still running?';
           throw e;
-        });
+        }).finally(() => { inflight--; });
     };
+    if (!loaded || conflict || sessionGone) return Promise.reject(new Error('Cannot save until edits are loaded and current'));
     if (newerEdits) return Promise.reject(Object.assign(new Error('newer edits'), { handled: true }));
     const p = chain.then(send, send);
     chain = p.catch(() => {});
@@ -175,7 +176,7 @@
     if (newerEdits && Date.now() - newerToldAt > 4000) {     // a change made anyway is shown, never saved: say so
       newerToldAt = Date.now(); toast('Not saved: these edits are from a newer LunarAtlas · update LunarAtlas to keep editing');
     }
-    if (sessionGone || newerEdits) return;
+    if (!loaded || conflict || sessionGone || newerEdits) return;
     $('#n-mine').textContent = E.shapes.length;
     showHidden();
     $('#saveState').textContent = 'saving…';
@@ -191,19 +192,44 @@
   // by the unload request itself landing, or by another tab) never rolls back what has since been written (C-04).
   const PENDING = 'lunaratlas.pending.' + A.tiles_v;
   function leave() {
-    if (sessionGone || newerEdits || (!dirty && !saveT && !inflight)) return;    // a save still on its way may be cut off by leaving
-    clearTimeout(saveT); saveT = null; dirty = false;
+    if (!loaded || conflict || sessionGone || newerEdits || (!dirty && !saveT && !inflight)) return;    // a save still on its way may be cut off by leaving
+    clearTimeout(saveT); saveT = null;
+    dirty = false;
     const b = body();
     try { localStorage.setItem(PENDING, b); } catch { /* no storage: the request below is all there is */ }
     try {
       fetch('/edits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: b, keepalive: b.length < 60000 })
-        .then((r) => { if (r.ok) clearPending(); })      // acknowledged while the tab is still alive (a mere tab
+        .then(async (r) => { if (r.ok) { rev = Math.max(rev, (await r.json()).rev); clearPending(); } })      // acknowledged while the tab is still alive (a mere tab
         .catch(() => {});                                // switch, not a real unload): the snapshot is redundant
     } catch { /* too large to send while leaving */ }
   }
   addEventListener('pagehide', leave);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
-  $('#otherImage').addEventListener('click', (e) => { e.preventDefault(); const go = () => { location.href = '/app'; }; flush().then(go, go); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && dirty) flush().catch(() => {});
+  });
+  let switching = false;
+  if (A.launcher) setInterval(async () => {
+    if (!loaded || switching || jobRunning) return;
+    try {
+      const current = await (await fetch('/app/status?viewer=' + encodeURIComponent(A.tiles_v))).json();
+      if (!current.pending || switching || document.hidden) return;
+      switching = true;
+      document.body.inert = true;
+      if (dirty || saveT || inflight) await flush();
+      if (dirty || inflight || conflict) throw new Error('Review unsaved changes before opening another image.');
+      const r = await fetch('/app/handoff/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sid: A.tiles_v, request: current.pending }) });
+      if (r.ok) { location.href = '/app'; return; }
+      document.body.inert = false;
+    } catch (e) {
+      document.body.inert = false;
+      if (switching) toast('Another image is waiting. Save your changes first.');
+    }
+    switching = false;
+  }, 1500);
+  $('#otherImage').addEventListener('click', (e) => { e.preventDefault(); const go = () => { location.href = '/app'; }; (dirty || saveT || inflight ? flush() : Promise.resolve()).then(go, () => {
+    if (confirm('Your edits could not be saved. Discard these local changes and leave?')) { dirty = false; go(); }
+  }); });
 
   // ------------------------------------------------------------ features
   const FE = A.features;
@@ -751,6 +777,7 @@
   function redraw() { if (!pending) { pending = true; requestAnimationFrame(render); } }
   function render() {
     pending = false;
+    if (loadError) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // Space is black, so a close-up reads as a globe with your photo on it. For a full-disk photo the tiles
     // ARE the Moon and nothing changes: the app's own background stays.
@@ -2184,6 +2211,7 @@
   }
   const TOOLKEY = { v: 'pan', m: 'measure', c: 'circle', e: 'ellipse', r: 'rect', o: 'outline', t: 'text', a: 'arrow', p: 'pin' };
   window.addEventListener('keydown', (e) => {
+    if (!loaded) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { if (e.target.matches('input, textarea')) return; e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
@@ -2505,7 +2533,7 @@
       const poll = async () => {
         let s;
         try {
-          const resp = await fetch('/export/status');
+          const resp = await fetch('/export/status' + sidQuery);
           if (!resp.ok) throw new Error(resp.status);
           s = await resp.json();
         } catch {
@@ -2755,7 +2783,7 @@
     redraw();
   }
   window.addEventListener('hashchange', applyHash);
-  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature, select,
+  const exposed = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature, select,
                     knowledge: { knId, get state() { return KN.state; }, get id() { return KN.id; }, get open() { return KN.open; }, get about() { return KN.about; } },
                     cards: { get list() { return E.knowledge_cards; }, get order() { return E.knowledge_layout.next_order; }, get editing() { return KC.editing; },
                              box: (id) => KC.boxes.get(id), state: (c) => cardState(c), get status() { return KC.status; }, layout: (c, k) => cardLayout(c, k || set.fs),
@@ -2764,15 +2792,26 @@
   showGate();
   showFit();
   let lostPending = false;
-  fetch('/edits').then((r) => r.json()).then((e) => {
+  fetch(editURL).then(async (r) => {
+    if (!r.ok) throw new Error(r.statusText);
+    const e = await r.json();
+    if (!e || !Number.isSafeInteger(e.rev) || e.error || ['shapes', 'hidden', 'knowledge_cards'].some((k) => k in e && !Array.isArray(e[k])) ||
+        ['labels','style','knowledge_layout'].some((k) => k in e && (!e[k] || typeof e[k] !== 'object' || Array.isArray(e[k])))) throw new Error('Invalid saved edits');
+    rev = e.rev;
     try {
       const p = JSON.parse(localStorage.getItem(PENDING) || 'null');
       // only replay a pending snapshot the server has not already seen: e.rev is the server's live revision, and
       // a snapshot at or below it was already saved (by this tab's own later save, its own unload request landing,
       // or another tab) — replaying it regardless would silently roll that later, saved work back (C-04)
+      if (p && p.base !== undefined && p.rev === rev && p.base === rev - 1 &&
+          ['shapes','hidden','labels','style','title','knowledge_cards','knowledge_layout'].some(k => JSON.stringify(p[k]) !== JSON.stringify(e[k]))) {
+        localStorage.setItem(PENDING + '.conflict.' + Date.now(), JSON.stringify(p));
+        toast('A pending save differs from the saved edits. A recovery copy was kept.');
+      }
       if (p && Array.isArray(p.shapes) && typeof p.rev === 'number' && p.rev > (e.rev || 0)) {
         if (typeof e.newer === 'string' && e.newer) lostPending = true;   // never replayed over a newer LunarAtlas's edits
-        else { e = p; rev = p.rev; setTimeout(save, 0); }
+        else if (p.base === rev) { Object.assign(e, p); setTimeout(save, 0); }
+        else { localStorage.setItem(PENDING + '.conflict.' + Date.now(), JSON.stringify(p)); toast('A pending save conflicts with this photo. A recovery copy was kept.'); }
       }
     } catch { /* no storage */ }
     clearPending();
@@ -2790,7 +2829,20 @@
       stopForNewer(e.newer);
       if (lostPending) toast('These edits are from a newer LunarAtlas, so your last unsaved changes here were not kept · update LunarAtlas to keep editing');
     }
-  }).catch(() => toast('Could not load your edits')).finally(() => {
+    loaded = true;
+    window.__atlas = exposed;
+    document.body.inert = false;
+  }).catch(() => {
+    loadError = true;
+    for (const child of document.body.children) { child.inert = true; child.hidden = true; }
+    document.body.inert = false;
+    const retry = document.createElement('button');
+    retry.textContent = 'Could not load saved edits. Retry';
+    retry.onclick = () => location.reload();
+    const dialog = document.createElement('dialog');
+    dialog.append(retry); document.body.append(dialog); dialog.showModal(); retry.focus();
+  }).finally(() => {
+    if (loadError) return;
     sliders(false);
     document.fonts.load(fontStr(500, 14, false)).then(() => document.fonts.load(fontStr(400, 14, true))).finally(() => { fit(); applyHash(); });
   });

@@ -119,7 +119,12 @@ Drop several photos on the app's window at once (or choose several): they become
 and, if you like, the longest side, then **Name them all**. Each photo is copied into your LunarAtlas folder
 (with the camera's capture time when its name has none), positioned and exported with all its names, one after
 the other, and its row says how it went. **Stop** ends the queue at once (the photo in hand is left as it was, and its export is never half written); **Try the failed
-ones again** runs only those; a click on an exported row opens it in the viewer.
+ones again** runs only those. Click an exported row to open it in the viewer.
+
+If the camera did not record its time zone, the queue asks whether to treat those times as local.
+Cancel leaves them unknown. For a close-up without a time, use **Enter capture time** in the launcher
+and supply UTC. Automatic export names are reused only when the image can be verified against its
+export record. Keep the companion files beside the export or choose a separate destination.
 
 A close-up still needs its capture time and is searched at the scales of your equipment; one that cannot be
 found is reported in its row and the queue carries on.

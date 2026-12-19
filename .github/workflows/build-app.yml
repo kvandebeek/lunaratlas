@@ -54,7 +54,8 @@ jobs:
         # boot.js/app.js, and the CLI not knowing about `batch`
         run: |
           "${{ matrix.exe }}/lunaratlas-cli" --help
-          for c in locate export info find view app batch; do
+          python packaging/check_receiver.py "${{ matrix.exe }}/lunaratlas-cli" "$LUNARATLAS_VERSION"
+          for c in locate export info find view app batch receive; do
             "${{ matrix.exe }}/lunaratlas-cli" "$c" --help > /dev/null
           done
           export LUNARATLAS_TOKEN=smoke-test-token           # the launcher wants its token on every request
@@ -68,6 +69,7 @@ jobs:
               [ "$code" = 200 ] || { echo "::error::$page references $asset, which the packaged app answers $code for"; exit 1; }
             done
           done
+          python packaging/check_receiver.py "${{ matrix.exe }}/lunaratlas-cli" "$LUNARATLAS_VERSION" --running
           curl -sf -X POST -H "X-LA-Token: $LUNARATLAS_TOKEN" -H 'Content-Type: application/json' -d '{}' http://localhost:8799/app/quit
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:

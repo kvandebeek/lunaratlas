@@ -3,7 +3,8 @@ const $ = (s) => document.querySelector(s);
 let doc = null, setups = [], dirty = false;
 const num = (s) => { const x = parseFloat(String(s).replace(',', '.')); return isFinite(x) ? x : null; };
 
-function changed() { dirty = true; $('#save').disabled = false; say(''); }
+let changeNo = 0;
+function changed() { changeNo++; dirty = true; $('#save').disabled = false; say(''); }
 function say(text, bad) { $('#msg').textContent = text; $('#msg').classList.toggle('bad', !!bad); }
 
 function input(value, label, onInput, opts = {}) {
@@ -119,12 +120,14 @@ async function load() {
 }
 
 async function save() {
+  const sent = changeNo;
   doc.site = siteFromInputs();
   $('#save').disabled = true; say('Saving…');
   try {
     const r = await fetch('/app/equipment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ equipment: doc }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || r.statusText);
+    if (changeNo !== sent) { $('#save').disabled = false; say('More changes to save.'); return; }
     doc = j.equipment; setups = j.setups; dirty = false; render(); renderSite(); say('Saved.');
   } catch (e) { $('#save').disabled = false; say('Not saved: ' + e.message, true); }
 }
@@ -201,7 +204,15 @@ $('#updates').onchange = (e) => post('/app/update', { enabled: e.target.checked 
 $('#save').onclick = save;
 window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 // the launcher stops a while after its last page is gone (browser mode): this page counts too
-setInterval(() => fetch('/app/ping').catch(() => {}), 20000);
+setInterval(async () => {
+  try {
+    const s = await (await fetch('/app/status')).json();
+    if (!document.hidden && (s.pending || s.handoff > s.handoff_shown)) {
+      if (dirty) say('Another photo is waiting. Save your changes first.');
+      else location.href = '/app';
+    }
+  } catch { /* the launcher may have stopped */ }
+}, 3000);
 load().catch((e) => say('Could not read the equipment: ' + e.message, true));
 
 // where things are kept: the photos, and the data and cache folders (hidden on Linux), each with a way to open it

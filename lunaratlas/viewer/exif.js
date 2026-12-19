@@ -67,10 +67,12 @@ window.LA_EXIF = (() => {
       const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/.exec(t.original || t.changed || '');
       if (!m || +m[1] < 1900 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59) return null;
       const z = /^([+-])(\d{2}):(\d{2})$/.exec(t.offset || '');
+      if (new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDate() !== +m[3]) return null;
+      if (t.offset && (!z || +z[2] > 14 || +z[3] > 59 || (+z[2] === 14 && +z[3]))) return null;
       if (!z) return { when: `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`, zone: null };
       const sign = z[1] === '-' ? -1 : 1;
       const utc = Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]) - sign * (z[2] * 60 + +z[3]) * 60000;
-      return { when: local(new Date(utc)), zone: z[0] };
+      return { when: local(new Date(utc)), utc, zone: z[0] };
     } catch (e) {                                  // a damaged or odd header: no time, the box stays empty
       return null;
     }

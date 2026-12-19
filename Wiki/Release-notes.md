@@ -1,8 +1,15 @@
 # Release notes
 
-## 1.2.0 — Copernicus
+## 1.2.1 — Copernicus
 
-What it adds:
+LunarAtlas now receives a rendered TIFF and its observation details from compatible LunarMosaic builds.
+The receiver reports whether the image is ready, waiting for input, or refused. Atlas checks that the
+metadata belongs to the TIFF and keeps a link to the original file in Recent photos.
+
+Edits are protected against failed loads, simultaneous saves and replacement photos. Changed export files
+are preserved, and new exports keep the image and its references together. Batch Stop also works while
+copying files. Manual alignment checks the landmark geometry before accepting a fit.
+
 
 - **Explore feature** (`K`): a panel beside the photo with a feature's official IAU facts, a researched
   article where there is one, and mission views, each with its source.

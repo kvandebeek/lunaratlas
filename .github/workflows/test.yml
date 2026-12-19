@@ -39,6 +39,7 @@ jobs:
       run:
         shell: bash
     env:
+      LUNARATLAS_EXTENDED_TESTS: ${{ inputs.full && '1' || '0' }}
       TESTS: ${{ inputs.tests }}
       FULL: ${{ inputs.full && '1' || '' }}
       LUNARATLAS_SLOW_TESTS: ${{ inputs.full && '1' || '' }}
@@ -92,10 +93,10 @@ jobs:
       - name: Nothing skipped that should have run
         if: ${{ inputs.tests == '' }}
         # a missing download, Chrome or Node makes tests skip, which would pass without testing anything
-        # platform exceptions and the 14 deliberately disabled long tests are allowed
+        # platform exceptions are allowed. Full runs also exercise the normally excluded long tests.
         run: |
-          allowed='does not distinguish the two forms|no hard links here|disabled by request: exceeds runtime target|does not stop a write into a read-only folder|symlinks need POSIX|modes need POSIX|no SIGKILL on this platform|SIGINT cannot be sent this way on Windows|the Linux installer is a POSIX shell script|symbolic links need privileges on Windows'
-          [ -z "$FULL" ] && allowed="$allowed|slow test|64 px/deg"
+          allowed='does not distinguish the two forms|no hard links here|does not stop a write into a read-only folder|symlinks need POSIX|modes need POSIX|no SIGKILL on this platform|SIGINT cannot be sent this way on Windows|the Linux installer is a POSIX shell script|symbolic links need privileges on Windows'
+          [ -z "$FULL" ] && allowed="$allowed|slow test|64 px/deg|disabled by request: exceeds runtime target"
           [ -z "$LUNARATLAS_LABEL_TESTS" ] && allowed="$allowed|label sweep"
           bad=$(grep -E "skipped '" test.log | grep -vE "$allowed" || true)
           if [ -n "$bad" ]; then echo "$bad"; echo "::error::tests were skipped"; exit 1; fi

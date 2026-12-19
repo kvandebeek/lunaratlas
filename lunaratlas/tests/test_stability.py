@@ -179,6 +179,12 @@ class ViewerUnderLoad(unittest.TestCase):
         cx, cy = (float(v) for v in self.geo.t)
         pts = [[cx + 100 * np.cos(a), cy + 100 * np.sin(a)] for a in np.linspace(0, 6.28, 9000)]
         e = dict(shapes=[dict(kind='outline', pts=pts, closed=True)] + [dict(kind='text', x=cx, y=cy, label='x' * 400)] * 5500)
+        before = self.v.request('/edits')[1]
+        code, error, _ = self.v.request('/edits', e, timeout=60)
+        self.assertEqual(code, 422)
+        self.assertIn('Drawing limit', error['error'])
+        self.assertEqual(self.v.request('/edits')[1], before)
+        e['shapes'] = e['shapes'][:5000]
         code, saved, _ = self.v.request('/edits', e, timeout=60)
         self.assertEqual(code, 200)
         self.assertEqual(len(saved['shapes']), 5000)

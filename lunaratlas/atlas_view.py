@@ -19,6 +19,8 @@ import subprocess
 import socket
 import sys
 import threading
+import tempfile
+import weakref
 import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -34,9 +36,9 @@ import numpy as np
 from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, north_up_matrix, resolve_sidecar,
                        sidecar_path, sky_to_latlon, unit, write_json_atomic)
 from atlas_names import GAZ_DBF, load_features
-from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
+from atlas_paths import (CACHE as CACHE_ROOT, default_output, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
                          self_command, temp_beside, user_dir, work_folder)
-from atlas_render import (BUNDLED, CARD_PANELS, FONT_DIR, MAX_CARDS, Fonts, clean_colours, clean_title,
+from atlas_render import (BUNDLED, CARD_PANELS, FONT_DIR, MAX_CARDS, MAX_POINTS, MAX_SHAPES, Fonts, clean_colours, clean_title,
                           clean_knowledge_cards, clean_label_override, clean_shapes, draws_cards, light_levels, rim_polygons)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +73,16 @@ def cache_size(path):
         return 0
 
 
+_sessions = weakref.WeakSet()
+_cache_lock = threading.RLock()
+
+
 def evict_cache(limit=CACHE_LIMIT, keep=()):
+    with _cache_lock:
+        _evict_cache(limit, tuple(keep) + tuple(s.tiles for s in list(_sessions)))
+
+
+def _evict_cache(limit, keep):
     """Remove stale cache entries, then oldest entries until under ``limit``.
 
     Tile folders record their source image and signature in meta.json.  A
@@ -93,7 +104,7 @@ def evict_cache(limit=CACHE_LIMIT, keep=()):
                 try:
                     with open(os.path.join(path, 'meta.json')) as fh:
                         meta = json.load(fh)
-                    image = meta.get('image')
+                    image = meta.get('image') if isinstance(meta, dict) else None
                     stale = not isinstance(image, str) or not os.path.exists(image) or meta.get('signature') != image_signature(image)
                 except (OSError, ValueError, TypeError):
                     stale = True
@@ -122,7 +133,9 @@ def tile_version(image):
     """Part of every tile URL. The page caches tiles for a day by URL, so each image, and each change to it, needs URLs
     of its own: with bare /tiles/L/C_R.jpg the app window showed tiles of the photo opened before."""
     sig = image_signature(image)
-    return hashlib.sha1(f"{os.path.abspath(image)}|{sig['size_bytes']}|{sig['mtime']}|{TILE_RENDER_VERSION}"
+    _, side = resolve_sidecar(image)
+    fit = (side or {}).get('fit_id', '')
+    return hashlib.sha1(f"{os.path.abspath(image)}|{sig}|{fit}|{TILE_RENDER_VERSION}"
                         .encode()).hexdigest()[:12]
 
 
@@ -165,6 +178,13 @@ def read_image(image):
 
 
 def build_tiles(image, load_raw, log):
+    with _cache_lock:
+        private_dir(CACHE_ROOT)
+        with file_lock(os.path.join(CACHE_ROOT, 'tile-build')):
+            return _build_tiles(image, load_raw, log)
+
+
+def _build_tiles(image, load_raw, log):
     """JPEG pyramid (level 0 = full resolution, each next level half size) in the cache; reused while the image's
     size and modification time are unchanged and every tile is still there. load_raw() reads the pixels, and is
     called only when the pyramid has to be built: opening an image again does not decode it."""
@@ -174,7 +194,7 @@ def build_tiles(image, load_raw, log):
     try:
         with open(meta_p) as fh:
             meta = json.load(fh)
-        if (meta.get('signature') == sig and meta.get('tile') == TILE and
+        if (isinstance(meta, dict) and meta.get('levels') and meta.get('signature') == sig and meta.get('tile') == TILE and
                 meta.get('render') == TILE_RENDER_VERSION and tiles_complete(d, meta.get('levels'))):
             os.utime(d, None)                       # LRU recency for cache eviction
             log(f'tiles from the cache ({len(meta["levels"])} levels)')
@@ -182,15 +202,34 @@ def build_tiles(image, load_raw, log):
         log('the tile cache is out of date or incomplete: building it again')
     except (OSError, ValueError, TypeError):
         pass
-    if os.path.isdir(d):
-        shutil.rmtree(d)
     try:
-        private_dir(CACHE_ROOT)
         private_dir(CACHE)
-        private_dir(d)
-    except OSError as e:
-        raise SystemExit(f'cannot write the tile cache {d}: {e.strerror or e} '
-                         '(set HOME to a writable folder, or delete the cache folder)') from None
+        from atlas_paths import check_space, image_size
+        w, h = image_size(image)
+        check_space(d, w * h, copies=4, output=True)
+        with tempfile.TemporaryDirectory(dir=CACHE_ROOT, prefix='tiles-') as scratch:
+            stage = os.path.join(scratch, 'new')
+            private_dir(stage)
+            levels = _make_tiles(stage, image, sig, load_raw, log)
+            if image_signature(image) != sig:
+                raise ValueError('photo changed while building tiles')
+            old = os.path.join(scratch, 'old')
+            if os.path.isdir(d):
+                os.replace(d, old)
+            try:
+                os.replace(stage, d)
+            except OSError:
+                if os.path.isdir(old):
+                    os.replace(old, d)
+                raise
+        evict_cache(keep=(d,))
+        return levels
+    except (ValueError, OSError) as exc:
+        raise SystemExit(f'cannot write the tile cache {d}: {exc}. Check free space and permissions under HOME.') from None
+
+
+def _make_tiles(d, image, sig, load_raw, log):
+    meta_p = os.path.join(d, 'meta.json')
     raw = as_loader(load_raw, image)()
     g = raw if raw.ndim == 2 else raw[..., :3]      # a mono photo (the usual lunar capture) stays 2-D throughout:
     del raw                                        # converting it to 3 channels first only triples the memory and
@@ -236,7 +275,6 @@ def build_tiles(image, load_raw, log):
             lvl += 1
     write_json_atomic(meta_p, dict(signature=sig, tile=TILE, render=TILE_RENDER_VERSION, levels=levels,
                                    image=os.path.abspath(image)))
-    evict_cache(keep=(d,))
     log(f'tiles built: {len(levels)} levels, {sum(l["cols"] * l["rows"] for l in levels)} tiles, {time.perf_counter() - t0:.1f} s')
     return levels
 
@@ -437,7 +475,7 @@ def page_data(image, load_raw, geo, side, levels, log):
     info = dict(date=capture_line(image), sky=phase_text(when) if when else None, optics=optics_text(image))
     return dict(image=os.path.basename(image), sky=sky_text(when) if when else None, sun=sun, info=info, width=W, height=H, tile=TILE, levels=levels, tiles_v=tile_version(image),
                 geometry=geo.as_dict(), radius_px=geo.radius_px, km_per_px=geo.km_per_px, R_moon=R_MOON,
-                quality=side.get('quality', {}), gate=(side.get('quality_gate') or {}).get('line'),
+                quality=side.get('quality', {}), gate=side['quality_gate'].get('line') if isinstance(side.get('quality_gate'), dict) else None,
                 globe=2 * geo.radius_px > 1.15 * max(W, H),      # a close-up: the Moon is far bigger than the
                 features=rows, outlines=outlines, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
                 # the turn "north up" makes (atlas_geo.north_up): the export dialog works out the turned size from it
@@ -529,7 +567,7 @@ class NewerEdits(ValueError):
 def edits_version(e):
     """The version number of an edits record's schema ('lunaratlas.edits/2' -> 2); 1 for a record from before the
     schema was numbered past 1 or with none; None for a schema that is not this app's at all (damage, or a sidecar
-    from something else), which is not a reason to refuse a save."""
+    from something else), which must be kept intact."""
     s = e.get('schema') if isinstance(e, dict) else None
     if s is None:
         return 1
@@ -540,7 +578,9 @@ def edits_version(e):
 def newer_edits(e):
     """The message to show when an edits record is newer than this build understands, else None."""
     v = edits_version(e)
-    if v is None or v <= EDITS_VERSION:
+    if v is None or e is not None and not isinstance(e, dict):
+        return 'These edits have an unrecognized format. The original file has been preserved.'
+    if v <= EDITS_VERSION:
         return None
     return (f'these edits were saved by a newer LunarAtlas (lunaratlas.edits/{v}; this one knows up to '
             f'{EDITS_SCHEMA}). Saving here would lose what this version does not know, so nothing is saved: '
@@ -558,20 +598,29 @@ def edits_rev(d):
     return r if isinstance(r, (int, float)) and not isinstance(r, bool) and math.isfinite(r) else 0
 
 
-def write_edits(image, e, lock, rev=None):
-    """(committed, edits, committed_rev). The sidecar with the viewer's edits, written only if rev is not behind
-    the sidecar's own durable revision -- the read of that revision, the comparison, and the write are one
-    operation under one lock (process-local `lock` plus the cross-process file_lock), closing the gap where the
-    old code checked and advanced an in-memory revision, released the lock, and only then reacquired it to write
-    (bugs-overview BUG-04). rev=None (no usable revision on the request) writes unconditionally without advancing
-    the durable counter, matching a page that sends no revision at all.
+def check_limits(e):
+    shapes = e.get('shapes') if isinstance(e, dict) else None
+    if isinstance(shapes, list):
+        lengths = [len(v['pts']) for v in shapes if isinstance(v, dict) and isinstance(v.get('pts'), list)]
+        if len(shapes) > MAX_SHAPES or sum(lengths) > MAX_POINTS or max(lengths, default=0) > 10000:
+            raise ValueError('Drawing limit exceeded (5,000 drawings, 10,000 points per outline, 200,000 total). Undo or simplify.')
 
-    A sidecar that has gone or turned to something else is never a traceback: the edits are dropped with a message
-    the page shows, and the geometry is left alone. A validated legacy sidecar is migrated to the canonical
-    per-extension path on this write (bugs-overview BUG-05); the legacy file itself is left in place."""
+
+def require_supported(side):
+    if isinstance(side, dict):
+        if error := newer_edits(side.get('edits')):
+            raise NewerEdits(error)
+        check_limits(side.get('edits'))
+
+
+def write_edits(image, e, lock, rev=None, *, base=None, sid=None):
+    """Compare and commit under one lock. Browser saves name their exact base revision."""
+    check_limits(e)
     canonical = sidecar_path(image)
     with lock, file_lock(canonical):
-        _, d = resolve_sidecar(image)
+        geo, d = load_geo(image)
+        if geo is None or (sid and tile_version(image) != sid):
+            raise ValueError('photo or positioning changed, reopen before saving')
         if d is None or 'problem' in d:
             reason = d['problem'] if isinstance(d, dict) and 'problem' in d else 'no sidecar'
             raise ValueError(f'cannot read a sidecar for {os.path.basename(image)} ({reason}): '
@@ -579,9 +628,19 @@ def write_edits(image, e, lock, rev=None):
         if too_new := newer_edits(d.get('edits')):   # checked before the revision: no save from this build can land
             raise NewerEdits(too_new)
         current = edits_rev(d)
-        if rev is not None and rev < current:
+        if base is not None:
+            if type(base) is not int or base != current:
+                prior = clean_edits(d.get('edits'))
+                if isinstance(d.get('edits'), dict) and base == current - 1 and clean_edits(e) == prior:
+                    return True, d['edits'], current
+                return False, d.get('edits', {}), current
+            rev = current + 1
+        if rev == current and isinstance(d.get('edits'), dict) and clean_edits(e) == clean_edits(d['edits']):
+            return True, d['edits'], current
+        if rev is not None and rev <= current:
             return False, d.get('edits') if isinstance(d.get('edits'), dict) else {}, current
-        new_rev = current if rev is None else rev
+        new_rev = current + 1 if rev is None else rev
+        d['image_signature'] = image_signature(image)
         d['edits'] = clean_edits(e)
         d['edits']['saved'] = time.strftime('%Y-%m-%d %H:%M:%S')
         d['edits_rev'] = new_rev
@@ -601,7 +660,12 @@ class ExportJob:
                                      encoding='utf-8', errors='replace', env=dict(os.environ, PYTHONIOENCODING='utf-8',
                                                                                   PYTHONUNBUFFERED='1'),
                                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        threading.Thread(target=self._read, daemon=True).start()
+        try:
+            threading.Thread(target=self._read, daemon=True).start()
+        except RuntimeError:
+            self.proc.terminate()
+            self.proc.wait()
+            raise
 
     def _read(self):
         with self.proc.stdout:
@@ -645,7 +709,7 @@ def export_command(image, o):
     if o.get('region') == 'view' and isinstance(o.get('box'), list) and len(o['box']) == 4:
         x, y, w, h = (int(round(float(v))) for v in o['box'])
         args += ['--region', f'{x},{y},{max(1, w)},{max(1, h)}']
-        tag = f'_region_{x}_{y}'
+        tag = f'_region_{x}_{y}_{max(1, w)}x{max(1, h)}'
     elif o.get('region') == 'feature' and isinstance(o.get('name'), str) and o['name'].strip():
         w, h = (int(round(float(v))) for v in o.get('size', [3000, 2000]))
         args += [f"--around={o['name']}", '--size', f'{max(1, w)}x{max(1, h)}']
@@ -701,8 +765,8 @@ def export_command(image, o):
         tag += '_overlay'
     if o.get('force'):
         args.append('--force')
-    out = f"{os.path.splitext(image)[0]}_atlas{tag}{EXT[fmt]}"
-    return args + ['--overwrite', '-o', out], out                 # the page's own name: a re-export replaces the last one
+    out = default_output(image, tag + EXT[fmt])
+    return args + ['--managed-output', '-o', out], out
 
 
 # ---------------------------------------------------------------- server
@@ -776,6 +840,7 @@ class Session:
         self.rev = edits_rev(_side) if isinstance(_side, dict) else 0   # restart must not look older than a
                                                      # pending browser snapshot that the sidecar already has (BUG-14)
         self.job: ExportJob | None = None
+        _sessions.add(self)
         self.sid = self.data['tiles_v']             # identifies this open image (and its version) to the page: a
                                                      # page that still shows a previous session's image must not
                                                      # write into this one's sidecar or read this one's export job
@@ -1017,17 +1082,24 @@ class Handler(BaseHTTPRequestHandler):
         if p == '/selftest.js':
             return self.file(os.path.join(HERE, 'tests', 'viewer_selftest.js'), 'text/javascript')
         if p == '/data.json':
+            if app and 'Mozilla' in self.headers.get('User-Agent', ''):
+                app.viewer_seen = time.monotonic()
             return self.reply(s.data_json(self.srv.app is not None), 'application/json')
-        if p in ('/edits', '/export/status') and self.session_gone(s, query):
+        if (p in ('/edits', '/export/status', '/disk.png') or p.startswith('/tiles/')) and self.session_gone(s, query):
             return
         if p == '/edits':
             with s.lock:                        # the durable sidecar revision is the cross-process authority;
-                _, d = resolve_sidecar(s.image)  # a sibling process's write since this session opened is picked
-                s.rev = max(s.rev, edits_rev(d) if isinstance(d, dict) else 0)   # up here, never only in memory
-            e = read_edits(s.image)
+                geo, d = load_geo(s.image)
+                if geo is None or tile_version(s.image) != s.sid:
+                    return self.json(dict(error='The photo or positioning changed. Reopen it.', gone=True), 409)
+                s.rev = edits_rev(d)
+                e = d.get('edits', {})
+                if not isinstance(e, dict):
+                    return self.json(dict(error='The saved edits are damaged.'), 422)
+                revision = s.rev
             if too_new := newer_edits(e):        # the page shows them, but must know that it cannot save them
-                return self.json(dict(e, rev=s.rev, newer=too_new))
-            return self.json(dict(e, rev=s.rev))
+                return self.json(dict(e, rev=revision, newer=too_new))
+            return self.json(dict(e, rev=revision))
         if p == '/export/status':
             return self.json(s.job.status() if s.job else dict(state='none'))
         if p.startswith('/knowledge/'):
@@ -1124,7 +1196,7 @@ class Handler(BaseHTTPRequestHandler):
         page still shows an image this server has since replaced or closed, so it must not read or write it. False
         (nothing sent) when the request either names no session (an older page, or a test that talks to the routes
         directly) or names this one."""
-        sid = (parse_qs(query).get('sid') or [None])[0]
+        sid = (parse_qs(query).get('sid') or parse_qs(query).get('v') or [None])[0]
         if sid and sid != s.sid:
             self.json(dict(error='this image is no longer open here', gone=True), 409)
             return True
@@ -1178,6 +1250,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        app = self.srv.app
+        if app and self.path.split('?')[0] in ('/app/open', '/app/locate', '/app/align', '/app/batch', '/app/ingest',
+                                                '/app/handoff/accept', '/app/handoff/seen', '/app/data', '/export', '/app/quit',
+                                                '/app/cancel', '/app/batch/cancel'):
+            with app.admission:
+                try:
+                    return self._post()
+                except (OSError, RuntimeError, SystemExit) as exc:
+                    return self.json(dict(error=str(exc)), 500)
+        return self._post()
+
+    def _post(self):
         p = self.path.split('?')[0]
         if p == '/app/reopen' and self.local():           # the no-key page's button: no key needed, none shown
             return self.reopen()
@@ -1205,6 +1289,7 @@ class Handler(BaseHTTPRequestHandler):
                                                      # or closed is refused, so a page left open on a previous
                                                      # image cannot save into, export, or reveal a different one
         if p == '/edits':
+            base = o.pop('base', None)
             rev = o.pop('rev', None)                # the page numbers its saves: a late one never overwrites a newer one
             if not (isinstance(rev, (int, float)) and not isinstance(rev, bool) and math.isfinite(rev) and abs(rev) < 1e18):
                 rev = None                           # not finite (Infinity/NaN) or absurdly large: ignored rather
@@ -1215,10 +1300,12 @@ class Handler(BaseHTTPRequestHandler):
                 # one lock (write_edits' combined `lock, file_lock`): the old code checked-and-advanced an
                 # in-memory revision, released the lock, and only then reacquired it to write, so two overlapping
                 # requests could both pass the check (bugs-overview BUG-04)
-                ok, edits, committed = write_edits(s.image, o, s.lock, rev)
+                ok, edits, committed = write_edits(s.image, o, s.lock, rev, base=base, sid=sid)
             except NewerEdits as e:             # a newer LunarAtlas saved these: nothing of them is overwritten
                 return self.json(dict(error=str(e), newer=True), 409)
-            except (OSError, ValueError, ArithmeticError, SystemExit) as e:
+            except ValueError as e:
+                return self.json(dict(error=str(e)), 422)
+            except (OSError, ArithmeticError, SystemExit) as e:
                 # SystemExit: write_json_atomic -> write_atomic raises it on a write failure (full disk, a
                 # read-only folder); the plain `except Exception`-shaped tuple here used to let it escape raw
                 return self.json(dict(error=str(e)), 500)
@@ -1226,8 +1313,10 @@ class Handler(BaseHTTPRequestHandler):
                 s.rev = max(s.rev, committed)
             if not ok:
                 return self.json(dict(stale=True, rev=committed), 409)
-            return self.json(edits)
+            return self.json(dict(edits, rev=committed) if base is not None else edits)
         if p == '/export':
+            if (app and app.busy()) or tile_version(s.image) != s.sid:
+                return self.json(dict(error='The image changed or the app is busy. Reopen or retry.'), 409)
             with s.lock:                            # check-and-start under one lock: two clicks (or two tabs) must
                 if s.job and s.job.state == 'running':      # not both pass the check and both start a process
                     return self.json(dict(error='an export is already running'), 409)
@@ -1235,7 +1324,10 @@ class Handler(BaseHTTPRequestHandler):
                     cmd, out = export_command(s.image, o)
                 except (TypeError, ValueError, OverflowError) as e:
                     return self.json(dict(error=f'bad export options: {e}'), 400)
-                s.job = ExportJob(cmd, out)
+                try:
+                    s.job = ExportJob(cmd, out)
+                except (OSError, RuntimeError) as exc:
+                    return self.json(dict(error=str(exc)), 500)
             self.srv.log('export: ' + ' '.join(cmd[2:]))
             return self.json(dict(started=True, output=out))
         if p == '/export/plan':

@@ -1,0 +1,2 @@
+# OpenCV 4.14 uses skbuild.cmaker.CMaker in setup.py.
+scikit-build==0.18.1

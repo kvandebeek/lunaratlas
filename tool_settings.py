@@ -139,6 +139,7 @@ PREFIXES = ('LUNARATLAS_', 'LUNAR_FINISH_', 'MOSAIC_')
 # (claude-findings.md C-28). Kept here, not just at each call site, so the one list is easy to audit and keep
 # current; a typo of one of these still warns, since a typo is never exactly one of these names.
 NOT_SETTINGS = frozenset((
+    'LUNARATLAS_CLI', 'LUNARATLAS_EXTENDED_TESTS',
     'LUNARATLAS_TOKEN', 'LUNARATLAS_DATA', 'LUNARATLAS_SELFTEST', 'LUNARATLAS_VERSION',        # the app itself
     'LUNARATLAS_ALLOW_GPL_CODECS',                                                             # packaging/build.py
     'LUNARATLAS_PATH',                                 # LunarMosaic's atlas_link.py: where to find this checkout

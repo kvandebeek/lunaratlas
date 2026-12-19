@@ -119,7 +119,8 @@ class ViewerIsLocalOnly(unittest.TestCase):
         start = json.loads(self.req('GET', '/edits')[2])['rev']         # other tests in this class share the server
         self.assertEqual(save(b'{"rev": Infinity, "shapes": []}')[0], 200)
         self.assertEqual(save(json.dumps(dict(rev=10 ** 30, shapes=[])).encode())[0], 200)
-        code, _, _ = save(json.dumps(dict(rev=start + 1, shapes=[dict(kind='text', x=1, y=1, label='still works')])).encode())
+        self.assertEqual(json.loads(self.req('GET', '/edits')[2])['rev'], start + 2)
+        code, _, _ = save(json.dumps(dict(base=start + 2, rev=start + 3, shapes=[dict(kind='text', x=1, y=1, label='still works')])).encode())
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(self.req('GET', '/edits')[2])['shapes'][0]['label'], 'still works')
 
@@ -382,8 +383,13 @@ class Downloads(S.TempDir):
         atlas_names.download = lambda url, d, valid, **k: shutil.copy(z, d)
         self.addCleanup(lambda: (setattr(atlas_names, 'GAZ_DIR', old[0]), setattr(atlas_names, 'GAZ_DBF', old[1]),
                                  setattr(atlas_names, 'download', old[2])))
-        atlas_names._download(S.quiet)
-        self.assertEqual(sorted(os.listdir(dest)), ['MOON_nomenclature_center_pts.dbf', 'MOON_nomenclature_center_pts.zip'])
+        with open(atlas_names.GAZ_DBF, 'wb') as f:
+            f.write(b'previous')
+        with self.assertRaises(SystemExit):
+            atlas_names._download(S.quiet)
+        with open(atlas_names.GAZ_DBF, 'rb') as f:
+            self.assertEqual(f.read(), b'previous')
+        self.assertNotIn('evil.py', os.listdir(dest))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'escape.txt')))
 
 
@@ -519,7 +525,7 @@ class ExplicitOutputName(S.TempDir):
     def test_the_page_re_exports_over_its_own_name(self):
         from atlas_view import export_command
         cmd, out = export_command(os.path.join(self.tmp, 'moon.tif'), {})
-        self.assertEqual(cmd[-3:], ['--overwrite', '-o', out])
+        self.assertEqual(cmd[-3:], ['--managed-output', '-o', out])
 
 
 class ReleaseInputs(unittest.TestCase):

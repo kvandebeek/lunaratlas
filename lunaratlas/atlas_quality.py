@@ -130,6 +130,8 @@ def saturation(raw, mask):
 def limb_profile(g, cx, cy, R, half=32, step=0.25, n_ang=1440):
     """Median profile across the sunlit limb, each profile aligned on its own half-level crossing
     (the circle is fitted on a reduced copy, so it is only good to a few native pixels)."""
+    if max(g.shape[:2]) >= 32767:
+        raise ValueError('Limb measurement needs an image smaller than 32,767 px on both axes.')
     t = np.arange(-half, half + step / 2, step)
     ang = np.linspace(0, 2 * np.pi, n_ang, endpoint=False)
     xs = (cx + np.outer(np.cos(ang), R + t)).astype(np.float32)

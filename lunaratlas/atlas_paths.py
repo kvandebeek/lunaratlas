@@ -8,6 +8,8 @@ import contextlib
 import os
 import sys
 import tempfile
+import shutil
+import struct
 import time as _time
 
 import cv2
@@ -197,8 +199,13 @@ def cv_imread(path, flag=cv2.IMREAD_COLOR):     # cv2.imread's own default: no f
     if os.path.splitext(str(path))[1].lower() in ('.fit', '.fits', '.fts'):
         return _fits_imread(path, flag)
     try:
+        if os.path.getsize(path) > 32 << 20:
+            w, h = image_size(path)
+            check_space(path, w * h, copies=4)
+            if sys.platform != 'win32' or str(path).isascii():
+                return cv2.imread(str(path), flag)
         data = np.fromfile(path, np.uint8)      # cv2.imread's own contract: None on any failure, never raises
-    except OSError:
+    except (OSError, ValueError, cv2.error):
         return None
     if data.size == 0:                          # cv2.imdecode asserts on an empty buffer instead of returning None
         return None
@@ -242,6 +249,96 @@ def app_version():
         return None
 
 
+def publish_set(pairs):
+    """Replace a related set, last entry is the completion marker. Caller owns the lock.
+    Leave backups in place if recovery itself fails. A None source removes a retired member.
+    """
+    backups, installed = [], []
+    try:
+        for _, dst in reversed(pairs):
+            if os.path.lexists(dst):
+                if not os.path.isfile(dst) or os.path.islink(dst):
+                    raise OSError(f'cannot replace {dst}')
+                bak = temp_beside(dst, '.recovery')
+                os.replace(dst, bak)
+                backups.append((bak, dst))
+        for src, dst in pairs:
+            if src:
+                publish(src, dst)
+                installed.append(dst)
+    except BaseException:
+        for dst in reversed(installed):
+            os.remove(dst)
+        for bak, dst in reversed(backups):
+            os.replace(bak, dst)
+        raise
+    for bak, _ in backups:
+        try:
+            os.remove(bak)
+        except OSError:
+            pass
+
+
+def default_output(image, suffix):
+    folder, name = os.path.split(image)
+    stem = os.path.splitext(name)[0]
+    try:
+        siblings = os.listdir(folder or '.')
+    except OSError:
+        siblings = []
+    ambiguous = any(os.path.splitext(n)[0].casefold() == stem.casefold() and
+                    os.path.splitext(n)[1].lower() in IMAGE_EXT and n != name for n in siblings)
+    return os.path.join(folder, (name if ambiguous else stem) + '_atlas' + suffix)
+
+
+def _tiff_size(path):
+    # Classic TIFF, first directory only. Never allocate from an untrusted tag count.
+    with open(path, 'rb') as f:
+        header = f.read(8)
+        if header[:2] not in (b'II', b'MM'):
+            return None
+        order = '<' if header[:2] == b'II' else '>'
+        magic, offset = struct.unpack(order + 'HI', header[2:])
+        if magic == 43:
+            raise ValueError('BigTIFF is not supported. Export a smaller classic TIFF.')
+        if magic != 42:
+            return None
+        f.seek(offset)
+        n, = struct.unpack(order + 'H', f.read(2))
+        dims = {}
+        for _ in range(min(n, 4096)):
+            tag, kind, count, value = struct.unpack(order + 'HHI4s', f.read(12))
+            if tag in (256, 257) and count == 1 and kind in (3, 4):
+                dims[tag] = struct.unpack(order + ('H' if kind == 3 else 'I'), value[:2 if kind == 3 else 4])[0]
+                if len(dims) == 2:
+                    return dims[256], dims[257]
+    raise ValueError('TIFF dimensions are missing or unreadable')
+
+
+def check_size(w, h):
+    if min(w, h) <= 0 or max(w, h) >= 32767 or w * h > 400_000_000:
+        raise ValueError('Choose a smaller image (up to 32,766 px per side and 400 megapixels).')
+    return w, h
+
+
+def check_space(path, pixels, *, copies=1, output=False):
+    if pixels < 16_000_000:
+        return
+    if output and shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free < pixels * 8 + (64 << 20):
+        raise ValueError('Not enough free space for this export and its temporary files.')
+    if sys.platform == 'win32':
+        import ctypes
+        status = (ctypes.c_ulonglong * 8)()
+        status[0] = 64
+        total = status[1] if ctypes.windll.kernel32.GlobalMemoryStatusEx(status) else 0
+    elif hasattr(os, 'sysconf'):
+        total = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+    else:
+        total = 0
+    if total > 0 and pixels * copies * 8 > total * 0.75:
+        raise ValueError('This operation would use too much memory. Reduce the image size or choose a smaller export.')
+
+
 def image_size(path):
     """(width, height) of a photo from its header (FITS included), without decoding it."""
     if os.path.splitext(str(path))[1].lower() in ('.fit', '.fits', '.fts'):
@@ -249,13 +346,21 @@ def image_size(path):
         s = atlas_fits.size(path)
         if s is None:
             raise OSError(f'{os.path.basename(path)} is not a FITS image LunarAtlas reads')
-        return s
+        return check_size(*s)
     from PIL import Image
-    with Image.open(path) as im:
-        return im.size
+    try:
+        size = _tiff_size(path)
+        if size:
+            return check_size(*size)
+        with Image.open(path) as im:
+            return check_size(*im.size)
+    except (struct.error, Image.DecompressionBombError) as e:
+        raise ValueError(f'Cannot safely read the image dimensions: {e}') from None
 
 
 def cv_imwrite(path, img, params=()):
+    if img.nbytes > 32 << 20 and (sys.platform != 'win32' or str(path).isascii()):
+        return cv2.imwrite(str(path), img, params)
     ok, buf = cv2.imencode(os.path.splitext(path)[1], img, list(params))
     if not ok:
         return False

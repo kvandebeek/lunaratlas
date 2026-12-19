@@ -138,7 +138,7 @@ def clean(d):
         v = d.get(key) or []
         if not isinstance(v, list):
             raise ValueError(f'{key}: not a list')
-        out[key] = list(dict.fromkeys(x for x in v if isinstance(x, str) and x in known))[:200 if key == 'unused' else 10]
+        out[key] = list(dict.fromkeys(x for x in v if isinstance(x, str) and x in known))[:len(known) if key == 'unused' else 10]
     return out
 
 
@@ -171,7 +171,18 @@ def load():
     return json.loads(json.dumps(_cache[1]))
 
 
+def _lock():
+    from atlas_paths import file_lock
+    os.makedirs(os.path.dirname(os.path.abspath(path())), exist_ok=True)
+    return file_lock(path())
+
+
 def save(d):
+    with _lock():
+        return _save(d)
+
+
+def _save(d):
     """Check d and write it (this user only, never half-written). Returns what was written."""
     d = clean(d)
     p = path()
@@ -238,6 +249,11 @@ def text(s):
 
 
 def add(telescope, barlow, camera, binning=1):
+    with _lock():
+        return _add(telescope, barlow, camera, binning)
+
+
+def _add(telescope, barlow, camera, binning):
     """The short form's answer: each part added unless an equal one is there already, the setup it makes put first
     in recent. Returns (equipment, setup id)."""
     d = load()
@@ -270,16 +286,21 @@ def add(telescope, barlow, camera, binning=1):
     sid = f"{t['id']}/{b['id'] if b else NATIVE}/{c['id']}/{binning}"
     d['unused'] = [x for x in d['unused'] if x != sid]
     d['recent'] = [sid] + [x for x in d['recent'] if x != sid]
-    return save(d), sid
+    return _save(d), sid
 
 
 def remember(sid):
     """sid was used for a photo: first in recent (nothing happens for an unknown one)."""
+    with _lock():
+        _remember(sid)
+
+
+def _remember(sid):
     d = load()
     if find(sid, d) is None:
         return
     d['recent'] = [sid] + [x for x in d['recent'] if x != sid]
-    save(d)
+    _save(d)
 
 
 def site():

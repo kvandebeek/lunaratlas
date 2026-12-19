@@ -20,6 +20,7 @@ import re
 import secrets
 import shutil
 import threading
+import subprocess
 import time
 import http.client
 from datetime import datetime
@@ -30,7 +31,7 @@ import numpy as np
 import atlas_equipment as eq
 from atlas_ephem import SHARPCAP
 from atlas_geo import load_geo, sha256_file, sidecar_path
-from atlas_paths import (CACHE, IMAGE_EXT, _UMASK, cv_imread, is_export_name, private_dir, publish, self_command,
+from atlas_paths import (app_version, file_lock, image_size, CACHE, IMAGE_EXT, _UMASK, cv_imread, is_export_name, private_dir, publish, self_command,
                          same_folder, temp_beside, user_dir, work_folder)
 from atlas_view import (PAGE, ExportJob, Server, Session, open_folder, open_in_browser, run_server, start_server,
                         tile_dir)
@@ -72,7 +73,20 @@ class App:
         self.server: Server | None = None
         self.window = None                          # the pywebview window, when there is one
         self.seen = time.monotonic()                # last request from a page (browser mode: the idle exit)
-        self.ingested: set[str] = set()             # images handed over (--ingest) outside the work folder
+        self.admission = threading.RLock()
+        self.pending = None
+        self.stopping = False
+        self.viewer_seen = -1e9
+        self.requests = {}
+        self.request_states = {}
+        self.current_request = None
+        self.history = os.path.join(user_dir('data'), 'imports-' + hashlib.sha256(os.fsencode(os.path.realpath(folder))).hexdigest()[:16] + '.json')
+        try:
+            with open(self.history, encoding='utf-8') as f:
+                items = json.load(f)
+            self.ingested = {i for i in items if isinstance(i, str) and os.path.realpath(i) == i and os.path.isfile(i)} if isinstance(items, list) else set()
+        except (OSError, ValueError):
+            self.ingested = set()             # images handed over (--ingest) outside the work folder
         self.handoff, self.handoff_shown = 0, 0     # how many were handed over, and the last one a page took up
 
     def say(self, *a):
@@ -83,12 +97,22 @@ class App:
     # ------------------------------------------------------------ routes
     def get(self, h, p):
         self.seen = time.monotonic()
-        if p == '/app/ping':
+        if p == '/app/capabilities':
+            h.json(receive(None, None))
+        elif p == '/app/ping':
             h.reply(PING, 'text/plain')
         elif p == '/app' or (p in ('/', '/index.html') and h.srv.session is None):
             h.file(os.path.join(PAGE, 'app.html'), 'text/html; charset=utf-8')
         elif p == '/app/status':
+            if self.server and self.server.session and h.path.endswith('?viewer=' + self.server.session.sid):
+                self.viewer_seen = time.monotonic()
             h.json(self.status())
+        elif p == '/app/receipt':
+            from urllib.parse import parse_qs, urlsplit
+            key = parse_qs(urlsplit(h.path).query).get('request', [''])[0]
+            if key == self.current_request and self.requests.get(key) == self.path:
+                self.request_states[key] = self.receipt()
+            h.json(self.request_states.get(key, dict(status='unknown')))
         elif p == '/app/recent':
             h.json(dict(folder=self.folder, images=self.recent()))
         elif p == '/app/thumb':
@@ -118,6 +142,8 @@ class App:
         return True
 
     def post(self, h, p):
+        if self.stopping:
+            return h.json(dict(error='LunarAtlas is stopping.'), 409) or True
         if p == '/app/upload':
             self.upload(h)
         elif p in ('/app/locate', '/app/open'):
@@ -138,9 +164,23 @@ class App:
             setup = o.get('setup')                  # checked before anything changes: a refused request leaves the
             if setup is not None and (not isinstance(setup, str) or eq.find(setup) is None):     # current photo as it is
                 return h.json(dict(error='that setup is not in the equipment any more'), 400) or True
+            stamp = o.get('time')
+            if stamp is not None:
+                from atlas_ephem import parse_when
+                try:
+                    if not isinstance(stamp, str):
+                        raise ValueError('Enter the capture time in UTC.')
+                    parse_when(stamp)
+                except ValueError as exc:
+                    return h.json(dict(error=str(exc)), 400) or True
+            if self.pending:
+                return h.json(dict(error='Another photo is waiting. Finish the handoff first.'), 409) or True
+            if self.current_request and path != self.path:
+                self.request_states[self.current_request] = self.receipt()
+                self.current_request = None
             self.path, self.error, self.lines = path, None, []
             if p == '/app/locate':
-                self.locate(path, bool(o.get('force')), setup, bool(o.get('any_scale')))
+                self.locate(path, bool(o.get('force')), setup, bool(o.get('any_scale')), stamp)
             else:
                 self.open(path)
             h.json(dict(ok=True))
@@ -168,7 +208,7 @@ class App:
                     raise ValueError('the longest side must be between 256 and 100000 px')
             except (ValueError, AttributeError, TypeError) as e:
                 return h.json(dict(error=str(e)), 400) or True
-            if self.busy():
+            if self.busy() or self.phase == 'equipment' or self.pending:
                 return h.json(dict(error='LunarAtlas is busy with a photo or an export: try again when it is done'), 409) or True
             self.start_batch(paths, fmt, size, bool(o.get('skip_existing')))
             h.json(dict(ok=True))
@@ -198,6 +238,8 @@ class App:
                     before, after = atlas_data.refresh_names(self.log)
                     return h.json(dict(message=f'IAU names fetched again: {after} features (before: {before or "none"}).')) or True
                 if o.get('action') == 'remove':
+                    if self.busy():
+                        return h.json(dict(error='Wait for the current job before clearing data.'), 409) or True
                     s = self.server.session if self.server else None
                     keep = (tile_dir(s.image),) if s else ()            # the open photo keeps its tiles
                     freed = atlas_data.remove(key, keep=keep)
@@ -236,21 +278,56 @@ class App:
                 return h.json(dict(error='no handoff number'), 400) or True
             self.handoff_shown = max(self.handoff_shown, min(n, self.handoff))
             h.json(dict(ok=True))
+        elif p == '/app/handoff/accept':
+            o = h.body()
+            session = h.srv.session
+            if (not session or not self.pending or not isinstance(o, dict) or o.get('sid') != session.sid
+                    or self.pending[0] != o.get('request') or self.busy()):
+                return h.json(dict(error='Image changed or Atlas is busy'), 409) or True
+            self.current_request, path = self.pending
+            self.pending = None
+            self.ingest(path)
+            h.json(dict(ok=True))
         elif p == '/app/ingest':
             try:
                 o = h.body()
                 path = os.path.realpath(o.get('path')) if isinstance(o, dict) else None
                 if not path or os.path.splitext(path)[1].lower() not in IMAGE_EXT or not os.path.isfile(path):
                     raise ValueError('the supplied path is not a readable TIFF, PNG or JPEG image')
-                if self.phase in ('locating', 'opening') or self.busy():
-                    return h.json(dict(error='busy with another image'), 409) or True
-                self.ingest(path)
+                request = o.get('request') or secrets.token_hex(16)
+                if not isinstance(request, str) or not re.fullmatch('[a-zA-Z0-9_-]{1,80}', request):
+                    raise ValueError('invalid request ID')
+                if request in self.requests:
+                    if self.requests[request] != path:
+                        raise ValueError('request ID belongs to another photo')
+                    return h.json(dict(ok=True, request=request, status='accepted', version=app_version())) or True
+                if self.busy() or self.phase == 'equipment' or self.pending:
+                    return h.json(dict(error='busy with another image', status='busy'), 409) or True
+                width, height = image_size(path)
+                if o.get('protocol'):
+                    from atlas_ephem import handoff
+                    data = handoff(path)
+                    if o['protocol'] != 1 or not data or (data.get('width'), data.get('height')) != (width, height):
+                        raise ValueError('The TIFF does not match the LunarMosaic handoff record.')
+                if self.current_request:
+                    self.request_states[self.current_request] = self.receipt()
+                if h.srv.session and time.monotonic() - self.viewer_seen < 8:
+                    self.pending = (request, path)
+                    self.request_states[request] = dict(status='needs_input', error='Finish editing the current photo in LunarAtlas.')
+                else:
+                    self.current_request = request
+                    self.ingest(path)
+                self.requests[request] = path
+                if len(self.requests) > 256:
+                    expired = next(iter(self.requests))
+                    self.requests.pop(expired)
+                    self.request_states.pop(expired, None)
                 if self.window is not None:
                     self.window.restore()
                     self.window.show()
-            except (ValueError, AttributeError, TypeError) as e:
+            except (ValueError, OSError, AttributeError, TypeError) as e:
                 return h.json(dict(error=str(e)), 400) or True
-            h.json(dict(ok=True))
+            h.json(dict(ok=True, request=request, status='accepted', version=app_version()))
         else:
             return False
         return True
@@ -378,6 +455,15 @@ class App:
         image in the work folder (locate again, open, its thumbnail), and the next status says it was handed over."""
         path = os.path.realpath(path)
         self.ingested.add(path)
+        private_dir(os.path.dirname(self.history))
+        fd = temp_beside(self.history)
+        try:
+            with open(fd, 'w', encoding='utf-8') as f:
+                json.dump(sorted(self.ingested), f)
+            os.replace(fd, self.history)
+        finally:
+            if os.path.exists(fd):
+                os.unlink(fd)
         self.path, self.error, self.lines = path, None, []
         self.handoff += 1
         if self.located(path):
@@ -385,28 +471,43 @@ class App:
         else:
             self.locate(path, False)
 
-    def locate(self, path, force, setup=None, any_scale=False):
+    def locate(self, path, force, setup=None, any_scale=False, stamp=None):
         self.phase, self.cancelled = 'locating', False
         cmd = self_command('locate', path) + (['--force'] if force else []) + ['--ask-equipment'] \
             + (['--setup', setup] if setup else []) + (['--any-scale'] if any_scale else [])
+        if stamp:
+            cmd += ['--time', stamp]
         self.say(f'positioning {os.path.basename(path)}')
-        self.job = ExportJob(cmd, sidecar_path(path))
+        self.job = None
+        try:
+            job = self.job = ExportJob(cmd, sidecar_path(path))
+        except (OSError, RuntimeError) as exc:
+            self.phase, self.error = 'failed', str(exc)
+            raise
 
         def wait():
-            self.job.proc.wait()
-            while self.job.state == 'running':          # the reader thread sets the state after the last line
+            job.proc.wait()
+            while job.state == 'running':          # the reader thread sets the state after the last line
                 threading.Event().wait(0.1)
-            self.lines += self.job.lines
+            if self.job is not job:
+                return
+            self.lines += job.lines
             if self.cancelled:
                 self.phase, self.error, self.cancelled = 'idle', None, False
                 self.say('cancelled')
-            elif self.job.state == 'done':
+            elif job.state == 'done':
                 self.open(path)
-            elif eq.NEED in (self.job.error or ''):
+            elif eq.NEED in (job.error or ''):
                 self.phase, self.error = 'equipment', None              # the page asks what took it, then again
             else:
-                self.phase, self.error = 'failed', self.job.error
-        threading.Thread(target=wait, daemon=True).start()
+                self.phase, self.error = 'failed', job.error
+        try:
+            threading.Thread(target=wait, daemon=True).start()
+        except RuntimeError as exc:
+            job.proc.terminate()
+            job.proc.wait()
+            self.phase, self.error = 'failed', str(exc)
+            raise
 
     def open(self, path):
         self.phase = 'opening'
@@ -427,7 +528,11 @@ class App:
                 self.phase, self.error = 'failed', str(e)
             except Exception as e:                       # noqa: BLE001  (shown on the page, the server carries on)
                 self.phase, self.error = 'failed', f'{e.__class__.__name__}: {e}' if str(e) else e.__class__.__name__
-        threading.Thread(target=work, daemon=True).start()
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except RuntimeError as exc:
+            self.phase, self.error = 'failed', str(exc)
+            raise
 
     def align_info(self, h):
         """What the Place it by hand page needs: the photo's size, the names to pick from, and the capture time."""
@@ -499,6 +604,7 @@ class App:
         os.remove(results)                          # written by the batch itself, after each photo
         cmd = self_command('batch', *paths, '--format', fmt, '--results', results) \
             + (['--max-size', str(size)] if size else ['--max-size', '100000']) + (['--skip-existing'] if skip else [])
+        self.batch_status()
         self.say(f'naming {len(paths)} photos')
         self.batch = dict(job=ExportJob(cmd, results), results=results, cancelled=False, paths=paths)
 
@@ -507,6 +613,8 @@ class App:
         if not b:
             return dict(state='none')
         job = b['job']
+        if 'final' in b:
+            return b['final']
         try:
             with open(b['results'], encoding='utf-8') as fh:
                 r = json.load(fh)
@@ -514,12 +622,19 @@ class App:
             r = dict(total=len(b['paths']), results=[], current=None, pending=[os.path.basename(p) for p in b['paths']])
         running = job.proc.poll() is None or job.state == 'running'
         state = 'running' if running else 'cancelled' if b['cancelled'] else 'done' if r.get('done') else 'failed'
-        return dict(r, state=state, lines=job.lines[-12:], error=None if running or r.get('done') else job.error)
+        status = dict(r, state=state, lines=job.lines[-12:], error=None if running or r.get('done') else job.error)
+        if not running:
+            b['final'] = status
+            try:
+                os.remove(b['results'])
+            except OSError:
+                pass
+        return status
 
     def busy(self):
         s = self.server.session if self.server else None
         b = self.batch
-        return (self.phase in ('locating', 'opening') or bool(s and s.job and s.job.state == 'running')
+        return (self.stopping or self.phase in ('locating', 'opening') or bool(s and s.job and s.job.state == 'running')
                 or bool(b and b['job'].proc.poll() is None))
 
     def stop_jobs(self):
@@ -528,6 +643,16 @@ class App:
         for job in (self.job, s.job if s else None, self.batch['job'] if self.batch else None):
             if job is not None and job.proc.poll() is None:
                 job.proc.terminate()
+                try:
+                    job.proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    job.proc.kill()
+                    job.proc.wait()
+        if self.batch:
+            try:
+                os.remove(self.batch['results'])
+            except OSError:
+                pass
 
     def folders(self):
         """Where this app keeps things, for the Settings page: the photos, and the data and cache folders, which are
@@ -535,15 +660,25 @@ class App:
         return dict(work=self.folder, data=user_dir('data'), cache=CACHE)
 
     def quit(self):
+        self.stopping = True
         if self.window is not None:
             self.window.destroy()                      # run() then stops the server
         elif self.server is not None:
             threading.Thread(target=self.server.shutdown, daemon=True).start()
 
+    def receipt(self):
+        failed = 'refused' if self.error and self.error.startswith('not annotated') else 'failed'
+        if self.error and 'needs its capture time' in self.error:
+            failed = 'needs_input'
+        status = {'ready': 'ready', 'equipment': 'needs_input', 'failed': failed, 'idle': 'cancelled'}.get(self.phase, 'working')
+        return dict(status=status, error=self.error, request=self.current_request, version=app_version())
+
     def status(self):
         lines = self.lines + (self.job.lines if self.job and self.phase == 'locating' else [])
         refused = bool(self.error and self.error.startswith('not annotated'))
-        return dict(phase=self.phase, path=self.path, name=os.path.basename(self.path or ''), error=self.error,
+        session = self.server.session if self.server else None
+        return dict(phase=self.phase, viewer=session.sid if session else None, viewer_active=time.monotonic() - self.viewer_seen < 8,
+                    pending=self.pending[0] if self.pending else None, path=self.path, name=os.path.basename(self.path or ''), error=self.error,
                     refused=refused, lines=lines[-60:], handoff=self.handoff, handoff_shown=self.handoff_shown)
 
     def cancel(self):
@@ -595,19 +730,25 @@ class App:
         try:
             names = os.listdir(self.folder)
         except OSError:
-            return out
-        for n in names:
-            p = os.path.join(self.folder, n)
+            names = []
+        paths = {os.path.realpath(os.path.join(self.folder, n)) for n in names if not os.path.islink(os.path.join(self.folder, n))}
+        for p in paths | self.ingested.copy():
+            n = os.path.basename(p)
             if n.startswith('.') or os.path.splitext(n)[1].lower() not in IMAGE_EXT or not os.path.isfile(p) \
                     or is_export_name(n):       # hidden: macOS's ._NAME metadata files on exFAT and network shares
                 continue
-            geo, side = load_geo(p)
+            try:
+                geo, side = load_geo(p)
+                st = os.stat(p)
+                when = taken(p)
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
             g = side.get('quality_gate') if isinstance(side, dict) else None
             low = isinstance(g, dict) and not g.get('ok', True)
             reasons = [r for r in (g.get('reasons') or []) if isinstance(r, str)] if low and isinstance(g, dict) else []
-            out.append(dict(name=n, path=p, mtime=os.path.getmtime(p), size=os.path.getsize(p), located=geo is not None,
+            out.append(dict(name=n, path=p, mtime=st.st_mtime, size=st.st_size, located=geo is not None,
                             status='unsolved' if geo is None else 'low' if low else 'solved', reasons=reasons,
-                            forced=bool(low and isinstance(g, dict) and g.get('forced')), taken=taken(p)))
+                            forced=bool(low and isinstance(g, dict) and g.get('forced')), taken=when))
         return sorted(out, key=lambda r: -r['mtime'])[:30]
 
 
@@ -742,6 +883,71 @@ def focus(port, token):
         c.close()
 
 
+def receive(path, request):
+    """The short-lived console receiver owns discovery and keeps local credentials inside Atlas."""
+    if not path:
+        folder = os.path.join(os.path.dirname(PAGE), 'knowledge')
+        knowledge = None
+        try:
+            with open(os.path.join(folder, 'knowledge_bundle.json'), encoding='utf-8') as f:
+                bundle = json.load(f)
+            if all(sha256_file(os.path.join(folder, name)) == record['sha256']
+                   for name, record in bundle['files'].items()):
+                knowledge = bundle['version']
+        except (OSError, KeyError, TypeError, AttributeError, ValueError):
+            pass
+        return dict(status='supported', knowledge=knowledge, protocol=1, version=app_version(),
+                    max_side=32766, max_pixels=400000000)
+    if not request or not re.fullmatch('[a-zA-Z0-9_-]{1,80}', request):
+        raise ValueError('A request ID is required.')
+    path = os.path.realpath(path)
+    image_size(path)
+    st = read_state()
+    if not st or not already_running(st['port'], st['token']):
+        child = subprocess.Popen(self_command('app', '--idle-exit', '180'), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=os.name != 'nt')
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            st = read_state()
+            if st and already_running(st['port'], st['token']):
+                break
+            if child.poll() not in (0, None):
+                raise RuntimeError('Could not start LunarAtlas.')
+            time.sleep(.2)
+        else:
+            raise RuntimeError('Timed out starting LunarAtlas.')
+
+    def call(route, data=None):
+        c = http.client.HTTPConnection('127.0.0.1', st['port'], timeout=30)
+        try:
+            c.request('POST' if data else 'GET', route, json.dumps(data).encode() if data else None,
+                      headers={'Host': 'localhost', 'Content-Type': 'application/json', 'X-LA-Token': st['token']})
+            response = c.getresponse()
+            result = json.loads(response.read())
+            if response.status != 200:
+                return dict(status=result.get('status', 'invalid'), error=result.get('error', 'Import refused'))
+            return result
+        except (ValueError, http.client.HTTPException):
+            raise RuntimeError('Close the older LunarAtlas app and retry.') from None
+        finally:
+            c.close()
+
+    caps = call('/app/capabilities')
+    if caps.get('protocol') != 1 or caps.get('version') != app_version():
+        return dict(status='incompatible', error='Restart LunarAtlas to use the installed version.')
+    result = call('/app/ingest', dict(path=path, request=request, protocol=1))
+    if result.get('status') != 'accepted':
+        return result if 'status' in result else dict(status='incompatible', error='Update the running LunarAtlas.')
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        progress = call('/app/receipt?request=' + request)
+        if progress.get('status') != 'working':
+            return dict(progress, request=request, version=result.get('version'))
+        time.sleep(.35)
+    return result
+
+
 def ingest_request(port, token, path):
     """Ask an already-running packaged app to open a local image without copying it."""
     c = http.client.HTTPConnection('127.0.0.1', port, timeout=3)
@@ -781,12 +987,24 @@ def idle_exit(app, srv, seconds, log):
 def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=0.0, ingest=None):
     """window: True = an app window (pywebview), False = the browser, None = a window when pywebview is there.
     idle: in browser mode, seconds without a page after which the launcher stops (0 = never)."""
+    if ingest and (os.path.splitext(ingest)[1].lower() not in IMAGE_EXT or not os.path.isfile(ingest)):
+        raise SystemExit('Invalid handoff image')
+    private_dir(os.path.dirname(state_file()))
+    with file_lock(state_file()):
+        started = _start(port, open_browser, folder, log, window, ingest)
+    if not started:
+        return
+    app, srv, webview = started
+    _serve(app, srv, webview, idle, open_browser, log)
+
+
+def _start(port, open_browser, folder, log, window, ingest):
     st = read_state()
     if st and already_running(st['port'], st['token']):
         log(f"already running: http://localhost:{st['port']}/app")
         if ingest:
             if not ingest_request(st['port'], st['token'], ingest):
-                log('could not hand the image to the running LunarAtlas app')
+                raise SystemExit('could not hand the image to the running LunarAtlas app. It may be busy.')
         if not focus(st['port'], st['token']) and open_browser:
             open_in_browser(f"http://localhost:{st['port']}/app?t={st['token']}", log)
         return
@@ -803,6 +1021,10 @@ def run(port=8766, open_browser=True, folder=None, log=print, window=None, idle=
             app.ingest(p)
         else:
             log(f'{ingest}: not a readable TIFF, PNG or JPEG image; starting without it')
+    return app, srv, webview
+
+
+def _serve(app, srv, webview, idle, open_browser, log):
     if webview is None:
         if idle:
             idle_exit(app, srv, idle, log)

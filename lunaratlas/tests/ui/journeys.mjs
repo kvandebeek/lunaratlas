@@ -47,6 +47,20 @@ const zoom = (b) => b.js('__atlas.view.s');
 async function openViewer(b) { await b.goto(BASE + '/', ready); await sleep(400); }
 
 const J = {
+  async failedLoad(b, ok) {
+    await b.goto(BASE + '/', "document.body.textContent.includes('Could not load saved edits')");
+    await b.press('g'); await sleep(600);
+    await ok(await b.js("!window.__atlas && !!document.querySelector('button')"), 'failed loads offer retry and disable editing');
+  },
+  async handoff(b, ok) {
+    await openViewer(b);
+    await b.press('g');
+    const result = await b.js(`fetch('/app/ingest', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({path: ` + JSON.stringify(args.image) + `})}).then(r => r.json())`);
+    await ok(result.ok, 'accepted the second image');
+    await b.until("window.ATLAS && ATLAS.image === 'next.tif' && window.__atlas", 30000, 'the second image');
+    await ok(await b.js('!__atlas.edits.shapes.length'), 'opened a separate set of edits');
+  },
   // ---------------------------------------------------------------- the tool bar
   async tools(b, ok) {
     await openViewer(b);
@@ -896,6 +910,16 @@ const J = {
   },
 
   // several photos: dropped together they make a queue, named and exported one after the other
+  async stopQueue(b, ok) {
+    await b.goto(BASE + '/app');
+    await b.chooseFile('#drop', args.images);
+    await b.until(`!document.getElementById('batch').hidden`, 3000, 'the queue');
+    await b.js(`window.LA_EXIF.captureTime = () => new Promise(resolve => setTimeout(() => resolve(null), 1200))`);
+    await b.click('#bgo');
+    await b.click('#bstop');
+    await b.until(`/^Stopped/.test(document.getElementById('bsum').textContent)`, 5000, 'stop before the first upload');
+    await ok(/2 not done/.test(await b.text('#bsum')), 'both rows are available for retry');
+  },
   async queue(b, ok) {
     await b.goto(BASE + '/app');
     await b.until(`document.getElementById('folder').textContent.length > 0`, 5000, 'the launcher');

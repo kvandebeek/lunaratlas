@@ -184,7 +184,7 @@ function reset() {
 function working(title) {
   show('#pick', false); show('#details', false); show('#work'); show('#recentbox', false);
   $('#wtitle').textContent = title;
-  show('#werr', false); show('#force', false); show('#again', false); show('#stop');
+  show('#retrytime', false); show('#werr', false); show('#force', false); show('#again', false); show('#stop');
   show('#anyscale', false); show('#othersetup', false);
   $('#stop').disabled = false;
   $('#log').textContent = '';
@@ -215,6 +215,7 @@ function fail(msg, refused) {
     $('#werr').append(ul);
   }
   const notFound = /close-up not found|no optics setup gives a close-up/.test(msg || '');
+  show('#retrytime', !!path && /needs its capture time/.test(msg || ''));
   show('#werr'); show('#stop', false); show('#again'); show('#force', !!refused);
   show('#anyscale', notFound && !lastAny); show('#othersetup', notFound);
   show('#manual', !!path && !refused);         // not found: the person can show LunarAtlas where it is (/align)
@@ -362,6 +363,10 @@ $('#go').onclick = upload;
 $('#cancel').onclick = reset;
 $('#when').oninput = () => show('#whenfrom', false);      // the user's own time: the camera note no longer applies
 $('#again').onclick = reset;
+$('#retrytime').onclick = () => {
+  const utc = prompt('When was this image taken? Enter UTC as YYYY-MM-DDTHH:MM.');
+  if (utc) locateWith({ time: utc.trim() });
+};
 $('#stop').onclick = stop;
 $('#force').onclick = () => { working('Finding where this is on the Moon'); begin('/app/locate', { force: true }); };
 $('#anyscale').onclick = () => locateWith({ any_scale: true });
@@ -388,6 +393,11 @@ $('#quit').onclick = () => post('/app/quit').finally(() => {
 // an image handed over by another Lunar app (--ingest), at start or while this page is open: this page takes it up
 // (once, whichever page asks first) unless it is busy with a photo of its own, and follows it as it would an upload
 function takeHandoff(s) {
+  if (s.pending && s.viewer && !xhr && $('#work').hidden && $('#batch').hidden && $('#details').hidden) {
+    // A viewer may have closed while Atlas was waiting for it. Never take a live viewer's place.
+    if (!s.viewer_active) post('/app/handoff/accept', { sid: s.viewer, request: s.pending }).catch(() => {});
+    return true;
+  }
   if (!(s.handoff > s.handoff_shown) || xhr || (!$('#work').hidden && !st.failed)) return false;
   post('/app/handoff/seen', { n: s.handoff }).catch(() => {});
   file = null; path = s.path;
@@ -442,26 +452,44 @@ function renderQueue() {
     ul.append(li);
   }
 }
-function copyOne(q) {                          // the same copy into the work folder as one photo, its EXIF time with it
-  return new Promise(async (resolve) => {
-    let when = '';
-    if (!STAMP.test(q.name)) {
-      const t = await window.LA_EXIF.captureTime(q.file).catch(() => null);
-      if (t && t.when) when = new Date(t.when).toISOString().slice(0, 16);
+let batchRun;
+async function copyOne(q, run) {
+  let when = '';
+  if (!STAMP.test(q.name)) {
+    const t = await window.LA_EXIF.captureTime(q.file).catch(() => null);
+    if (run.stopped) return;
+    if (t && t.when) {
+      if (!t.zone && run.local === undefined)
+        run.local = confirm('Some camera times have no time zone. Use this computer’s local time for them? Cancel leaves those times unknown.');
+      const date = new Date(t.utc ?? t.when);
+      if ((t.zone || run.local) && Number.isFinite(date.getTime())) when = date.toISOString().slice(0, 16);
     }
-    const x = new XMLHttpRequest();
+  }
+  return new Promise((resolve) => {
+    const x = run.upload = new XMLHttpRequest();
+    x.onabort = resolve;
+    x.timeout = 600000;
     x.open('POST', '/app/upload?name=' + encodeURIComponent(q.name) + '&time=' + encodeURIComponent(when));
     x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { /* below */ }
       if (x.status === 200) { q.path = j.path; q.status = 'queued'; } else { q.status = 'failed'; q.detail = j.error || 'the copy failed'; }
       resolve(); };
     x.onerror = () => { q.status = 'failed'; q.detail = 'the copy failed: is LunarAtlas still running?'; resolve(); };
+    x.ontimeout = x.onerror;
     x.send(q.file);
   });
 }
 async function runQueue(rows) {
+  const run = batchRun = { stopped: false, submitted: false, todo: [] };
+  $('#bstop').disabled = false;
   show('#bopts', false); show('#bgo', false); show('#bretry', false); show('#bshow', false); show('#bstop'); show('#bdone', false);
-  for (const q of rows) if (!q.path) { q.status = 'copying'; renderQueue(); await copyOne(q); renderQueue(); }
-  const todo = rows.filter((q) => q.path);
+  for (const q of rows) if (!q.path) {
+    q.status = 'copying'; renderQueue();
+    try { await copyOne(q, run); } catch (e) { q.status = 'failed'; q.detail = e.message; }
+    run.upload = null;
+    if (run.stopped) return finishQueue({ state: 'cancelled' });
+    renderQueue();
+  }
+  const todo = run.todo = rows.filter((q) => q.path);
   if (!todo.length) return finishQueue();
   for (const q of todo) { q.status = 'queued'; q.detail = ''; q.seconds = 0; }
   const size = +$('#bsize').value || null;
@@ -469,26 +497,52 @@ async function runQueue(rows) {
     const r = await post('/app/batch', { paths: todo.map((q) => q.path), format: $('#bfmt').value, max_size: size });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || r.statusText); }
   } catch (e) { $('#bsum').textContent = 'Could not start: ' + e.message; show('#bstop', false); show('#bgo'); show('#bdone'); return; }
+  run.submitted = true;
+  if (run.stopped) cancelBatch();
   clearInterval(bTimer); bTimer = setInterval(pollQueue, 700); pollQueue();
 }
 async function pollQueue() {
-  let s; try { s = await (await fetch('/app/batch')).json(); } catch (e) { return; }
-  // the same photo by its path, else by its file name (a folder reached through a link has two spellings)
-  const base = (p) => String(p).split(/[\\/]/).pop();
-  const byPath = new Map(queue.filter((q) => q.path).map((q) => [q.path, q]));
-  const byName = new Map(queue.filter((q) => q.path).map((q) => [base(q.path), q]));
-  for (const r of s.results || []) {
-    const q = byPath.get(r.path) || byName.get(base(r.path));
-    if (q) Object.assign(q, { status: r.status, detail: r.detail, seconds: r.seconds });
+  const run = batchRun;
+  if (!run || run.polling) return;
+  run.polling = true;
+  let s;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch('/app/batch', { signal: controller.signal });
+      if (!response.ok) throw new Error(response.statusText);
+      s = await response.json();
+      run.failures = 0;
+    } finally { clearTimeout(timeout); }
+  } catch (e) {
+    if (batchRun !== run) return;
+    run.failures = (run.failures || 0) + 1;
+    $('#bsum').textContent = 'Waiting for LunarAtlas to reconnect…';
+    if (run.failures >= 5) {
+      clearInterval(bTimer);
+      $('#bsum').textContent = 'Connection lost. The batch may still be running.';
+      show('#breconnect'); $('#bstop').disabled = false;
+    }
+    return;
   }
-  if (s.current) { const q = byName.get(base(s.current)); if (q && q.status === 'queued') q.status = 'now'; }
+  finally { run.polling = false; }
+  if (batchRun !== run) return;
+  // The worker returns results in submission order, including repeated paths.
+  (s.results || []).forEach((r, i) => {
+    const q = run.todo[i];
+    if (q) Object.assign(q, { status: r.status, detail: r.detail, seconds: r.seconds });
+  });
+  const next = run.todo[(s.results || []).length];
+  if (s.current && next && next.status === 'queued') next.status = 'now';
   renderQueue();
   const done = (s.results || []).length, total = s.total || queue.length;
   $('#bsum').textContent = s.state === 'running' ? `${done} of ${total} done${s.current ? ' · now ' + s.current : ''}` : '';
   if (s.state !== 'running') { clearInterval(bTimer); finishQueue(s); }
 }
 function finishQueue(s) {
-  for (const q of queue) if (q.status === 'queued' || q.status === 'now') { q.status = 'failed'; q.detail = s && s.state === 'cancelled' ? 'stopped' : (s && s.error) || 'not done'; }
+  batchRun = null; show('#breconnect', false);
+  for (const q of queue) if (['waiting', 'copying', 'queued', 'now'].includes(q.status)) { q.status = 'failed'; q.detail = s && s.state === 'cancelled' ? 'stopped' : (s && s.error) || 'not done'; }
   renderQueue();
   const n = (k) => queue.filter((q) => q.status === k).length;
   const parts = [[n('exported'), 'exported'], [n('skipped'), 'already done'], [n('refused'), 'refused by the quality check'], [n('failed'), 'not done']]
@@ -498,7 +552,24 @@ function finishQueue(s) {
   show('#bretry', n('failed') + n('refused') > 0);
 }
 $('#bgo').onclick = () => runQueue(queue);
-$('#bstop').onclick = () => { $('#bstop').disabled = true; post('/app/batch/cancel').finally(() => { $('#bstop').disabled = false; }); };
+async function cancelBatch() {
+  const run = batchRun;
+  if (!run) return;
+  run.stopped = true;
+  $('#bstop').disabled = true;
+  if (run.upload) run.upload.abort();
+  if (run.submitted) {
+    try { if (!(await post('/app/batch/cancel')).ok) throw new Error(); }
+    catch { $('#bsum').textContent = 'Stop failed. Please retry.'; $('#bstop').disabled = false; }
+  }
+}
+$('#bstop').onclick = cancelBatch;
+$('#breconnect').onclick = () => {
+  show('#breconnect', false);
+  if (!batchRun) return;
+  batchRun.failures = 0;
+  bTimer = setInterval(pollQueue, 700); pollQueue();
+};
 $('#bretry').onclick = () => runQueue(queue.filter((q) => q.status === 'failed' || q.status === 'refused'));
 $('#bshow').onclick = () => post('/app/folder');
 $('#bdone').onclick = () => { clearInterval(bTimer); show('#batch', false); queue = []; reset(); };

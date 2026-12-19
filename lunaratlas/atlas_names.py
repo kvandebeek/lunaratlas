@@ -6,7 +6,7 @@ import struct
 import zipfile
 
 from atlas_geo import DATA, download, write_json_atomic
-from atlas_paths import publish, temp_beside
+from atlas_paths import file_lock, publish, publish_set, temp_beside
 
 GAZ_URL = 'https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MOON_nomenclature_center_pts.zip'
 GAZ_DIR = os.path.join(DATA, 'iau')
@@ -78,7 +78,20 @@ def _download(log):
         temp = temp_beside(GAZ_DBF)
         with zf.open(info) as src, open(temp, 'wb') as out:
             shutil.copyfileobj(src, out)
-        publish(temp, GAZ_DBF)
+        cache = temp_beside(GAZ_JSON)
+        try:
+            feats = _features(_read_dbf(temp))
+            if not feats or any(not (-90 <= f['lat'] <= 90 and -180 <= f['lon'] <= 180 and 0 <= f['diam'] < 11000) for f in feats):
+                raise ValueError('Invalid lunar catalogue entries')
+            write_json_atomic(cache, feats, ensure_ascii=False)
+            with file_lock(GAZ_DBF):
+                publish_set([(temp, GAZ_DBF), (cache, GAZ_JSON)])
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise SystemExit(f'Cannot update lunar catalogue: {exc}') from None
+        finally:
+            for path in (temp, cache):
+                if os.path.exists(path):
+                    os.remove(path)
 
 
 def _build_json(log):
@@ -88,6 +101,12 @@ def _build_json(log):
         log(f'IAU nomenclature file is damaged ({e}): downloading it again')
         _download(log)
         rows = _read_dbf(GAZ_DBF)
+    feats = _features(rows)
+    write_json_atomic(GAZ_JSON, feats, ensure_ascii=False)
+    return feats
+
+
+def _features(rows):
     feats = []
     for r in rows:
         if not r['name']:
@@ -96,7 +115,6 @@ def _build_json(log):
         feats.append(dict(name=r['name'], cls=CLASS.get(r['type'], 'relief'), type=r['type'],
                           lat=round(float(r['center_lat']), 5), lon=round(lon, 5),
                           diam=round(float(r['diameter'] or 0), 3), origin=r['origin'], link=r['link']))
-    write_json_atomic(GAZ_JSON, feats, ensure_ascii=False)
     return feats
 
 

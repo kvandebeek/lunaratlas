@@ -32,6 +32,8 @@ jobs:
           node-version: '22'
       - name: Dependencies
         run: python -m pip install --require-hashes -r requirements-ci.lock
+      - name: Check the knowledge bundle
+        run: python lunaratlas/knowledge/validate.py
       - name: Everything parses
         run: |
           python -m compileall -q lunaratlas tool_settings.py scripts packaging

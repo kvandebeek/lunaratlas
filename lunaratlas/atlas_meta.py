@@ -117,14 +117,56 @@ def _tiff(data, xmp, description):
     return bytes(out)
 
 
+def _append_tiff(fh, xmp, description):
+    header = fh.read(8)
+    if header[:4] not in (b'II*\0', b'MM\0*'):
+        return False
+    order = '<' if header[:2] == b'II' else '>'
+    fh.seek(struct.unpack(order + 'I', header[4:])[0])
+    count = fh.read(2)
+    if len(count) != 2:
+        return False
+    n, = struct.unpack(order + 'H', count)
+    table = fh.read(n * 12 + 4)
+    if len(table) != n * 12 + 4 or n > 65533:
+        return False
+    entries = {struct.unpack(order + 'H', table[i:i+2])[0]: table[i:i+12] for i in range(0, n * 12, 12)}
+    end = fh.seek(0, 2)
+    payload = bytearray(end % 2)
+    for tag, kind, data in [(270, 2, description.encode('ascii', 'replace') + b'\0' if description else None), (700, 1, xmp)]:
+        if not data:
+            continue
+        if end + len(payload) + len(data) + len(table) + 32 >= 2 ** 32:
+            return False
+        value = data.ljust(4, b'\0') if len(data) <= 4 else struct.pack(order + 'I', end + len(payload))
+        entries[tag] = struct.pack(order + 'HHI', tag, kind, len(data)) + value
+        payload.extend(data)
+        payload.extend(b'\0' * (len(payload) % 2))
+    fh.write(payload)
+    offset = fh.tell()
+    fh.write(struct.pack(order + 'H', len(entries)) + b''.join(entries[k] for k in sorted(entries)) + table[-4:])
+    fh.seek(4)
+    fh.write(struct.pack(order + 'I', offset))
+    return True
+
+
 def embed(path, meta):
     """Add meta (see xmp_packet) to the image file at path, in place. True when it was added, False when the file is
     of a kind this does not change (it is then left exactly as it was)."""
-    with open(path, 'rb') as fh:
-        data = fh.read()
     xmp = xmp_packet(meta)
+    with open(path, 'r+b') as fh:
+        start = fh.read(4)
+        fh.seek(0)
+        if start[:2] in (b'II', b'MM'):
+            return _append_tiff(fh, xmp, meta.get('description'))
+        data = fh.read()
     if data[:2] == b'\xff\xd8':
         new = _jpeg(data, xmp)
+        if new is None and meta.get('facts'):
+            short = dict(meta, facts=['Full citations in ' + meta.get('sources_file', 'the companion sources file')])
+            new = _jpeg(data, xmp_packet(short))
+            if new is None:
+                new = _jpeg(data, xmp_packet(dict(short, keywords=[])))
     elif data[:4] == b'\x89PNG':
         new = _png(data, xmp)
     else:

@@ -87,7 +87,7 @@ export IMAGE [-o FILE] [--format tiff|png|jpg|svg] [--time UTC] [options]
 | `--font-scale F` | Label size factor. |
 | `--quality Q` | JPEG quality (default 92). |
 | `--force` | Export despite the quality check. |
-| `--overwrite` | With `-o`: replace a file that is already there. The default name is always replaced. |
+| `--overwrite` | With `-o`: replace a file that is already there. Automatic names replace only an unchanged export of the same photo with a matching manifest. |
 | `--time YYYY-MM-DDTHH:MM` | The capture time in UTC, for a file whose name has none — used if the photo must be located first. |
 
 Every on/off option has both forms, for example `--rims` / `--no-rims`, so you can override a `.env`
@@ -216,6 +216,10 @@ The launcher — what the packaged app runs. `--folder` changes the work folder 
 `~/Pictures/LunarAtlas`). With [pywebview](https://pywebview.flowrl.com) installed it gets a window of
 its own; `--no-window` forces the browser, and `--idle-exit SECONDS` then stops it that long after the
 last page was closed.
+
+`lunaratlas-cli receive` reports compatibility for LunarMosaic in JSON.
+See the [handoff format](https://github.com/kvandebeek/lunaratlas/blob/main/packaging/README.md)
+for delivery, acknowledgement and retries.
 
 `--ingest IMAGE` opens a photo handed over by another local app (LunarMosaic) where it is, without copying
 it to the work folder, so its sidecar and exports stay beside it. A photo that is not positioned yet is

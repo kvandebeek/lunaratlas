@@ -97,8 +97,6 @@ def refresh_names(log=print):
     except (OSError, ValueError, SystemExit):
         pass
     an._download(log)                                     # through a temporary file: the old list stays until then
-    if os.path.exists(an.GAZ_JSON):
-        os.remove(an.GAZ_JSON)                            # rebuilt from the new table on the next read
     after = len(an.load_features(log, sites=False))
     return before, after
 

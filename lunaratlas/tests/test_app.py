@@ -259,10 +259,18 @@ class CameraTimeInThePage(S.TempDir):
         with open(os.path.join(self.tmp, 'west.tif'), 'wb') as fh:       # Pillow writes no Exif IFD into a TIFF
             fh.write(big_endian_tiff('2025:07:15 01:30:00', '-04:00'))
         zone, clock, changed, west = self.read('zone.jpg', 'clock.jpg', 'changed.tif', 'west.tif')
+        from datetime import datetime, timezone
+        for record, stamp in ((zone, '2025-03-04T12:15'), (west, '2025-07-15T05:30')):
+            self.assertEqual(record.pop('utc'), datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp() * 1000)
         self.assertEqual(zone, {'when': '2025-03-04T13:15', 'zone': '+09:00'})      # 12:15 UTC, winter time in Brussels
         self.assertEqual(clock, {'when': '2025-07-14T23:50', 'zone': None})         # no zone: the clock as it reads
         self.assertEqual(changed, {'when': '2024-12-31T22:05', 'zone': None})       # no DateTimeOriginal: DateTime
         self.assertEqual(west, {'when': '2025-07-15T07:30', 'zone': '-04:00'})      # 05:30 UTC, summer time
+
+    def test_impossible_camera_times(self):
+        self.save('feb.jpg', original='2025:02:30 21:15:09')
+        self.save('zone.jpg', original='2025:02:28 21:15:09', offset='+27:00')
+        self.assertEqual(self.read('feb.jpg', 'zone.jpg'), [None, None])
 
     def test_no_time_no_fill(self):
         from PIL import Image
@@ -576,7 +584,9 @@ class Launcher(S.TempDir):
         names = {c['name'] for c in fit['overlay']}
         self.assertTrue({'Clavius', 'Mare Imbrium'} <= names and len(names) <= 120, 'the big craters and maria, where the fit puts them')
         self.assertFalse(os.path.exists(sidecar_path(path)), 'nothing kept before Use this fit')
-        bad = marks[:4] + [dict(name='Langrenus', x=5, y=5)]
+        duplicate = marks[:4] + [marks[3]]
+        self.assertEqual(self.call('POST', '/app/align', json.dumps(dict(path=path, marks=duplicate)).encode())[0], 400)
+        bad = marks[:4] + [dict(name='Clavius', x=5, y=5)]
         code, j = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=bad, save=True)).encode())
         self.assertEqual(code, 409, 'landmarks that disagree are not kept without force')
         code, j = self.call('POST', '/app/align', json.dumps(dict(path=path, marks=marks, save=True)).encode())

@@ -6,6 +6,8 @@ point (lat0, lon0) -> 2x2 affine + offset into image pixels -> smooth polynomial
 WAC 643 nm normalized-albedo map rendered in the same geometry.
 """
 import hashlib
+import functools
+import shutil
 import http.client
 import json
 import math
@@ -238,6 +240,14 @@ def fit_landmarks(points, latlons, lat0=None, lon0=None, dist=DIST):
     if len(P) < MIN_LANDMARKS or len(P) != len(L):
         raise ValueError(f'at least {MIN_LANDMARKS} landmarks are needed, each with its place in the photo')
 
+    if not np.isfinite(P).all() or not np.isfinite(L).all():
+        raise ValueError('each landmark needs finite coordinates')
+    if len(np.unique(L, axis=0)) < len(L) or len(np.unique(P, axis=0)) < len(P):
+        raise ValueError('choose different landmarks at different points')
+    axes = np.linalg.svd(P - P.mean(axis=0), compute_uv=False)
+    if axes[1] < max(1.0, axes[0] * 0.005):
+        raise ValueError('spread the landmarks across the photo, away from a single line')
+
     def at(la0, lo0):
         sx, sy, z = latlon_to_sky(L[:, 0], L[:, 1], la0, lo0, dist)
         if np.any(z <= 0.02):
@@ -328,9 +338,21 @@ def download(url, dest, valid, timeout=60, log=None, sha256=None, max_bytes=None
     if os.environ.get('_LUNARATLAS_NO_DOWNLOAD'):          # the quick CI check: nothing leaves the machine, and a test
         import unittest                                    # that needs the data skips, wherever it asks for it (even in
         raise unittest.SkipTest(f'not downloading {os.path.basename(dest)}: downloads are switched off')   # setUpClass)
+    if sha256:
+        from atlas_paths import CACHE, private_dir
+        locks = os.path.join(CACHE, 'download-locks')
+        private_dir(locks)
+        with file_lock(os.path.join(locks, hashlib.sha256(os.fsencode(os.path.realpath(dest))).hexdigest())):
+            return _transfer(url, dest, valid, timeout, log, sha256, max_bytes)
+    return _transfer(url, dest, valid, timeout, log, sha256, max_bytes)
+
+
+def _transfer(url, dest, valid, timeout, log, sha256, max_bytes):
     resume = _resume_file(dest) if sha256 else None
     if resume:
         tmp, have = resume
+        if not have and os.path.exists(tmp):
+            os.unlink(tmp)                                 # a trusted empty partial from an interrupted start
         if not have:                                       # a new partial file, made safely (never through a link)
             os.close(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600))
     else:
@@ -1071,14 +1093,32 @@ def resolve_sidecar(image):
         sig = image_signature(image)
     except OSError:
         return canonical, None
-    if d.get('image') != os.path.basename(image) or d.get('image_signature') != sig:
+    if d.get('image') != os.path.basename(image) or not matches_image(d.get('image_signature'), sig):
         return canonical, None                                # an ambiguous/foreign legacy file: never adopted
     return legacy, d
 
 
+@functools.lru_cache(maxsize=256)
+def _digest(path, dev, ino, size, modified, changed):
+    return sha256_file(path)
+
+
 def image_signature(image):
     st = os.stat(image)
-    return dict(size_bytes=st.st_size, mtime=round(st.st_mtime, 3))
+    digest = _digest(os.path.abspath(image), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    return dict(size_bytes=st.st_size, mtime=round(st.st_mtime, 3), sha256=digest)
+
+
+def matches_image(record, sig):
+    # Older records predate digests. Upgrade them on the next save.
+    return record == sig or record == dict(size_bytes=sig['size_bytes'], mtime=sig['mtime'])
+
+
+def preserve_sidecar(path):
+    backup = path + '.recovery-' + str(time.time_ns())
+    with open(path, 'rb') as src, open(backup, 'xb') as dst:
+        shutil.copyfileobj(src, dst)
+    return backup
 
 
 def save_geo(image, geo, quality, width, height, **extra):
@@ -1091,8 +1131,19 @@ def save_geo(image, geo, quality, width, height, **extra):
     with file_lock(p):
         d = {}
         src, existing = resolve_sidecar(image)
+        if existing and 'problem' not in existing and existing.get('schema') not in (SIDECAR_SCHEMA, *OLD_SCHEMAS):
+            raise SystemExit('unsupported sidecar version, preserved unchanged. Update LunarAtlas first.')
+        if existing and 'edits' in existing:
+            from atlas_view import newer_edits
+            if reason := newer_edits(existing['edits']):
+                raise SystemExit(reason)
+        if existing and ('problem' in existing or not matches_image(existing.get('image_signature'), image_signature(image))):
+            backup = preserve_sidecar(src)
+            print(f'Previous positioning and edits preserved in {backup}. Use copy-edits from the original photo to reapply them.')
+            existing = None
         if existing is not None and 'problem' not in existing:    # keep whatever else was stored next to the
             d = dict(existing)                                    # geometry, from the canonical or a validated legacy file
+        d['fit_id'] = os.urandom(12).hex()
         d.update(schema=SIDECAR_SCHEMA, image=os.path.basename(image), image_signature=image_signature(image),
                  width=width, height=height, geometry=geo.as_dict(), quality=quality,
                  derived=dict(radius_px=round(geo.radius_px, 1), km_per_px=round(geo.km_per_px, 4),
@@ -1124,7 +1175,7 @@ def load_geo(image):
         sig = image_signature(image)
     except OSError:
         return None, dict(d, problem=f'{os.path.basename(image)} is missing (its sidecar is still here)')
-    if d.get('image_signature') != sig:
+    if not matches_image(d.get('image_signature'), sig):
         return None, dict(d, problem='image changed since it was located')
     try:
         return Geometry.from_dict(d['geometry']), d

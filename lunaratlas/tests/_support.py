@@ -159,7 +159,8 @@ needs_all = unittest.skipUnless(HAVE_REFERENCE and HAVE_RELIEF16 and HAVE_FEATUR
                                 'reference data (albedo, LOLA 16, IAU list, Roboto) not in lunaratlas/data')
 slow = unittest.skipUnless(SLOW, 'slow test: set LUNARATLAS_SLOW_TESTS=1')
 label_sweep = unittest.skipUnless(LABELS, 'label sweep: set LUNARATLAS_LABEL_TESTS=1 after a change to label placement')
-disabled_for_speed = unittest.skip('disabled by request: exceeds runtime target')
+disabled_for_speed = unittest.skipUnless(os.environ.get('LUNARATLAS_EXTENDED_TESTS') == '1',
+                                         'disabled by request: exceeds runtime target')
 
 
 def budget(seconds):

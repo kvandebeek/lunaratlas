@@ -253,7 +253,7 @@ class Sidecar(S.TempDir, unittest.TestCase):
         p = os.path.join(self.tmp, 'a.tif')
         S.cv2.imwrite(p, np.zeros((10, 10), np.uint8))
         with open(ag.sidecar_path(p), 'w') as fh:
-            json.dump(dict(edits=dict(shapes=[1]), note='mine'), fh)
+            json.dump(dict(schema=ag.SIDECAR_SCHEMA, image_signature=ag.image_signature(p), edits=dict(shapes=[1]), note='mine'), fh)
         ag.save_geo(p, S.truth_geometry(), {}, 10, 10)
         d = S.sidecar(p)
         self.assertEqual(d['edits'], dict(shapes=[1]))

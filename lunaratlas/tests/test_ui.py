@@ -118,6 +118,32 @@ class UI(S.TempDir):
         return S.sidecar(img).get('edits', {})
 
     # ---------------------------------------------------------------- the viewer
+    def test_failed_edit_load_preserves_existing_work(self):
+        from test_knowledge import put_edits, a_card
+        img = self.open_image()
+        put_edits(img, dict(title='Saved', shapes=[dict(kind='pin', x=50, y=40)], knowledge_cards=[a_card()]))
+        original = self.edits(img)
+        handle = atlas_view.Handler.do_GET
+
+        def fail_edits(handler):
+            if handler.path.partition('?')[0] == '/edits':
+                return handler.json(dict(error='Unavailable'), 503)
+            return handle(handler)
+
+        with mock.patch.object(atlas_view.Handler, 'do_GET', fail_edits):
+            self.journey('failedLoad')
+        self.assertEqual(self.edits(img), original)
+
+    def test_switching_images_waits_for_the_viewer_and_invalidates_old_tiles(self):
+        first = self.open_image()
+        second, _ = S.moon_image(self.folder, 'next.tif', theta=80)
+        sid = self.srv.session.sid
+        self.journey('handoff', image=second)
+        self.assertIn('grid', self.edits(first)['style'])
+        self.assertNotIn('style', self.edits(second))
+        for route in ('/edits?sid=', '/tiles/0/0_0.jpg?v=', '/disk.png?v=', '/export/status?sid='):
+            self.assertEqual(self.call('GET', route + sid)[0], 409, route)
+
     def test_every_tool_button_its_tooltip_and_its_key(self):
         self.open_image()
         self.assertGreaterEqual(len(self.journey('tools')), 25)
@@ -271,6 +297,12 @@ class UI(S.TempDir):
         geo2, side = load_geo(work)
         self.assertTrue(side['quality']['manual'], 'kept as positioned by hand')
         self.assertLess(side['quality']['rms_px'], 4)
+
+    def test_stop_while_copying_prevents_batch(self):
+        images = [self.source(name) for name in ('one.tif', 'two.tif')]
+        self.journey('stopQueue', images=images)
+        self.assertIsNone(self.app.batch)
+        self.assertEqual(os.listdir(self.folder), [])
 
     def test_several_photos_make_a_queue(self):
         """The queue's page and its routes; a stand-in batch writes the progress file as the real one does."""

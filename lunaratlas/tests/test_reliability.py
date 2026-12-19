@@ -268,7 +268,7 @@ class DamagedSidecars(S.TempDir, unittest.TestCase):
         self.assertEqual(geo.as_dict(), truth.as_dict())
         self.assertEqual(ag.load_geo(self.img)[0].as_dict(), good['geometry'])
 
-    def test_located_again_keeps_the_edits(self):
+    def test_replaced_source_archives_the_old_edits(self):
         d = S.sidecar(self.img)
         d['edits'] = dict(shapes=[dict(kind='text', x=1, y=2, label='mine')])
         ag.write_json_atomic(self.side, d)
@@ -280,7 +280,11 @@ class DamagedSidecars(S.TempDir, unittest.TestCase):
                 mock.patch('sys.stdout', new=io.StringIO()) as out:
             ma.geometry(self.img)
         self.assertIn('image changed since it was located: locating again', out.getvalue())
-        self.assertEqual(S.sidecar(self.img)['edits']['shapes'][0]['label'], 'mine')
+        import glob
+        self.assertNotIn('edits', S.sidecar(self.img))
+        backup, = glob.glob(self.side + '.recovery-*')
+        with open(backup) as f:
+            self.assertEqual(json.load(f)['edits']['shapes'][0]['label'], 'mine')
 
     def test_damaged_gate_and_quality_entries(self):
         # a sidecar edited by hand or by another tool: the gate and quality entries are not objects

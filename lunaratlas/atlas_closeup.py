@@ -65,6 +65,8 @@ def load_optics(folder):
         except (OSError, ValueError):
             continue
         ok = isinstance(d, dict) and all(isinstance(d.get(k), (int, float)) and d[k] > 0 for k in ('focal_mm', 'pixel_um'))
+        if ok and not isinstance(d.get('text'), str):
+            d['text'] = f"{d['focal_mm']} mm, {d['pixel_um']} µm"
         return d if ok else None
     return None
 
@@ -511,12 +513,12 @@ def locate_closeup(path, log=print, optics=None, when=None, any_scale=False):
             o = dict(best_s, detected_from=os.path.basename(path), measured_arcsec_per_px=round(arcsec, 4))
             o.pop('used', None)
             o['text'] = optics_text(o)
-            if had_optics:
+            if had_optics or any_scale or os.path.exists(path + ".handoff.json"):
                 log(f"optics recognised from the scale ({arcsec:.3f}″/px): {o['text']} · {OPTICS_FILE} left as it is")
                 optics = o
             else:
                 try:
-                    with open(os.path.join(folder, OPTICS_FILE), 'w') as fh:
+                    with open(os.path.join(folder, OPTICS_FILE), 'x') as fh:
                         json.dump(o, fh, indent=1)
                     log(f"optics recognised from the scale ({arcsec:.3f}″/px): {o['text']} · saved {OPTICS_FILE}")
                     optics = o

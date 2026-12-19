@@ -3,15 +3,19 @@
 The packaged LunarAtlas is the `lunaratlas.py app` launcher with Python, numpy, OpenCV and Pillow built in
 (PyInstaller). Double-clicking it opens the launcher in a window of its own; nothing else needs installing.
 
-LunarMosaic integration is supported by the packaged launcher's `--ingest IMAGE` option. LunarMosaic exports a new
-TIFF beside its original panels and opens the installed LunarAtlas app with that path. LunarAtlas locates it if it is not positioned yet, then opens and annotates
-that image in place, so its sidecar and labelled exports remain beside the LunarMosaic handoff rather than being
-silently copied to `~/Pictures/LunarAtlas`. If LunarAtlas is already running, the packaged launcher forwards the
-handoff to that instance.
+LunarAtlas 1.2.1 adds a console receiver for LunarMosaic. Run `lunaratlas-cli receive` for JSON capabilities,
+including protocol 1 and image limits. Use `lunaratlas-cli receive IMAGE --request ID` with an immutable TIFF
+and a UTF-8 `IMAGE.handoff.json` record. Required fields are `schema` (`lunarmosaic.handoff/1`), `file`
+(the basename), `sha256` (lowercase hex), `width` and `height`. Optional fields include `capture_utc`
+(UTC, e.g. `2026-09-20T21:30:00Z`), `capture_start`, `capture_end`, `time_source`, `arcsec_per_pixel`,
+`project`, `revision` and `layer`. Unknown values may be null.
 
-`--ingest` came with 1.1.0. To tell whether an installed app has it, read the app's version (on macOS
-`CFBundleShortVersionString` in its `Info.plist`), or run its executable with `--version`: from 1.1.1
-it prints `LunarAtlas <version>` and exits 0; an older app exits 2 and opens nothing.
+Use a unique request ID of up to 80 ASCII letters, digits, underscores or hyphens. Reuse it for a lost reply.
+The running receiver remembers the last 256 requests. Exit 0 means `ready`, `accepted` (still processing)
+or `needs_input`. Check the returned status before reporting success. Other outcomes include `busy`,
+`invalid`, `incompatible`, `refused`, `cancelled` and `failed`. The image stays in the project's LunarAtlas
+folder alongside its positioning, edits and labelled exports. Opening an ordinary image in place via
+`app --ingest IMAGE` remains available. `--version` prints the packaged version.
 
 The window is [pywebview](https://pywebview.flowrl.com) on the system's web engine: WebKit on macOS, Edge WebView2
 on Windows (part of Windows 10 and 11; if it is missing or fails to start, the app opens in the browser instead).
