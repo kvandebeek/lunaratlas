@@ -378,17 +378,18 @@ class Downloads(S.TempDir):
             zf.writestr('../escape.txt', b'x')
         dest = os.path.join(self.tmp, 'iau')
         os.makedirs(dest)
-        old = (atlas_names.GAZ_DIR, atlas_names.GAZ_DBF, atlas_names.download)
-        atlas_names.GAZ_DIR, atlas_names.GAZ_DBF = dest, os.path.join(dest, 'MOON_nomenclature_center_pts.dbf')
-        atlas_names.download = lambda url, d, valid, **k: shutil.copy(z, d)
-        self.addCleanup(lambda: (setattr(atlas_names, 'GAZ_DIR', old[0]), setattr(atlas_names, 'GAZ_DBF', old[1]),
-                                 setattr(atlas_names, 'download', old[2])))
-        with open(atlas_names.GAZ_DBF, 'wb') as f:
-            f.write(b'previous')
-        with self.assertRaises(SystemExit):
-            atlas_names._download(S.quiet)
-        with open(atlas_names.GAZ_DBF, 'rb') as f:
-            self.assertEqual(f.read(), b'previous')
+        dbf = os.path.join(dest, 'MOON_nomenclature_center_pts.dbf')
+        cache = os.path.join(dest, 'features.json')
+        for path in (dbf, cache):
+            with open(path, 'wb') as f:
+                f.write(b'previous')
+        with mock.patch.multiple(atlas_names, GAZ_DIR=dest, GAZ_DBF=dbf, GAZ_JSON=cache,
+                                 download=lambda url, d, valid, **k: shutil.copy(z, d)):
+            with self.assertRaisesRegex(SystemExit, 'DBF too short'):
+                atlas_names._download(S.quiet)
+        for path in (dbf, cache):
+            with open(path, 'rb') as f:
+                self.assertEqual(f.read(), b'previous')
         self.assertNotIn('evil.py', os.listdir(dest))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'escape.txt')))
 
