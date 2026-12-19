@@ -309,11 +309,26 @@ class DamagedSidecars(S.TempDir, unittest.TestCase):
 
 
 @S.needs_all
-class DamagedEditsNeverStopAnExport(S.TempDir, unittest.TestCase):
+class DamagedEditsAtExport(S.TempDir, unittest.TestCase):
+    def test_unrecognized_records_preserve_sidecar_and_existing_output(self):
+        from pathlib import Path
+        img, _ = S.moon_image(self.tmp)
+        out = Path(self.tmp) / 'previous.png'
+        out.write_bytes(b'old export')
+        side = Path(ag.sidecar_path(img))
+        for edits in ([1, 2], 'text', dict(schema='foreign/1')):
+            with self.subTest(edits=edits):
+                ag.write_json_atomic(str(side), dict(S.sidecar(img), edits=edits))
+                before = side.read_bytes()
+                code, _ = S.run_main('export', img, '-o', str(out), '--overwrite')
+                self.assertIn('unrecognized format', str(code))
+                self.assertEqual(side.read_bytes(), before)
+                self.assertEqual(out.read_bytes(), b'old export')
+
     def test_hand_edited_sidecar(self):
         img, geo = S.moon_image(self.tmp)
         cx, cy = (float(v) for v in geo.t)
-        for edits in ([1, 2], 'text', dict(shapes='all', hidden={'a': 1}, labels=['x']),
+        for edits in (dict(shapes='all', hidden={'a': 1}, labels=['x']),
                       dict(shapes=[None, 5, dict(kind='circle'), dict(kind='circle', cx=cx, cy=cy, r='big'),
                                    dict(kind='outline', pts=[[1, 2], ['a', 3]]), dict(kind='measure', a=1, b=2),
                                    dict(kind='arrow', x0=cx, y0=cy, x1=cx, y1=cy, label='zero length'),
