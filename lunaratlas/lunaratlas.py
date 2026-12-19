@@ -37,7 +37,7 @@ import tool_settings as ts  # noqa: E402
 from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, load_geo, locate, north_up, resize,   # noqa: E402
                        resolve_sidecar, save_geo, sidecar_path, unresize, write_atomic, write_json_atomic, R_MOON)
 from atlas_meta import embed as embed_metadata  # noqa: E402
-from atlas_paths import IMAGE_EXT, cv_imread, cv_imwrite, is_export_name  # noqa: E402
+from atlas_paths import IMAGE_EXT, app_version, cv_imread, cv_imwrite, is_export_name  # noqa: E402
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
 from atlas_render import (DEFAULT_FONT, LAYER_OF, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
@@ -1254,6 +1254,9 @@ def main(argv=None):
         except AttributeError:            # not a text stream (rare: a custom sys.stdout in an embedding context)
             pass
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # LunarMosaic asks an installed app this before it hands an image over: an app from before the option leaves
+    # with an error (exit 2), one that answers also knows `app --ingest`
+    p.add_argument('--version', action='version', version=f"LunarAtlas {app_version() or 'checkout'}")
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('locate', help='position the image on the Moon (saves IMAGE.atlas.json)')
     s.add_argument('image')

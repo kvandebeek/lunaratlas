@@ -110,6 +110,14 @@ class OutputPlan(S.TempDir, unittest.TestCase):
 
 
 class Parsing(unittest.TestCase):
+    def test_version(self):
+        """LunarMosaic's question to an installed app: --version answers and leaves with 0, starting nothing."""
+        out = io.StringIO()
+        with mock.patch('sys.stdout', out), self.assertRaises(SystemExit) as e:
+            ma.main(['--version'])
+        self.assertEqual(e.exception.code, 0)
+        self.assertRegex(out.getvalue(), r'^LunarAtlas \S+\n$')
+
     def test_parse_ints(self):
         self.assertEqual(ma.parse_ints('3000x2000', 2, 's'), [3000, 2000])
         self.assertEqual(ma.parse_ints('3000X2000', 2, 's'), [3000, 2000])

@@ -53,6 +53,8 @@ def main():
         except AttributeError:                                          # None (windowed) or not a text stream
             pass
     import lunaratlas                                    # COMMANDS: lunaratlas.py's own sub-commands, the single
+    if args[:1] == ['--version']:                        # asked by another program (LunarMosaic): answer, start nothing
+        return lunaratlas.main(args)
     if not args or args[0] not in lunaratlas.COMMANDS:   # source of truth, so a new one is never missed here
         if sys.stdout is None or not sys.stdout.isatty():
             log_to_file()
