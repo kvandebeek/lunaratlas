@@ -10,8 +10,8 @@ silently copied to `~/Pictures/LunarAtlas`. If LunarAtlas is already running, th
 handoff to that instance.
 
 `--ingest` came with 1.1.0. To tell whether an installed app has it, read the app's version (on macOS
-`CFBundleShortVersionString` in its `Info.plist`), or run its executable with `--version`: from the release after
-1.1.0 it prints `LunarAtlas <version>` and exits 0; an older app exits 2 and opens nothing.
+`CFBundleShortVersionString` in its `Info.plist`), or run its executable with `--version`: from 1.1.1
+it prints `LunarAtlas <version>` and exits 0; an older app exits 2 and opens nothing.
 
 The window is [pywebview](https://pywebview.flowrl.com) on the system's web engine: WebKit on macOS, Edge WebView2
 on Windows (part of Windows 10 and 11; if it is missing or fails to start, the app opens in the browser instead).

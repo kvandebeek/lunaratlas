@@ -1,8 +1,17 @@
 # Release notes
 
+## 1.1.1 — Petavius
+
+**The current release.** One addition, for programs that work with LunarAtlas:
+
+**The app tells its version** (`--version`). `lunaratlas.py --version`, or the installed app's own
+executable with `--version`, prints `LunarAtlas 1.1.1` and stops, opening nothing. LunarMosaic uses it to
+check that the installed app can take a photo handed over with `--ingest` (1.1.0 and later) before it
+sends one; an older app used to fail without a word. Nothing else changes.
+
 ## 1.1.0 — Petavius
 
-**The current release.** What is new since 1.0.2:
+What is new since 1.0.2:
 
 ### Annotating
 
