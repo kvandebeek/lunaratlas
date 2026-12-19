@@ -35,6 +35,7 @@ blur and noise. Positioning them must give that geometry back.
 """
 import atexit
 import contextlib
+import http.client
 import io
 import json
 import os
@@ -103,6 +104,19 @@ def _local_only(url, *a, **k):
 
 
 urllib.request.urlopen = _local_only
+
+_real_open = urllib.request.OpenerDirector.open
+
+
+def _local_only_open(self, fullurl, *a, **k):
+    """The same for an opener of a module's own (atlas_knowledge's previews), which never passes urlopen."""
+    u = fullurl.full_url if isinstance(fullurl, urllib.request.Request) else fullurl
+    if urllib.parse.urlsplit(u).hostname not in ('127.0.0.1', 'localhost'):
+        raise OSError(f'network access is disabled in the tests: {u}')
+    return _real_open(self, fullurl, *a, **k)
+
+
+urllib.request.OpenerDirector.open = _local_only_open
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
@@ -330,6 +344,19 @@ def subprocess_env(home):
 def run_cli(*argv, home, timeout=300, cwd=None):
     return subprocess.run([sys.executable, CLI, *map(str, argv)], capture_output=True, text=True, encoding='utf-8',
                           timeout=timeout, env=subprocess_env(home), cwd=cwd)
+
+
+def raw_request(url, method='GET', path='/', headers=None, body=None, timeout=20):
+    """One request with exactly these headers (a browser's, or an attacker's): (status, headers, body)."""
+    u = urllib.parse.urlsplit(url)
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=timeout)
+    hdr = dict({'Host': f'localhost:{u.port}'}, **(headers or {}))
+    c.request(method, path, body, hdr)
+    r = c.getresponse()
+    data = r.read()
+    out = (r.status, {k.lower(): v for k, v in r.getheaders()}, data)
+    c.close()
+    return out
 
 
 def free_port():

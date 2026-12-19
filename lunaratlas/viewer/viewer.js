@@ -68,10 +68,11 @@
   // ------------------------------------------------------------ edits (saved in the sidecar) + undo
   const LAYERS5 = ['area', 'crater', 'lettered', 'relief', 'landing'];
   const shown = (l) => set[l] && (l !== 'lettered' || set.crater);   // lettered craters go with the craters
-  let E = { shapes: [], hidden: [], labels: {}, style: {} };
+  // knowledge_cards: the fact cards (see the knowledge part below); knowledge_layout.next_order: the Next to photo order
+  let E = { shapes: [], hidden: [], labels: {}, style: {}, knowledge_cards: [], knowledge_layout: { next_order: [] } };
   let hiddenSet = new Set();
   const view = { s: 1, x: A.width / 2, y: A.height / 2 };
-  const set = { area: true, crater: true, lettered: true, relief: true, landing: true, rims: false, grid: false, mine: true,
+  const set = { area: true, crater: true, lettered: true, relief: true, landing: true, rims: false, grid: false, mine: true, cards: true,
                 night: 'hide', minPx: 24, fs: 1, font: 'IBM Plex Sans', colours: {} };   // colours: layer -> chosen here
   const DEF = A.defaults || {};               // .env: the export dialog's starting choices, the starting colours
   const undo = [], redo = [];
@@ -81,7 +82,7 @@
     const b = nudgeBefore; nudgeBefore = null;
     if (b != null && b !== snap()) { undo.push(b); if (undo.length > 200) undo.shift(); redo.length = 0; }
   }
-  const snap = () => JSON.stringify({ shapes: E.shapes, hidden: [...hiddenSet], labels: E.labels });
+  const snap = () => JSON.stringify({ shapes: E.shapes, hidden: [...hiddenSet], labels: E.labels, cards: E.knowledge_cards, layout: E.knowledge_layout });
   function pushUndo(before) {                 // an undo point taken earlier (a picker, typing, a run of arrow presses)
     if (nudgeT) endNudge();                   // a run of arrow presses still open is its own step, before this one
     undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0;
@@ -90,13 +91,18 @@
     pushUndo(snap());
     fn(); save(); redraw();
   }
-  function restore(json) { const o = JSON.parse(json); E.shapes = o.shapes; E.labels = o.labels; hiddenSet = new Set(o.hidden); shapePicks.clear(); showPicks(); save(); redraw(); }
+  function restore(json) {
+    const o = JSON.parse(json); E.shapes = o.shapes; E.labels = o.labels; hiddenSet = new Set(o.hidden);
+    E.knowledge_cards = o.cards; E.knowledge_layout = o.layout; cardsRestored();
+    shapePicks.clear(); showPicks(); save(); redraw();
+  }
   function doUndo() { if (nudgeT) endNudge(); if (!undo.length) { toast('Nothing to undo'); return; } closeEditor(true); redo.push(snap()); restore(undo.pop()); if (selected) select(selected); toast('Undone'); }
   function doRedo() { if (!redo.length) { toast('Nothing to redo'); return; } closeEditor(true); undo.push(snap()); restore(redo.pop()); if (selected) select(selected); toast('Redone'); }
   let saveT = null, dirty = false, inflight = 0, chain = Promise.resolve();
   let rev = Date.now();                       // every save is numbered (later than any earlier page's): the server drops a late one
   let sessionGone = false;                    // this image is no longer the one open on the server (another tab, or
                                               // the launcher, replaced or closed it): saving is stopped for good
+  let newerEdits = '';                        // the sidecar's edits are from a newer LunarAtlas: shown, never saved over
   function body() {
     E.hidden = [...hiddenSet];
     E.style = { font: set.font, minPx: set.minPx, fs: set.fs, night: set.night, grid: set.grid, rims: set.rims,
@@ -109,11 +115,17 @@
     const send = () => {
       if (sessionGone) return Promise.resolve();      // stop for good: nothing left to save this image with
       dirty = false; inflight++;
+      const sentCards = E.knowledge_cards.map((c) => c.id);
       return fetch('/edits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body() })
         .finally(() => { inflight--; })
         .then(async (r) => {
-          if (r.ok) { $('#saveState').textContent = 'saved'; clearPending(); return; }
+          if (r.ok) { $('#saveState').textContent = 'saved'; clearPending(); cardsSaved(sentCards, await r.json().catch(() => null)); return; }
           const j = await r.json().catch(() => ({}));
+          if (r.status === 409 && j.newer) {          // a newer LunarAtlas saved these edits: stop, keep them intact
+            stopForNewer(typeof j.error === 'string' ? j.error : 'these edits were saved by a newer LunarAtlas');
+            dirty = true;
+            const e = new Error('newer edits'); e.handled = true; throw e;
+          }
           if (r.status === 409 && j.gone) {           // this image was replaced or closed elsewhere: irrecoverable
             sessionGone = true;
             $('#saveState').textContent = 'not saved — this image was closed in another window · reload to keep editing';
@@ -146,12 +158,24 @@
           throw e;
         });
     };
+    if (newerEdits) return Promise.reject(Object.assign(new Error('newer edits'), { handled: true }));
     const p = chain.then(send, send);
     chain = p.catch(() => {});
     return p;
   }
+  function stopForNewer(msg) {
+    newerEdits = msg; clearTimeout(saveT); saveT = null; clearPending();
+    $('#saveState').textContent = 'not saved — edits from a newer LunarAtlas';
+    $('#saveState').title = msg;
+    toast('These edits are from a newer LunarAtlas: nothing is saved here · update LunarAtlas to keep editing');
+    newerToldAt = Date.now();
+  }
+  let newerToldAt = 0;
   function save() {
-    if (sessionGone) return;
+    if (newerEdits && Date.now() - newerToldAt > 4000) {     // a change made anyway is shown, never saved: say so
+      newerToldAt = Date.now(); toast('Not saved: these edits are from a newer LunarAtlas · update LunarAtlas to keep editing');
+    }
+    if (sessionGone || newerEdits) return;
     $('#n-mine').textContent = E.shapes.length;
     showHidden();
     $('#saveState').textContent = 'saving…';
@@ -167,7 +191,7 @@
   // by the unload request itself landing, or by another tab) never rolls back what has since been written (C-04).
   const PENDING = 'lunaratlas.pending.' + A.tiles_v;
   function leave() {
-    if (sessionGone || (!dirty && !saveT && !inflight)) return;    // a save still on its way may be cut off by leaving
+    if (sessionGone || newerEdits || (!dirty && !saveT && !inflight)) return;    // a save still on its way may be cut off by leaving
     clearTimeout(saveT); saveT = null; dirty = false;
     const b = body();
     try { localStorage.setItem(PENDING, b); } catch { /* no storage: the request below is all there is */ }
@@ -308,6 +332,7 @@
       else if (f.c === 'landing') { if (kmPerScreenPx > 3) continue; size = 13; w = 520; }
       else { if (D < minPx * 1.5) continue; size = clamp(11 + 2.5 * k, 12, 20); w = 430; it = true; track = 0.02; }
       if (typeof ov.text === 'string' && ov.text.trim()) txt = ov.text;   // your own text for this name, as typed
+      const size0 = Math.round(size * fs);                          // before your own factor
       size = Math.round(size * fs * (ov.size || 1));
       const font = fontStr(w, size, it);
       ctx.font = font;
@@ -315,7 +340,21 @@
       let spots;
       if (f.e && (f.c === 'crater' || f.c === 'lettered' || f.c === 'apollo')) {
         const [ex, ey] = scr(f.e[0], f.e[1]), [hx, hy] = ellBox(f.e), g = 4 * fs;
-        spots = [[ex, ey + hy + g + th / 2], [ex, ey - hy - g - th / 2], [ex + hx + g + tw / 2, ey], [ex - hx - g - tw / 2, ey]];
+        // below, above, right and left of the rim; then the four diagonals, the name's near corner at the rim; then,
+        // last, a line further out (atlas_render.layout: the same places)
+        const rimSpots = (tw, th) => {
+          const qx = 0.71 * hx + g + tw / 2, qy = 0.71 * hy + g + th / 2, g2 = 1.4 * th;
+          return [[ex, ey + hy + g + th / 2], [ex, ey - hy - g - th / 2], [ex + hx + g + tw / 2, ey], [ex - hx - g - tw / 2, ey],
+                  [ex + qx, ey + qy], [ex - qx, ey + qy], [ex + qx, ey - qy], [ex - qx, ey - qy],
+                  [ex, ey + hy + g + g2 + th / 2], [ex, ey - hy - g - g2 - th / 2], [ex + qx, ey + qy + g2], [ex - qx, ey + qy + g2],
+                  [ex + qx, ey - qy - g2], [ex - qx, ey - qy - g2]];
+        };
+        spots = rimSpots(tw, th);
+        if (ov.size < 1) {            // a name made smaller: also where it stood at its own size, where it still fits
+          ctx.font = fontStr(w, size0, it);
+          spots.push(...rimSpots(textW(txt, size0, track), size0 * 0.72));
+          ctx.font = font;
+        }
       } else if (f.c === 'landing') {
         const g = 7 * fs; spots = [[X + g + tw / 2, Y], [X - g - tw / 2, Y], [X, Y + g + th / 2], [X, Y - g - th / 2]];
       } else spots = [[X, Y]];
@@ -758,6 +797,7 @@
       }
       ctx.restore();
     }
+    drawCards();                                // the fact cards over the drawings, as in the export
     if (draft) drawShape(draft, true);
     if (editing && $('#aSizeV')) $('#aSizeV').textContent = sizeText(editing) || 'partly off the disk';
     if (editing && editing.kind === 'measure' && $('#aMeasV')) $('#aMeasV').textContent = measureText(editing);
@@ -832,7 +872,7 @@
   function select(f) {
     selected = f;
     const el = $('#info');
-    if (!f) { el.hidden = true; makeRoom(); redraw(); return; }
+    if (!f) { el.hidden = true; knowledgeFor(null); makeRoom(); redraw(); return; }
     say(`${f.n}, ${f.c === 'relief' || f.c === 'site' ? f.t : TYPE_NAME[f.c]}${f.d > 0 ? ', ' + fmtDiam(f.d) : ''}${hiddenSet.has(f.n) ? ', hidden' : ''}. Its card is open.`);
     const ov = E.labels[f.n] || {};
     const nameAfter = f.o ? `<div class="origin"><i>Named after</i>${esc(f.o)}</div>` : '';
@@ -844,6 +884,7 @@
       <h2>${esc(f.n)}</h2>
       <dl>${f.d > 0 ? `<dt>Diameter</dt><dd>${f.d >= 100 ? f.d.toFixed(0) : f.d.toFixed(1)} km</dd>` : ''}
         <dt>Position</dt><dd>${fmtLat(f.la)}, ${fmtLon(f.lo)}</dd>${size}</dl>
+      ${knId(f.k) !== null ? '<div class="kn" id="infoKn" aria-label="Feature knowledge"></div>' : ''}
       ${nameAfter}
       <div class="field labeltext"><span>Label text</span><input type="text" id="lText" maxlength="120" value="${esc(ov.text || '')}" placeholder="${esc(f.n)}" aria-label="What the label says">
         <div class="suggest">${f.d > 0 ? `<button class="chip" id="lDiam">+ ${esc(fmtDiam(f.d))}</button>` : ''}${ov.text ? '<button class="chip" id="lName">The IAU name</button>' : ''}</div></div>
@@ -853,6 +894,7 @@
       </div>
       <p class="hint">Drag the name to move it${ov.dx != null ? ' · <a href="#" id="lReset">back to its place</a>' : ''}</p>
       <div class="actions">
+        ${knId(f.k) !== null ? `<button class="btn" id="infoExplore" aria-controls="kpanel" aria-expanded="${KN.open}" aria-describedby="infoKn" title="Explore feature (K)"><svg width="14" height="14"><use href="#i-book"/></svg>Explore feature</button>` : ''}
         <button class="btn" id="infoZoom"><svg width="14" height="14"><use href="#i-target"/></svg>Zoom to</button>
         <button class="btn" id="infoHide"><svg width="14" height="14"><use href="#i-eyeoff"/></svg>${hiddenSet.has(f.n) ? 'Show label' : 'Hide label'}</button>
         ${/^\d+$/.test(f.k || '') ? `<a class="btn" href="https://planetarynames.wr.usgs.gov/Feature/${f.k}" target="_blank" rel="noopener">IAU <svg width="13" height="13"><use href="#i-ext"/></svg></a>` : ''}
@@ -861,6 +903,8 @@
     makeRoom();
     $('#lSize').value = String(ov.size || 1);
     $('#infoClose').onclick = () => select(null);
+    if ($('#infoExplore')) $('#infoExplore').onclick = openKnowledge;
+    knowledgeFor(f);
     $('#infoZoom').onclick = () => flyToFeature(f);
     $('#infoHide').onclick = () => {
       if (hiddenSet.has(f.n)) { change(() => hiddenSet.delete(f.n)); toast(`“${f.n}” shown again · ⌘Z undoes`); select(f); return; }
@@ -899,6 +943,755 @@
     if (Object.keys(o).length) E.labels[f.n] = o; else delete E.labels[f.n];
   }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ------------------------------------------------------------ feature knowledge (GET /knowledge/…, atlas_knowledge.py)
+  // knowledge:begin -- tests/test_knowledge.py checks that nothing between these markers writes HTML.
+  // Joined on the IAU Gazetteer ID alone (a feature's k), never on a name: a feature whose k is empty (a landing
+  // site) or not all digits has no knowledge. Only the selected feature's record is fetched, and an answer that
+  // arrives after the selection has moved on is dropped (KN.seq). Everything from the knowledge database goes in
+  // through textContent and DOM nodes. A source link must be https, and opens outside the app (target=_blank, like
+  // the card's IAU link: the app window hands such links to the system browser).
+  const knId = (k) => (typeof k === 'string' && /^[0-9]{1,9}$/.test(k) && +k > 0 ? +k : null);
+  // state: none (no IAU ID) | loading | ok | missing (not in the snapshot) | unavailable (503) | gone (409) | error
+  const KN = { cache: new Map(), seq: 0, f: null, id: null, state: 'none', rec: null, problem: '', unavailable: '',
+               about: null, aboutAsked: false, open: false };
+  const SECTIONS = [['overview', 'Overview'], ['geology', 'Geology'], ['history', 'History'], ['did_you_know', 'Did you know?']];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = String(text); return n; };
+  // a date as precise as the record says it is: a day as "4 Aug 2023", a year as "1972 (year only)"
+  function knDate(s, precision) {
+    if (typeof s !== 'string' || !s) return 'date unknown';
+    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (d && precision !== 'year' && +d[2] >= 1 && +d[2] <= 12) return `${+d[3]} ${MONTHS[+d[2] - 1]} ${d[1]}`;
+    const y = /^(\d{4})\b/.exec(s);
+    if (y && precision === 'year') return `${y[1]} (year only)`;
+    return s;
+  }
+  const safeUrl = (u) => (cardUrlOk(u) ? new URL(u).href : null);   // one rule for a link, the fact cards' own
+  function extLink(url, text) {
+    const href = safeUrl(url);
+    if (!href) return node('span', 'nolink', `${text} (no secure link)`);
+    const a = node('a', null, text);
+    a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    return a;
+  }
+  function cite(src, lead = 'Source: ') {        // "Source: <title, linked> · <publisher>"
+    const p = node('p', 'cite');
+    const s = src && typeof src === 'object' ? src : {};
+    p.append(lead, extLink(s.url, typeof s.title === 'string' && s.title ? s.title : 'source'));
+    if (typeof s.publisher === 'string' && s.publisher) p.append(' · ' + s.publisher);
+    return p;
+  }
+  const num = (v) => typeof v === 'number' && Number.isFinite(v);
+  function facts(rows, add) {                     // add(label, field): an "Add to photo" control, in a cell of its own
+    const dl = node('dl', add ? 'kfacts' : null);
+    for (const [k, v, field] of rows) {
+      if (v == null || v === '') continue;
+      dl.append(node('dt', null, k), node('dd', null, v));
+      if (add) { const cell = node('dd', 'kaddcell'), a = field && add(k, field); if (a) cell.append(a); dl.append(cell); }
+    }
+    return dl;
+  }
+
+  function knowledgeFor(f) {                     // from select(f): every card shown, or null when it closes
+    if (!f) { knChips(); return; }
+    const id = knId(f.k);
+    if (id === null) {                           // a landing site: its card as before, and no knowledge at all
+      KN.seq++; KN.f = f; KN.id = null; KN.state = 'none'; KN.rec = null;
+      if (KN.open) closeKnowledge(false);
+      knChips(); return;
+    }
+    const same = KN.id === id && KN.state !== 'error';
+    KN.f = f;
+    if (same) { knChips(); if (KN.open) renderKnowledge(); return; }   // the same card again (restyled, retexted)
+    KN.id = id;
+    loadKnowledge();
+  }
+  async function loadKnowledge() {
+    const id = KN.id, my = ++KN.seq;
+    KN.problem = '';
+    if (KN.unavailable) { KN.state = 'unavailable'; KN.problem = KN.unavailable; return knShow(); }
+    if (KN.cache.has(id)) { KN.rec = KN.cache.get(id); KN.state = KN.rec.status; return knShow(); }
+    KN.state = 'loading'; KN.rec = null; knShow();
+    let state, rec = null, problem = '';
+    try {
+      const r = await fetch(`/knowledge/feature/${id}?sid=${encodeURIComponent(A.tiles_v)}`);
+      const j = await r.json().catch(() => null);
+      if (my !== KN.seq) return;                 // the selection has moved on: this answer is for another feature
+      if (r.ok && j && j.iau_id === id && (j.status === 'ok' || j.status === 'missing')) { state = j.status; rec = j; }
+      else if (r.status === 503) { state = 'unavailable'; problem = j && typeof j.error === 'string' ? j.error : 'feature knowledge is unavailable'; }
+      else if (r.status === 409 && j && j.gone) state = 'gone';
+      else { state = 'error'; problem = `LunarAtlas answered ${r.status}`; }
+    } catch {
+      if (my !== KN.seq) return;
+      state = 'error'; problem = 'LunarAtlas did not answer: is it still running?';
+    }
+    if (rec) KN.cache.set(id, rec);
+    if (state === 'unavailable') KN.unavailable = problem;   // the server keeps a bundle it could not load for this run
+    KN.state = state; KN.rec = rec; KN.problem = problem;
+    knShow();
+  }
+  function knShow() { knChips(); if (KN.open) renderKnowledge(); }
+  // the card's indicators, once the record is here (/data.json carries none)
+  function knChips() {
+    const box = $('#infoKn'); if (!box) return;
+    box.replaceChildren();
+    if (!KN.f || selected !== KN.f) return;
+    const chip = (t, yes) => box.append(node('span', 'kchip' + (yes ? ' yes' : ''), t));
+    if (KN.state === 'ok') {
+      const r = KN.rec, c = (r.curated_images || []).length, m = (r.location_matches || []).length;
+      if (r.article) chip('Researched article', true);
+      if (c) chip(`${c} mission view${c > 1 ? 's' : ''}`, true);
+      if (m) chip(`${m} LROC location match${m > 1 ? 'es' : ''}`, false);
+    } else if (KN.state === 'missing') chip('Not in the knowledge snapshot', false);
+    else if (KN.state === 'unavailable') chip('Feature knowledge unavailable', false);
+  }
+  function syncExplore() { const b = $('#infoExplore'); if (b) b.setAttribute('aria-expanded', String(KN.open)); }
+  function openKnowledge() {
+    if (!KN.f || KN.id === null) return;
+    KN.open = true;
+    $('#kpanel').hidden = false;
+    if (KN.state === 'error') loadKnowledge(); else renderKnowledge();
+    loadAbout();
+    $('#kpTitle').focus();
+    syncExplore();
+  }
+  function closeKnowledge(refocus = true) {
+    KN.open = false;
+    $('#kpanel').hidden = true;
+    syncExplore();
+    if (refocus) { const b = $('#infoExplore'); (b && !$('#info').hidden ? b : canvas).focus(); }
+  }
+  async function loadAbout() {                   // the bundle's version and dates, once, for "About this data"
+    if (KN.aboutAsked || KN.unavailable) return;
+    KN.aboutAsked = true;
+    try {
+      const r = await fetch(`/knowledge/about?sid=${encodeURIComponent(A.tiles_v)}`);
+      const j = await r.json().catch(() => null);
+      if (r.ok && j && typeof j === 'object') { KN.about = j; if (KN.open) renderKnowledge(); } else KN.aboutAsked = false;
+    } catch { KN.aboutAsked = false; }
+  }
+  // where the app's own names list and the snapshot disagree on this feature (the panel shows the snapshot's)
+  function knDiffs(v, f) {
+    const out = [], off = (a, b, tol) => num(a) && num(b) && Math.abs(a - b) > tol;
+    const wrap = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+    if (typeof v.name === 'string' && v.name !== f.n) out.push(`name “${f.n}”`);
+    if (off(v.diameter_km, f.d, 0.006)) out.push(`diameter ${f.d > 0 ? fmtDiam(f.d) : 'none'}`);
+    if (off(v.latitude_deg, f.la, 0.0006)) out.push(`latitude ${fmtLat(f.la)}`);
+    if (num(v.longitude_deg_east) && num(f.lo) && wrap(v.longitude_deg_east, f.lo) > 0.0006) out.push(`longitude ${fmtLon(f.lo)}`);
+    if (typeof v.naming_origin === 'string' && v.naming_origin.trim() !== String(f.o || '').trim()) out.push(f.o ? `named after “${f.o}”` : 'no naming origin');
+    return out;
+  }
+  function renderKnowledge() {
+    const f = KN.f, rec = KN.rec, body = $('#kpBody'), st = $('#kpState');
+    const ok = KN.state === 'ok' && rec;
+    const v = ok && rec.facts && rec.facts.values ? rec.facts.values : null;
+    $('#kpTitle').textContent = v && typeof v.name === 'string' ? v.name : f ? f.n : '';
+    body.replaceChildren(); st.replaceChildren(); st.className = 'kpstate';
+    body.setAttribute('aria-busy', String(KN.state === 'loading'));
+    const problem = (t) => { st.classList.add('problem'); st.append(node('p', null, t)); };
+    if (KN.state === 'loading') st.append(node('p', null, `Loading what is known about ${f.n}…`));
+    else if (KN.state === 'unavailable') problem(`Feature knowledge is unavailable (${KN.problem.replace(/^feature knowledge is unavailable: /, '')}). The photo, your edits and export still work.`);
+    else if (KN.state === 'gone') problem('This image was closed in another window · reload the page to read about its features.');
+    else if (KN.state === 'error') {
+      problem(`Could not load the knowledge for ${f.n}: ${KN.problem}`);
+      const again = node('button', 'btn', 'Try again'); again.type = 'button'; again.onclick = () => { loadKnowledge(); };
+      st.append(again);
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && (ok || KN.state === 'missing'))
+      st.append(node('p', null, 'This computer is offline: what is shown here is stored with LunarAtlas, but the source links need the internet.'));
+    if (KN.state === 'missing' && f) {
+      st.append(node('p', null, 'Knowledge snapshot has no entry for this feature'));
+      body.append(appFacts(f));
+    } else if (ok) {
+      body.append(snapshotFacts(rec, f));
+      for (const [key, title] of SECTIONS) body.append(articleSection(rec, key, title));
+      body.append(missionViews(rec, f));
+    }
+    if (ok || KN.state === 'missing') body.append(aboutData(rec));
+  }
+  function snapshotFacts(rec, f) {
+    const sec = node('section'), v = rec.facts.values, when = knDate(rec.facts.snapshot, 'day');
+    sec.append(node('h3', null, 'Official facts'), node('p', 'meta', `IAU Gazetteer, knowledge snapshot of ${when}`));
+    sec.append(facts(FACT_ROWS.map(([label, field]) => [label, factDisplay(v, field), field]),
+                     (label, field) => addControl(`${label} of ${v.name}`, () => factCard(rec, field, label))));
+    sec.append(cite(rec.facts.source, 'Source of every fact above: '));
+    const diffs = knDiffs(v, f);
+    if (diffs.length) sec.append(node('p', 'note', `The app’s own IAU names list (USGS, ${A.names_date || 'date unknown'}) differs: ${diffs.join('; ')}. `
+      + `This panel shows the knowledge snapshot of ${when}; the card shows the app’s list.`));
+    return sec;
+  }
+  function appFacts(f) {                         // a newer ID than the snapshot: the app's own IAU facts and link
+    const sec = node('section');
+    sec.append(node('h3', null, 'Official facts'), node('p', 'meta', `From the app’s own IAU names list (USGS, ${A.names_date || 'date unknown'})`));
+    sec.append(facts([['Name', f.n], ['Type', f.t], ['Latitude', fmtLat(f.la)], ['Longitude', fmtLon(f.lo)],
+      ['Diameter', f.d > 0 ? fmtDiam(f.d) : null], ['Named after', f.o]]));
+    sec.append(cite({ url: `https://planetarynames.wr.usgs.gov/Feature/${KN.id}`, title: f.n, publisher: 'IAU / USGS Gazetteer of Planetary Nomenclature' }));
+    return sec;
+  }
+  function articleSection(rec, key, title) {
+    const sec = node('section'), claims = rec.article && rec.article.sections && Array.isArray(rec.article.sections[key]) ? rec.article.sections[key] : [];
+    sec.append(node('h3', null, title));
+    if (key === 'overview' && rec.article && rec.article.reviewed_on) sec.append(node('p', 'meta', `Researched entries, reviewed ${knDate(rec.article.reviewed_on, 'day')}`));
+    if (!claims.length) { sec.append(node('p', 'none', 'No researched entry yet')); return sec; }
+    const ul = node('ul');
+    for (const c of claims) {
+      const li = node('li', 'claim');
+      li.append(node('p', null, c.text));
+      for (const s of Array.isArray(c.sources) ? c.sources : []) li.append(cite(s));
+      const make = claimCard(rec, c, title);
+      if (make) li.append(addControl(`this ${title} entry`, make));
+      ul.append(li);
+    }
+    sec.append(ul);
+    return sec;
+  }
+  function viewEntry(img, matched) {
+    const li = node('li', 'view');
+    if (!matched && typeof img.id === 'string' && PREVIEW_ID.test(img.id)) li.dataset.image = img.id;
+    li.append(node('b', null, img.title || img.observation_id || 'Mission view'));
+    li.append(node('p', 'meta', [img.mission, knDate(img.acquired_on, img.date_precision)].filter(Boolean).join(' · ')));
+    if (matched) {
+      if (img.match_method) li.append(node('p', 'meta', `Location match: ${img.match_method}`));
+      if (num(img.resolution_m_per_pixel)) li.append(node('p', 'meta', `${img.resolution_m_per_pixel.toFixed(2)} m per pixel`));
+    } else if (img.view_note) li.append(node('p', null, img.view_note));
+    if (!matched && img.preview === true) li.append(previewFigure(img));
+    li.append(node('p', null, `Credit: ${img.credit_line || 'not given'}`));
+    li.append(rightsLine(matched ? null : img.rights));
+    const links = node('div', 'links');
+    links.append(cite(img.source));
+    if (img.observation_url) links.append(cite({ url: img.observation_url, title: `Observation ${img.observation_id || ''}`.trim() }, 'Observation: '));
+    li.append(links);
+    return li;
+  }
+  // A curated image whose display terms an editor has reviewed and allowed: a small copy from LunarAtlas itself
+  // (GET /knowledge/preview/<ID>), which looked the address up in the knowledge bundle. The page never names a remote
+  // image, and the Content Security Policy would not load one. A preview that cannot be had leaves the entry readable.
+  const PREVIEW_ID = /^i[1-9][0-9]{0,8}-[1-9][0-9]{0,5}$/;
+  const previewPath = (id) => `/knowledge/preview/${id}?sid=${encodeURIComponent(A.tiles_v)}`;
+  function previewFigure(img) {
+    const fig = node('figure', 'kprev');
+    if (typeof img.id !== 'string' || !PREVIEW_ID.test(img.id)) return fig;
+    const pic = node('img');
+    pic.alt = `${img.title || 'Mission view'}${img.mission ? ', ' + img.mission : ''}`;
+    pic.loading = 'lazy'; pic.decoding = 'async';
+    pic.onerror = () => fig.replaceChildren(node('p', 'meta', navigator.onLine === false
+      ? 'Preview unavailable: this computer is offline, and it has not been shown here before.'
+      : 'Preview unavailable: the source could not be reached just now. Its page, linked below, still has the image.'));
+    pic.src = previewPath(img.id);
+    fig.append(pic);
+    return fig;
+  }
+  // what is known about an image's rights: "unverified" until an editor has reviewed its source's terms
+  function rightsLine(r) {
+    const p = node('p', 'rights');
+    if (!r || typeof r !== 'object' || (r.display === 'unreviewed' && r.reuse === 'unreviewed') || typeof r.basis !== 'string') {
+      p.textContent = 'Owner/reuse rights unverified'; return p;
+    }
+    const shown = { allowed: 'Preview allowed', refused: 'No preview', unreviewed: 'Display not reviewed' }[r.display] || 'Display not reviewed';
+    const reuse = { cleared: 'cleared for an exported photo', refused: 'not for an exported photo', unreviewed: 'reuse in an exported photo not reviewed' }[r.reuse]
+      || 'reuse in an exported photo not reviewed';
+    p.append(`${shown}, ${reuse}: ${r.basis} `, extLink(r.terms_url, 'terms'), ` · reviewed ${knDate(r.reviewed_on, 'day')}`);
+    if (typeof r.owner === 'string' && r.owner) p.append(` · rights holder, as the source states: ${r.owner}`);
+    if (typeof r.note === 'string' && r.note) p.append(` · ${r.note}`);
+    return p;
+  }
+  function missionViews(rec, f) {
+    const sec = node('section'), name = (rec.facts && rec.facts.values && rec.facts.values.name) || f.n;
+    const curated = Array.isArray(rec.curated_images) ? rec.curated_images : [];
+    const near = Array.isArray(rec.location_matches) ? rec.location_matches : [];
+    sec.append(node('h3', null, 'Mission views'), node('h4', null, 'Curated views'));
+    if (curated.length) { const ul = node('ul'); for (const i of curated) ul.append(viewEntry(i, false)); sec.append(ul); }
+    else sec.append(node('p', 'none', 'No researched entry yet'));
+    sec.append(node('h4', null, 'Nearby LROC observations'));
+    sec.append(node('p', 'explain', `Location matches, not portraits: the IAU centre of ${name} falls inside each camera footprint, `
+      + 'but how the image frames the feature has not been reviewed.'));
+    if (near.length) { const ul = node('ul'); for (const i of near) ul.append(viewEntry(i, true)); sec.append(ul); }
+    else sec.append(node('p', 'none', 'None in the knowledge snapshot'));
+    return sec;
+  }
+  function aboutData(rec) {
+    const a = KN.about || (rec && rec.snapshot) || {}, sec = node('section', 'about');
+    sec.append(node('h3', null, 'About this data'));
+    sec.append(facts([['Knowledge snapshot', a.catalogue_snapshot ? `IAU Gazetteer of ${knDate(a.catalogue_snapshot, 'day')}` : 'unknown'],
+      ['Articles reviewed', a.articles_reviewed_on ? knDate(a.articles_reviewed_on, 'day') : null],
+      ['Mission images reviewed', a.images_reviewed_on ? knDate(a.images_reviewed_on, 'day') : null],
+      ['LROC matches made', a.location_matches_generated_on ? knDate(a.location_matches_generated_on, 'day') : null],
+      ['Bundle version', a.bundle_version || 'unknown'],
+      ['App’s IAU names list', A.names_date ? `USGS, ${knDate(A.names_date, 'day')}` : 'not on this computer yet']]));
+    sec.append(node('p', 'meta', 'The two lists are updated separately, so their names, values and counts can differ.'));
+    return sec;
+  }
+  $('#kpClose').addEventListener('click', () => closeKnowledge());
+  $('#kpanel').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeKnowledge(); } });
+  addEventListener('online', () => { if (KN.open) renderKnowledge(); });
+  addEventListener('offline', () => { if (KN.open) renderKnowledge(); });
+
+  // ---- fact cards (edits.knowledge_cards): "Add to photo" on an official fact or a researched claim.
+  // A card carries a frozen copy of its text and sources, so the export never loads the knowledge bundle; it is never
+  // rewritten from the bundle afterwards. On photo: anchored by its top-left corner in image px, with width and text
+  // size in output px at font scale 1 (drawn times the label size, as the names are) and an optional pointer to an
+  // image point. Next to photo: listed in knowledge_layout.next_order and set beside or below the photo at export.
+  // A card whose reference this bundle has retired or lacks (or an official fact whose value has since changed) keeps
+  // its text and is marked "no longer current".
+  const CARD = { w: 280, size: 13, minW: 120, maxW: 800, max: 40, pad: 0.75, head: 0.8, cite: 0.74, lh: 1.3, gap: 0.5 };   // atlas_render.CARD_*
+  const CARD_SIZES = [['Small', 11], ['Medium', 13], ['Large', 16], ['Extra large', 20]];
+  const CARD_WIDTHS = [['Narrow', 200], ['Medium', 280], ['Wide', 400]];
+  const FACT_ROWS = [['Name', 'name'], ['Type', 'feature_type'], ['Latitude', 'latitude_deg'], ['Longitude', 'longitude_deg_east'],
+                     ['Diameter', 'diameter_km'], ['Named after', 'naming_origin'], ['Status', 'approval_status'], ['Approved', 'approved_on']];
+  const STALE = 'No longer current in the knowledge database';
+  const KC = { status: new Map(), problem: '', failedAt: 0, asking: false, editing: null, boxes: new Map(), listOpen: false,
+               bundle: '', previewPlace: null };
+  const RECHECK_MS = 60000;                      // after a failed check, ask again only this much later (or on request)
+  function factDisplay(v, field) {               // as the panel shows it, which is what the card then says
+    const x = v[field];
+    if (field === 'latitude_deg') return num(x) ? fmtLat(x) : x;
+    if (field === 'longitude_deg_east') return num(x) ? fmtLon(x) : x;
+    if (field === 'diameter_km') return num(x) ? (x > 0 ? fmtDiam(x) : null) : x;
+    if (field === 'approved_on') return x ? knDate(String(x), v.date_precision) : null;
+    return x;
+  }
+  const cardSources = (list) => (Array.isArray(list) ? list : []).map((s) => {
+    const o = { title: s && s.title, url: safeUrl(s && s.url) };
+    if (s && typeof s.id === 'string') o.id = s.id;                 // its key in the knowledge bundle, kept with the card
+    if (s && typeof s.publisher === 'string' && s.publisher) o.publisher = s.publisher;
+    return o;
+  });
+  const usable = (srcs) => srcs.length > 0 && srcs.length <= LIMITS.sources && srcs.every((s) => s.url && typeof s.title === 'string' && s.title.trim());
+  function factCard(rec, field, label) {
+    const v = rec.facts.values, sources = cardSources([rec.facts.source]);
+    const text = factDisplay(v, field);
+    if (!usable(sources) || text == null || text === '') return null;
+    return { iau_id: rec.iau_id, ref: (rec.facts.refs && rec.facts.refs[field]) || `iau:${rec.iau_id}:${field}`, feature: String(v.name || KN.f.n),
+             label, text: String(text), value: v[field], snapshot: rec.facts.snapshot, sources, bundle: (rec.snapshot || {}).bundle_version };
+  }
+  function claimCard(rec, c, title) {             // null when the claim could not be cited on the picture
+    const sources = cardSources(c.sources);
+    if (!usable(sources) || typeof c.text !== 'string' || !c.text.trim() || typeof c.id !== 'string') return null;
+    const name = (rec.facts && rec.facts.values && rec.facts.values.name) || KN.f.n;
+    return () => ({ iau_id: rec.iau_id, ref: c.id, feature: String(name), label: title, text: c.text, sources, bundle: (rec.snapshot || {}).bundle_version,
+                    reviewed: rec.article && rec.article.reviewed_on });
+  }
+  // "Add to photo", then a choice of On photo / Next to photo
+  function addControl(what, make) {
+    const wrap = node('span', 'kadd'), b = node('button', 'linkish kaddbtn', 'Add to photo');
+    const choice = node('span', 'kaddchoice'), on = node('button', 'btn', 'On photo'), next = node('button', 'btn', 'Next to photo');
+    b.type = on.type = next.type = 'button';
+    b.setAttribute('aria-label', `Add ${what} to the photo`); b.setAttribute('aria-expanded', 'false');
+    choice.hidden = true; choice.setAttribute('role', 'group'); choice.setAttribute('aria-label', 'Where the card goes');
+    const close = () => { choice.hidden = true; b.setAttribute('aria-expanded', 'false'); };
+    const go = (placement) => { close(); const base = make(); if (base) addCard(base, placement); else toast('This entry cannot be put on the photo: it has no secure source link or no text'); };
+    on.onclick = () => go('photo'); next.onclick = () => go('next');
+    b.onclick = () => { const open = choice.hidden; choice.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) on.focus(); };
+    on.title = 'A card over the photo, which you can move and resize, with a pointer to the feature';
+    next.title = 'A text panel outside the image: below or beside it, chosen when you export';
+    choice.append(on, next);
+    wrap.append(b, choice);
+    return wrap;
+  }
+  function newCardId() {
+    const a = new Uint8Array(10); crypto.getRandomValues(a);
+    return 'kc-' + [...a].map((x) => (x % 36).toString(36)).join('');
+  }
+  const cardsOf = (placement) => E.knowledge_cards.filter((c) => c.placement === placement);
+  function nextCards() {                         // the Next to photo cards in their saved order
+    const by = new Map(cardsOf('next').map((c) => [c.id, c]));
+    const ids = E.knowledge_layout.next_order.filter((i, k, all) => by.has(i) && all.indexOf(i) === k);
+    for (const i of by.keys()) if (!ids.includes(i)) ids.push(i);
+    return ids.map((i) => by.get(i));
+  }
+  const featureOf = (c) => FE.find((f) => knId(f.k) === c.iau_id) || null;
+  function placeOnPhoto(c, f) {                  // beside the feature (or the middle of the view), pointing at it
+    const fx = f ? f.x : view.x, fy = f ? f.y : view.y, [sx] = scr(fx, fy), w = (c.w || CARD.w) * set.fs;
+    const right = sx + 40 + w < VW - 20;
+    c.x = fx + (right ? 40 : -40 - w) / view.s; c.y = fy - 28 / view.s; c.w = c.w || CARD.w;
+    if (f) c.pointer = { x: fx, y: fy }; else delete c.pointer;
+  }
+  function addCard(base, placement) {
+    if (E.knowledge_cards.length >= CARD.max) { toast(`At most ${CARD.max} fact cards on one photo`); return null; }
+    const c = { id: newCardId(), ...base, style: 'dark', placement, size: CARD.size };
+    if (typeof c.bundle === 'string') c.checked = { bundle: c.bundle, current: true };     // taken from the bundle just now
+    if (c.value === undefined) delete c.value;
+    if (!c.snapshot) delete c.snapshot;
+    if (typeof c.reviewed !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.reviewed)) delete c.reviewed;
+    if (placement === 'photo') placeOnPhoto(c, KN.f && knId(KN.f.k) === c.iau_id ? KN.f : featureOf(c));
+    const why = cardProblem(c);
+    if (why) { toast(`This entry cannot be put on the photo: ${why}`); return null; }
+    change(() => { E.knowledge_cards.push(c); if (placement === 'next') E.knowledge_layout.next_order.push(c.id); });
+    KC.status.set(c.ref, { status: 'current', value: c.value });     // taken from the bundle just now
+    if (placement === 'photo') { openCard(c); toast('Card added on the photo · drag it, or its corner to resize · ⌘Z undoes'); }
+    else { KC.listOpen = true; showCards(); toast(`Added next to the photo (${cardsOf('next').length} there) · placed below or beside it when you export`); }
+    say(`Fact card added ${placement === 'photo' ? 'on the photo' : 'next to the photo'}: ${c.feature}, ${c.label}`);
+    return c;
+  }
+  function removeCard(c, fromList) {             // fromList: focus stays in the list (the next card, or its button)
+    const ids = [...document.querySelectorAll('#cardList li')].map((li) => li.dataset.card), at = ids.indexOf(c.id);
+    if (KC.editing && KC.editing.id === c.id) closeCard(true);
+    change(() => {
+      E.knowledge_cards = E.knowledge_cards.filter((x) => x.id !== c.id);
+      E.knowledge_layout.next_order = E.knowledge_layout.next_order.filter((i) => i !== c.id);
+    });
+    showCards(); toast('Fact card removed · ⌘Z undoes');
+    if (!fromList) { canvas.focus(); return; }
+    const rest = [...document.querySelectorAll('#cardList li')];
+    const li = rest[Math.min(Math.max(at, 0), rest.length - 1)];
+    (li ? li.querySelector('button[data-k="remove"]') : $('#cardsOpen')).focus();
+  }
+  function setPlacement(c, placement) {
+    if (c.placement === placement) return;
+    change(() => {
+      c.placement = placement;
+      if (placement === 'next') {
+        for (const k of ['x', 'y', 'w', 'pointer']) delete c[k];
+        E.knowledge_layout.next_order.push(c.id);
+      } else {
+        E.knowledge_layout.next_order = E.knowledge_layout.next_order.filter((i) => i !== c.id);
+        placeOnPhoto(c, featureOf(c));
+      }
+    });
+    showCards(); renderCardEditor();
+  }
+  function moveNext(c, d) {
+    const ids = nextCards().map((x) => x.id), i = ids.indexOf(c.id), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    change(() => { [ids[i], ids[j]] = [ids[j], ids[i]]; E.knowledge_layout.next_order = ids; });
+    showCards();
+    const li = [...document.querySelectorAll('#cardList li')].find((x) => x.dataset.card === c.id);
+    const btn = li && [li.querySelector(`[data-move="${d}"]`), li.querySelector(`[data-move="${-d}"]`), li.querySelector('[data-k="edit"]')].find((b) => b && !b.disabled);
+    if (btn) btn.focus();                         // at the top or the bottom its own arrow is disabled: the other one
+  }
+  // ---- the rules a card must meet to be saved: atlas_render.clean_card's, so the server never drops a card made here
+  const LIMITS = { text: 1000, feature: 120, label: 60, title: 300, publisher: 200, url: 2048, sources: 6 };   // atlas_render.CARD_LIMITS
+  const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+  const oneLine = (v) => String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+  const chars = (t) => [...t].length;             // as Python counts: code points, not UTF-16 units
+  function cardUrlOk(u) {                         // atlas_render.card_url (and atlas_knowledge._https)
+    if (typeof u !== 'string' || chars(u) > LIMITS.url || /[ "<>\\`]/.test(u) || CONTROL.test(u) || !/^https:\/\//i.test(u)) return false;
+    try { const x = new URL(u); return x.protocol === 'https:' && !!x.hostname && !x.username && !x.password && !/^https:\/\/[^/?#]*@/i.test(u); } catch { return false; }
+  }
+  function cardProblem(c) {                       // why a card could not be saved, or '' when it can
+    const text = (v, limit, what) => (typeof v !== 'string' || !oneLine(v) ? `it has no ${what}` : chars(oneLine(v)) > limit ? `its ${what} is longer than ${limit} characters` : '');
+    if (!c || typeof c !== 'object') return 'it is not a card';
+    if (typeof c.id !== 'string' || !/^kc-[0-9a-z]{6,32}$/.test(c.id)) return 'its ID is not valid';
+    const m = typeof c.ref === 'string' && (/^c([1-9][0-9]{0,8})-(?:ov|geo|his|dyk)-[1-9][0-9]{0,5}$/.exec(c.ref) || /^iau:([1-9][0-9]{0,8}):(name|feature_type|latitude_deg|longitude_deg_east|diameter_km|naming_origin|approval_status|approved_on|date_precision)$/.exec(c.ref));
+    if (!m || c.iau_id !== +m[1]) return 'its reference is not valid';
+    const t = text(c.feature, LIMITS.feature, 'feature name') || text(c.label, LIMITS.label, 'label') || text(c.text, LIMITS.text, 'text');
+    if (t) return t;
+    if (!Array.isArray(c.sources) || !c.sources.length || c.sources.length > LIMITS.sources) return `it needs 1 to ${LIMITS.sources} sources`;
+    for (const src of c.sources) {
+      if (!src || typeof src !== 'object') return 'a source is damaged';
+      const st = text(src.title, LIMITS.title, 'source title') || (src.publisher != null ? text(src.publisher, LIMITS.publisher, 'publisher') : '');
+      if (st) return st;
+      if (!cardUrlOk(src.url)) return 'a source has no secure (https) link';
+      if (src.id != null && !(typeof src.id === 'string' && /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(src.id))) return 'a source is damaged';
+    }
+    if (typeof c.bundle !== 'string' || !/^[0-9A-Za-z._-]{1,64}$/.test(c.bundle)) return 'it does not say which knowledge bundle it came from';
+    if (c.ref.startsWith('iau:') && !(num(c.value) || (typeof c.value === 'string' && chars(oneLine(c.value)) <= LIMITS.text))) return 'its value is damaged';
+    if (c.placement === 'photo' && !(num(c.x) && num(c.y) && Math.abs(c.x) <= 1e7 && Math.abs(c.y) <= 1e7)) return 'it has no place on the photo';
+    return '';
+  }
+  // after a load or an undo/redo: the edit record's cards are new objects, so the open editor follows its card's ID
+  const drawable = (c) => !cardProblem(c);
+  function cardsRestored() {                     // a damaged card in a shared sidecar is left out (clean_edits drops it too)
+    E.knowledge_cards = Array.isArray(E.knowledge_cards) ? E.knowledge_cards.filter(drawable) : [];
+    if (!E.knowledge_layout || !Array.isArray(E.knowledge_layout.next_order)) E.knowledge_layout = { next_order: [] };
+    if (KC.editing) {
+      const again = E.knowledge_cards.find((c) => c.id === KC.editing.id);
+      if (again) { KC.editing = again; renderCardEditor(); } else closeCard(true);
+    }
+    recordChecks(); showCards(); checkCards();
+  }
+  // ---- is each card's reference still current? (GET /knowledge/refs: the bundle, not the frozen copy)
+  async function checkCards(force) {
+    const refs = [...new Set(E.knowledge_cards.map((c) => c.ref))].filter((r) => typeof r === 'string' && !KC.status.has(r)).slice(0, CARD.max);
+    if (!refs.length || KC.asking || (!force && KC.failedAt && Date.now() - KC.failedAt < RECHECK_MS)) return;
+    KC.asking = true; KC.failedAt = 0;
+    if (force) { KC.problem = ''; renderCardEditor(); }
+    try {
+      const r = await fetch(`/knowledge/refs?sid=${encodeURIComponent(A.tiles_v)}&ids=${refs.map(encodeURIComponent).join(',')}`);
+      const j = await r.json().catch(() => null);
+      if (r.ok && j && j.refs && typeof j.refs === 'object') {
+        for (const ref of refs) { const v = j.refs[ref]; if (v && typeof v.status === 'string') KC.status.set(ref, v); }
+        if (typeof j.bundle_version === 'string') KC.bundle = j.bundle_version;
+        KC.problem = '';
+      } else KC.problem = r.status === 503 ? 'the knowledge database is unavailable' : r.status === 409 ? 'this image was closed in another window' : `LunarAtlas answered ${r.status}`;
+    } catch { KC.problem = 'LunarAtlas did not answer'; }
+    if (KC.problem) KC.failedAt = Date.now();
+    KC.asking = false;
+    recordChecks();
+    showCards(); redraw(); renderCardEditor();
+    if (E.knowledge_cards.some((c) => !KC.status.has(c.ref)) && !KC.problem) checkCards();   // cards added meanwhile
+  }
+  // what the check found is kept in each card (card.checked): the export cannot ask the bundle, so it prints this. It is
+  // not an edit of yours: no undo step, and an undo that brings back an older card has it recorded again
+  function recordChecks() {
+    let changed = false;
+    for (const c of E.knowledge_cards) {
+      if (!KC.status.has(c.ref)) continue;
+      const current = cardState(c) === 'current', bundle = /^[0-9A-Za-z._-]{1,64}$/.test(KC.bundle) ? KC.bundle : c.bundle;
+      if (!c.checked || c.checked.current !== current || c.checked.bundle !== bundle) { c.checked = { bundle, current }; changed = true; }
+    }
+    if (changed && !newerEdits) save();
+  }
+  const sameValue = (a, b) => (num(a) && num(b) ? Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a))
+    : String(a == null ? '' : a).split(/\s+/).join(' ').trim() === String(b == null ? '' : b).split(/\s+/).join(' ').trim());
+  function cardState(c) {                        // 'current' | 'stale' | 'unknown' (not checked: no bundle, no server)
+    const s = KC.status.get(c.ref);
+    if (!s) return c.checked && typeof c.checked.current === 'boolean' ? (c.checked.current ? 'current' : 'stale') : 'unknown';
+    if (s.status !== 'current') return 'stale';
+    return /^iau:/.test(c.ref) && 'value' in c && !sameValue(s.value, c.value) ? 'stale' : 'current';
+  }
+  // ---- what a card says, laid out: the heading, the text, one citation per source (publisher, title, site)
+  function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
+  // a citation as the export prints it (atlas_render.card_cite): [before the title, the title, after it]
+  const citeParts = (s, c) => [`${s.publisher ? s.publisher + ', ' : ''}“`, s.title,
+                               `”${c.snapshot ? `, snapshot of ${knDate(c.snapshot, 'day')}` : ''} · ${hostOf(s.url)}`];
+  const citeLine = (s, c) => citeParts(s, c).join('');
+  function cardCite(s, c) {                      // the same line in the card editor, its title a link to the source
+    const [lead, title, tail] = citeParts(s, c), p = node('p', 'cite');
+    p.append(lead, extLink(s.url, title), tail);
+    return p;
+  }
+  function wrapText(text, font, width) {         // lines no wider than width, broken between words
+    ctx.font = font;
+    const fits = (t) => ctx.measureText(t).width <= width, out = [];
+    let line = '';
+    const start = (word) => {                    // a new line; a word wider than the card is broken between characters
+      for (const ch of word) { if (line && !fits(line + ch)) { out.push(line); line = ''; } line += ch; }
+    };
+    for (const word of String(text).split(/\s+/).filter(Boolean)) {
+      if (line && fits(line + ' ' + word)) line += ' ' + word;
+      else { if (line) out.push(line); line = ''; start(word); }
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function cardLayout(c, k) {                    // k: drawn px per output px (the label size on screen)
+    const size = (c.size || CARD.size) * k, W = (c.placement === 'photo' ? c.w || CARD.w : CARD.w * (c.size || CARD.size) / CARD.size) * k, pad = CARD.pad * size, inner = W - 2 * pad;
+    const groups = [];
+    const add = (lines, px, weight, italic, tone) => groups.push({ lines, px, font: fontStr(weight, px, italic), tone });
+    add(wrapText(`${c.feature} · ${c.label}`, fontStr(620, size * CARD.head, false), inner), size * CARD.head, 620, false, 'head');
+    add(wrapText(c.text, fontStr(450, size, false), inner), size, 450, false, 'text');
+    const cites = []; for (const s of c.sources || []) cites.push(...wrapText(citeLine(s, c), fontStr(450, size * CARD.cite, true), inner));
+    add(cites, size * CARD.cite, 450, true, 'cite');
+    if (cardState(c) === 'stale') add(wrapText(STALE, fontStr(600, size * CARD.cite, false), inner), size * CARD.cite, 600, false, 'stale');
+    let H = pad;
+    groups.forEach((g, i) => { H += (i ? CARD.gap * size : 0) + g.lines.length * g.px * CARD.lh; });
+    return { W, H: H + pad, pad, size, groups };
+  }
+  const TONES = { dark: { bg: 'rgba(12,14,18,0.82)', edge: 'rgba(255,255,255,0.22)', head: '#f5a742', text: '#f2f0ea', cite: '#b7bfd8', stale: '#ff967d', ptr: '#f5a742' },
+                  light: { bg: 'rgba(250,248,240,0.92)', edge: 'rgba(0,0,0,0.25)', head: '#8a4b00', text: '#16181d', cite: '#4a4f5c', stale: '#b3261e', ptr: '#f5a742' } };
+  function edgePoint(b, px, py) {                // where a pointer leaves the card: the nearest point of its edge
+    return [clamp(px, b[0], b[2]), clamp(py, b[1], b[3])];
+  }
+  function drawCard(c, k) { drawCardAt(c, k, scr(c.x, c.y), c.pointer ? scr(c.pointer.x, c.pointer.y) : null); }
+  // at a place on the canvas (ptr: where it points, or null): the editor's own, or in the export's preview the exporter's
+  function drawCardAt(c, k, [x, y], ptr) {
+    const L = cardLayout(c, k), T = TONES[c.style] || TONES.dark, b = [x, y, x + L.W, y + L.H];
+    KC.boxes.set(c.id, b);
+    ctx.save();
+    if (ptr) {
+      const [px, py] = ptr, [ex, ey] = edgePoint(b, px, py);
+      if (px < b[0] || px > b[2] || py < b[1] || py > b[3]) {
+        ctx.lineWidth = Math.max(1, 3 * k); ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(px, py); ctx.stroke();
+        ctx.lineWidth = Math.max(1, 1.4 * k); ctx.strokeStyle = T.ptr; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(px, py); ctx.stroke();
+        ctx.fillStyle = T.ptr; ctx.beginPath(); ctx.arc(px, py, 2.6 * k, 0, 2 * Math.PI); ctx.fill();
+      }
+    }
+    roundRect(x, y, L.W, L.H, 4 * k); ctx.fillStyle = T.bg; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = T.edge; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    let ty = y + L.pad;
+    L.groups.forEach((g, i) => {
+      if (i) ty += CARD.gap * L.size;
+      ctx.font = g.font; ctx.fillStyle = T[g.tone];
+      for (const line of g.lines) { ctx.fillText(line, x + L.pad, ty + g.px * 0.95); ty += g.px * CARD.lh; }
+    });
+    if (KC.editing === c) {
+      ctx.setLineDash([4, 3]); ctx.strokeStyle = C.accent; ctx.lineWidth = 1.2; ctx.strokeRect(x - 3.5, y - 3.5, L.W + 7, L.H + 7); ctx.setLineDash([]);
+      ctx.fillStyle = C.bg1; ctx.strokeStyle = C.accent; ctx.lineWidth = 1.5;
+      const hs = [[b[2], b[3]]]; if (ptr) hs.push(ptr);
+      for (const [hx, hy] of hs) { ctx.beginPath(); ctx.rect(hx - 4.5, hy - 4.5, 9, 9); ctx.fill(); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+  function drawCards() {
+    KC.boxes.clear();
+    if (!set.cards) return;
+    for (const c of E.knowledge_cards) if (c.placement === 'photo') drawCard(c, set.fs);
+  }
+  function hitCard(sx, sy) {                     // { c, part: 'resize' | 'pointer' | 'body' } or null
+    if (!set.cards) return null;
+    const ed = KC.editing;
+    if (ed && ed.placement === 'photo') {
+      const b = KC.boxes.get(ed.id);
+      if (b && Math.abs(sx - b[2]) <= 8 && Math.abs(sy - b[3]) <= 8) return { c: ed, part: 'resize' };
+      if (ed.pointer) { const [px, py] = scr(ed.pointer.x, ed.pointer.y); if (Math.hypot(sx - px, sy - py) <= 8) return { c: ed, part: 'pointer' }; }
+    }
+    for (let i = E.knowledge_cards.length - 1; i >= 0; i--) {
+      const c = E.knowledge_cards[i], b = KC.boxes.get(c.id);
+      if (c.placement === 'photo' && b && sx >= b[0] && sx <= b[2] && sy >= b[1] && sy <= b[3]) return { c, part: 'body' };
+    }
+    return null;
+  }
+  function dragCardTo(d, ix, iy, sx) {           // d: a hitCard() result with the last pointer place (d.x, d.y)
+    const c = d.c;
+    if (d.part === 'body') { c.x += ix - d.x; c.y += iy - d.y; d.x = ix; d.y = iy; }
+    else if (d.part === 'pointer') c.pointer = { x: ix, y: iy };
+    else { const b = KC.boxes.get(c.id); if (b) c.w = Math.round(clamp((sx - b[0]) / set.fs, CARD.minW, CARD.maxW)); }
+    if (KC.editing === c) placeCardEditor();
+  }
+  function nudgeCard(e, k) {                     // arrow keys move the open card, Delete removes it
+    const c = KC.editing; if (!c) return false;
+    const NUDGE = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+    if ((k === 'backspace' || k === 'delete')) { e.preventDefault(); removeCard(c); return true; }
+    if (!NUDGE[k] || c.placement !== 'photo' || e.metaKey || e.ctrlKey) return false;
+    e.preventDefault();
+    if (nudgeBefore == null) nudgeBefore = snap();
+    const step = (e.shiftKey ? 10 : 1) / view.s;
+    c.x += NUDGE[k][0] * step; c.y += NUDGE[k][1] * step;
+    clearTimeout(nudgeT); nudgeT = setTimeout(endNudge, 800);
+    placeCardEditor(); save(); redraw();
+    return true;
+  }
+  // ---- the card editor (a popover, filled with DOM nodes) and the list of cards in the Layers panel
+  function openCard(c) {
+    if (editing) closeEditor();
+    KC.editing = c;
+    $('#cardEd').hidden = false;
+    renderCardEditor();
+    if (c.placement === 'photo') {             // in view, so its handles can be reached
+      const [x, y] = scr(c.x, c.y);
+      if (x < 0 || y < 0 || x > VW - 40 || y > VH - 40) { view.x = c.x; view.y = c.y; }
+    }
+    redraw();
+    const first = $('#cardEd').querySelector('button, select, input'); if (first) first.focus();
+  }
+  function closeCard(quiet) {
+    if (!KC.editing) return;
+    KC.editing = null; $('#cardEd').hidden = true; redraw();
+    if (!quiet) canvas.focus();
+  }
+  function seg(label, options, current, pick) {  // a row of buttons, one pressed
+    const box = node('div', 'seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+    for (const [text, value] of options) {
+      const b = node('button', value === current ? 'on' : null, text); b.type = 'button'; b.setAttribute('aria-pressed', String(value === current));
+      b.dataset.k = `${label}:${value}`;
+      b.onclick = () => pick(value); box.append(b);
+    }
+    return box;
+  }
+  function pickSel(label, options, current, pick) {
+    const lab = node('label', 'kcfield'), sel = node('select');
+    sel.dataset.k = label;
+    lab.append(node('span', null, label), sel);
+    for (const [text, value] of options) { const o = node('option', null, text); o.value = String(value); sel.append(o); }
+    if (!options.some(([, v]) => v === current)) { const o = node('option', null, `Your own (${Math.round(current)})`); o.value = String(current); sel.append(o); }
+    sel.value = String(current);
+    sel.onchange = () => pick(+sel.value);
+    return lab;
+  }
+  function stateNote(c) {
+    const st = cardState(c);
+    if (!KC.status.has(c.ref) && KC.problem) {     // not checked now: say why, and what the last check found
+      const last = c.checked ? ` Last check: ${c.checked.current ? 'current' : 'no longer current'}.` : '';
+      const p = node('p', st === 'stale' ? 'kcstale' : 'meta', `Not checked against the knowledge database (${KC.problem}).${last} `);
+      const again = node('button', 'linkish', 'Check again');
+      again.type = 'button'; again.dataset.k = 'recheck'; again.onclick = () => checkCards(true);
+      p.append(again); return p;
+    }
+    if (st === 'stale') return node('p', 'kcstale', `${STALE}: it shows the text and sources as they were when it was added.`);
+    if (st === 'unknown') return node('p', 'meta', 'Checking against the knowledge database…');
+    return node('p', 'meta', `Current in the knowledge database${c.bundle ? ` (bundle ${c.bundle})` : ''}.`);
+  }
+  function renderCardEditor() {
+    const el = $('#cardEd'), c = KC.editing;
+    if (!c || el.hidden) return;
+    const keep = el.contains(document.activeElement) ? document.activeElement.dataset.k : null;   // focus survives the rebuild
+    el.replaceChildren();
+    el.append(node('h4', null, 'Fact card'), node('p', 'kcfeat', `${c.feature} · ${c.label}`), node('p', 'kctext', c.text));
+    for (const s of c.sources || []) el.append(cardCite(s, c));   // as the export will print them
+    el.append(stateNote(c));
+    const set1 = (fn) => { change(fn); showCards(); renderCardEditor(); };
+    el.append(node('span', 'kclabel', 'Where'), seg('Where the card goes', [['On photo', 'photo'], ['Next to photo', 'next']], c.placement, (v) => setPlacement(c, v)));
+    if (c.placement === 'next') el.append(node('p', 'hint', 'Next to the photo: below or beside it, as the export’s Card panel setting says. Change the order in Layers › Fact cards.'));
+    const row = node('div', 'kcrow');
+    row.append(pickSel('Text size', CARD_SIZES, c.size || CARD.size, (v) => set1(() => { c.size = v; })));
+    if (c.placement === 'photo') row.append(pickSel('Width', CARD_WIDTHS, c.w || CARD.w, (v) => set1(() => { c.w = v; })));
+    el.append(row);
+    if (c.placement === 'photo') {
+      const f = featureOf(c), lab = node('label', 'check'), box = node('input');
+      box.type = 'checkbox'; box.checked = !!c.pointer; box.disabled = !f && !c.pointer; box.dataset.k = 'pointer';
+      lab.append(box, ` Point at ${f ? f.n : 'the feature'}`);
+      box.onchange = () => set1(() => { if (box.checked && f) c.pointer = { x: f.x, y: f.y }; else delete c.pointer; });
+      el.append(lab);
+    }
+    el.append(node('span', 'kclabel', 'Style'), seg('Card style', [['Dark', 'dark'], ['Light', 'light']], c.style || 'dark', (v) => set1(() => { c.style = v; })));
+    if (c.placement === 'photo') el.append(node('p', 'hint', 'Drag the card to move it, its corner to resize it, the square at the pointer’s end to aim it. Arrow keys move it.'));
+    const foot = node('div', 'foot'), del = node('button', 'btn ghost', 'Remove'), ok = node('button', 'btn primary', 'Done');
+    del.type = ok.type = 'button'; del.dataset.k = 'remove'; ok.dataset.k = 'done';
+    del.onclick = () => removeCard(c); ok.onclick = () => closeCard();
+    foot.append(del, node('span', 'grow'), ok);
+    el.append(foot);
+    placeCardEditor();
+    if (keep) { const again = [...el.querySelectorAll('[data-k]')].find((x) => x.dataset.k === keep); if (again) again.focus(); }
+  }
+  function placeCardEditor() {                   // beside the card on the photo, else by the Layers panel
+    const el = $('#cardEd'), c = KC.editing;
+    if (!c || el.hidden) return;
+    const w = el.offsetWidth || 300, h = el.offsetHeight || 300, b = KC.boxes.get(c.id), lay = $('#layers').getBoundingClientRect();
+    let x, y;
+    if (c.placement === 'photo' && b) {              // right of the card, unless that is under the Layers panel
+      const right = (lay.width && lay.bottom > b[1] ? lay.left : VW) - 10;
+      x = b[2] + 14 + w <= right ? b[2] + 14 : b[0] - 14 - w;
+      y = b[1];
+    } else { x = (lay.width ? lay.left : VW) - w - 12; y = lay.width ? lay.top : 70; }
+    el.style.left = clamp(x, 10, Math.max(10, VW - w - 10)) + 'px';
+    el.style.top = clamp(y, 64, Math.max(64, VH - h - 70)) + 'px';
+  }
+  function cardItem(c, i, n) {
+    const li = node('li'); li.dataset.card = c.id;
+    const txt = node('span', 'kctxt', `${c.feature} · ${c.label}: ${c.text}`); txt.title = `${c.feature} · ${c.label}: ${c.text}`;
+    li.append(txt);
+    if (cardState(c) === 'stale') li.append(node('span', 'kcstale', 'no longer current'));
+    const btn = (text, label, fn, extra) => { const b = node('button', 'icon', text); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.onclick = fn; if (extra) extra(b); li.append(b); return b; };
+    const k = (key) => (b) => { b.dataset.k = key; };
+    if (c.placement === 'next') {
+      btn('↑', `Move ${c.feature} · ${c.label} up`, () => moveNext(c, -1), (b) => { b.dataset.move = '-1'; b.disabled = i === 0; });
+      btn('↓', `Move ${c.feature} · ${c.label} down`, () => moveNext(c, 1), (b) => { b.dataset.move = '1'; b.disabled = i === n - 1; });
+    }
+    btn('Edit', `Edit the card ${c.feature} · ${c.label}`, () => openCard(c), k('edit'));
+    btn('×', `Remove the card ${c.feature} · ${c.label}`, () => removeCard(c, true), k('remove'));
+    return li;
+  }
+  // the server saved what clean_card keeps: a card sent but not kept is taken off the page too, and said so
+  function cardsSaved(sentIds, savedEdits) {
+    if (!savedEdits || !Array.isArray(savedEdits.knowledge_cards)) return;
+    const kept = new Set(savedEdits.knowledge_cards.map((c) => c && c.id)), gone = sentIds.filter((i) => !kept.has(i));
+    if (!gone.length) return;
+    if (KC.editing && gone.includes(KC.editing.id)) closeCard(true);
+    E.knowledge_cards = E.knowledge_cards.filter((c) => !gone.includes(c.id));
+    E.knowledge_layout.next_order = E.knowledge_layout.next_order.filter((i) => !gone.includes(i));
+    showCards(); redraw();
+    toast(`${gone.length} fact card${gone.length > 1 ? 's' : ''} could not be saved (damaged or too long) and ${gone.length > 1 ? 'were' : 'was'} removed`);
+  }
+  function showCards() {
+    const n = E.knowledge_cards.length;
+    $('#n-cards').textContent = n;
+    $('#cardsRow').hidden = !n;                  // the list stays open while empty, so an undo brings it back as it was
+    const list = $('#cardList'), open = KC.listOpen && n > 0;
+    list.hidden = !open;
+    $('#cardsOpen').setAttribute('aria-expanded', String(open));
+    list.replaceChildren();
+    if (!open) return;
+    const photo = cardsOf('photo'), next = nextCards();
+    if (photo.length) { const ul = node('ul'); photo.forEach((c, i) => ul.append(cardItem(c, i, photo.length))); list.append(node('div', 'sub', 'On photo'), ul); }
+    if (next.length) { const ol = node('ol'); next.forEach((c, i) => ol.append(cardItem(c, i, next.length))); list.append(node('div', 'sub', 'Next to photo, in this order'), ol); }
+  }
+  $('#cardsOpen').addEventListener('click', () => { KC.listOpen = !KC.listOpen; showCards(); });
+  $('#l-cards').addEventListener('change', (e) => { if (!e.target.checked) closeCard(true); });
+  $('#cardEd').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCard(); } });
+  // knowledge:end
 
   // ------------------------------------------------------------ several names and drawings at once (Alt/⌥ click or drag, Shift-drag)
   // Shift-drag as well as Alt-drag: KWin can be set to take Alt+mouse for moving windows (review LNX-12). A Shift-click
@@ -1094,6 +1887,7 @@
     return [x0 - 6, y0 - 6, x1 + 6, y1 + 6];
   }
   function openEditor(s, fresh) {
+    if (KC.editing) closeCard(true);            // one editor at a time: each is its own undo step
     if (editing && editing !== s) closeEditor();
     say(`${{ circle: 'Circle', ellipse: 'Ellipse', rect: 'Rectangle', outline: 'Outline', text: 'Text', arrow: 'Arrow', pin: 'Pin', measure: 'Measurement' }[s.kind]}${s.label ? ' ' + s.label : ''}${s.kind === 'measure' ? ', ' + measureText(s) : ''}, open to edit. Arrow keys move it.`);
     if (shapePicks.size) { shapePicks.clear(); showPicks(); }
@@ -1216,7 +2010,7 @@
   }
 
   // ------------------------------------------------------------ pointer input
-  let down = null, dragLabel = null, dragShape = null, dragHandle = null;
+  let down = null, dragLabel = null, dragShape = null, dragHandle = null, dragCard = null;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
@@ -1229,6 +2023,9 @@
     }
     if (tool === 'pan' && (e.altKey || e.shiftKey)) { marquee = { x0: e.offsetX, y0: e.offsetY, x1: e.offsetX, y1: e.offsetY, shift: !e.altKey }; return; }
     if (tool === 'pan') {
+      const kc = hitCard(e.offsetX, e.offsetY);   // the cards lie on top of everything else
+      if (kc) { if (editing) closeEditor(); dragCard = { ...kc, x: ix, y: iy, before: snap() }; return; }
+      if (KC.editing) closeCard(true);
       const h = hitHandle(e.offsetX, e.offsetY);
       if (h) { dragHandle = { h, before: snap() }; return; }
       const s = set.mine ? hitShape(e.offsetX, e.offsetY) : null;
@@ -1248,6 +2045,7 @@
     if (down) {
       if (Math.hypot(e.offsetX - down.sx, e.offsetY - down.sy) > 4) down.moved = true;
       if (marquee) { marquee.x1 = e.offsetX; marquee.y1 = e.offsetY; }
+      else if (dragCard) { if (down.moved) dragCardTo(dragCard, ix, iy, e.offsetX); }
       else if (dragHandle) { if (down.moved) { dragHandle.h.set(ix, iy); dragHandle.h.x = ix; dragHandle.h.y = iy; } }
       else if (dragShape) { if (down.moved) { for (const s of dragShape.group || [dragShape.s]) translate(s, ix - dragShape.x, iy - dragShape.y); dragShape.x = ix; dragShape.y = iy; } }
       else if (dragLabel) {
@@ -1260,7 +2058,7 @@
       else if (draft && draft.kind === 'circle') draft.r = Math.hypot(ix - draft.cx, iy - draft.cy);
       else if (draft && (draft.kind === 'ellipse' || draft.kind === 'rect' || draft.kind === 'arrow')) { draft.x1 = ix; draft.y1 = iy; }
     } else if (tool === 'pan') {
-      const over = hitHandle(e.offsetX, e.offsetY) || (set.mine && hitShape(e.offsetX, e.offsetY)) || hitLabel(e.offsetX, e.offsetY) || hitFeature(e.offsetX, e.offsetY);
+      const over = hitCard(e.offsetX, e.offsetY) || hitHandle(e.offsetX, e.offsetY) || (set.mine && hitShape(e.offsetX, e.offsetY)) || hitLabel(e.offsetX, e.offsetY) || hitFeature(e.offsetX, e.offsetY);
       canvas.classList.toggle('pointer', !!over);
     }
     if (draft && draft.kind === 'measure' && draft.a) { if (toLatLon(ix, iy)) draft.b = { x: ix, y: iy }; }
@@ -1275,6 +2073,11 @@
     down = null;
     if (marquee) { const m = marquee; marquee = null; if (!(m.shift && click)) pickAt(m, click); redraw(); return; }
     const finishDrag = (d) => { if (!click && d.before !== snap()) { pushUndo(d.before); save(); } };
+    if (dragCard) {
+      const c = dragCard.c; finishDrag(dragCard); dragCard = null;
+      if (click && KC.editing !== c) openCard(c); else if (KC.editing === c) placeCardEditor();
+      redraw(); return;
+    }
     if (dragHandle) { finishDrag(dragHandle); dragHandle = null; editStart = editing ? snap() : null; placeEditor(); redraw(); return; }
     if (dragShape) {
       const s = dragShape.s, group = dragShape.group; finishDrag(dragShape); dragShape = null;
@@ -1387,7 +2190,8 @@
     if (e.key === 'Escape') {                     // must work even with focus on a radio, checkbox or the label
       const exp = $('#export');                   // field inside the export dialog or the drawing editor (C-27)
       if (!exp.hidden) { if (!jobRunning) { exp.hidden = true; $('#exportBtn').focus(); } return; }
-      if (draft) draft = null; else if (editing) closeEditor(); else if (picks.size || shapePicks.size) clearPicks(); else select(null);
+      if (draft) draft = null; else if (editing) closeEditor(); else if (KC.editing) closeCard(); else if (picks.size || shapePicks.size) clearPicks();
+      else if (!selected && KN.open) closeKnowledge(false); else select(null);
       redraw();
       return;
     }
@@ -1396,6 +2200,7 @@
     if (mod && k === 'd') { e.preventDefault(); if (editing) duplicate(editing); else duplicatePicks(); return; }
     if (mod && k === 'c' && editing) { e.preventDefault(); clipboard = copyOf(editing, 0, 0); toast('Copied · ' + (MAC ? '⌘V' : 'Ctrl+V') + ' pastes it at the pointer'); return; }
     if (mod && k === 'v') { e.preventDefault(); paste(); return; }
+    if (KC.editing && !editing && [canvas, document.body, document.documentElement].includes(e.target) && nudgeCard(e, k)) return;
     const NUDGE = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
     if (NUDGE[k] && editing && !mod) {           // one screen pixel, ten with Shift; one undo step with the rest of the edit
       e.preventDefault();
@@ -1419,6 +2224,7 @@
     else if ((e.key === ']' || e.key === '[') && !mod) { e.preventDefault(); stepShape(e.key === ']' ? 1 : -1); }
     else if (k === 'enter' && !editing && !draft && SHAPE_TOOLS.includes(tool)) { e.preventDefault(); shapeAtCentre(tool); }
     else if (k === 'enter') closeOutline();
+    else if (k === 'k' && !mod) { if (selected && knId(selected.k) !== null) { e.preventDefault(); openKnowledge(); } }
     else if (k === 'f') fit();
     else if (k === '1') flyTo(view.x, view.y, 1);
     else if (k === 'g') { set.grid = !set.grid; $('#l-grid').checked = set.grid; save(); redraw(); }
@@ -1543,10 +2349,14 @@
         <label><input type="checkbox" id="xMine" ${on('drawings')}> My drawings and measurements (${E.shapes.length})</label>
         <label><input type="checkbox" id="xInfo" ${on('info')}> Info block (date, scale bar, north)</label>
         <label class="xtitle"><span>Title in the info block</span><input type="text" id="xTitle" maxlength="120" value="${esc(E.title || '')}" placeholder="e.g. Moon, 25 September, from my garden"></label>
+        <label class="xcards"><input type="checkbox" id="xCards" ${on('knowledge_cards')}> Fact cards <small id="xCardsWhy"></small></label>
+        <div class="cardpanel" id="xPanelRow" role="radiogroup" aria-label="Card panel: where the Next to photo cards go"><span>Card panel</span>
+          ${[['auto', 'Auto'], ['below', 'Below'], ['beside', 'Beside']].map(([v, t]) => `<label><input type="radio" name="cp" value="${v}" ${(DEF.card_panel || 'auto') === v ? 'checked' : ''}> ${t}</label>`).join('')}</div>
         <label><input type="checkbox" id="xNorth"> North up, east right <small>(turns the picture; not with the current view)</small></label>
         <label><input type="checkbox" id="xOver"> Only the markings, on transparency <small>(to lay over your photo in an editor; PNG or TIFF)</small></label>
       </div></fieldset>
       <div class="outsize"><span>Output</span><b id="outSize"></b></div>
+      <div class="cardwarn" id="xCardWarn" role="status" aria-live="polite" hidden></div>
       <div class="progress" id="xProg" hidden><div class="bar"><div></div></div><pre id="xLog"></pre></div>
       <div class="foot"><button class="btn ghost" id="xCancel">Close</button><button class="btn" id="xReveal" hidden>Show in Finder</button><button class="btn primary" id="xGo"><svg width="15" height="15"><use href="#i-down"/></svg>Export</button></div>
     </div>`;
@@ -1590,6 +2400,17 @@
       jpg.disabled = over;                         // a JPEG has no transparency
       if (over && jpg.checked) { el.querySelector('[name=fmt][value=png]').checked = true; o.format = 'png'; }
       if (over) o.overlay = true;
+      // the fact cards: not in an SVG or a transparent overlay in this version, and the dialog says why
+      const nPhoto = cardsOf('photo').length, nNext = cardsOf('next').length, cardsBox = $('#xCards');
+      const noCards = !E.knowledge_cards.length || svg || over;
+      cardsBox.disabled = noCards;
+      $('#xCardsWhy').textContent = !E.knowledge_cards.length ? '(none on this photo)'
+        : svg ? '(not in an SVG in this version: it holds only vector markings)'
+        : over ? '(not on a transparent overlay in this version)'
+        : `(${nPhoto} on the photo, ${nNext} next to it)`;
+      o.knowledge_cards = cardsBox.checked && !noCards;
+      o.card_panel = el.querySelector('[name=cp]:checked').value;
+      $('#xPanelRow').hidden = !(o.knowledge_cards && nNext);
       if (reg === 'view') {
         w = vr[2] - vr[0]; h = vr[3] - vr[1]; o.region = 'view'; o.box = [vr[0], vr[1], w, h];
         const x0 = pyRound(vr[0]), y0 = pyRound(vr[1]);     // as export_command rounds it, then cut to the picture
@@ -1607,12 +2428,52 @@
       }
       const s = sc === 'half' ? 0.5 : sc === 'max' ? Math.min(1, o.max_size / Math.max(w, h)) : 1;
       const ow = Math.max(1, pyRound(w * s)), oh = Math.max(1, pyRound(h * s));
-      $('#outSize').textContent = `${ow} × ${oh} px${north ? (M ? ' · turned north up' : ' · before the turn: the canvas grows to hold it') : ''} · ${o.format === 'jpg' ? 'JPEG' : svg ? 'SVG, the markings as vector graphics' : '16-bit ' + o.format.toUpperCase()}${over ? ' with transparency, markings only' : ''}`;
+      const kind = `${o.format === 'jpg' ? 'JPEG' : svg ? 'SVG, the markings as vector graphics' : '16-bit ' + o.format.toUpperCase()}${over ? ' with transparency, markings only' : ''}`;
+      $('#outSize').textContent = `${ow} × ${oh} px${north ? (M ? ' · turned north up' : ' · before the turn: the canvas grows to hold it') : ''} · ${kind}`;
+      if (o.knowledge_cards) askPlan(o, kind, north, w); else { planSeq++; KC.previewPlace = null; showPlanWarnings(null); }
+      lastPreview = null;
       const box = reg === 'view' ? vr.slice() : clipped && !M ? clipped
         : reg === 'feature' && selected ? [selected.x - w / 2, selected.y - h / 2, selected.x + w / 2, selected.y + h / 2] : [0, 0, A.width, A.height];
+      lastPreview = [box, s, o];
       schedulePreview(box, s, o);
       return o;
     };
+    // the size with the fact cards, from the exporter's own planning (POST /export/plan): its text measurement, its
+    // Longest-side fit with the panel, and the On photo cards it would leave out. The line above stands until it answers.
+    let planSeq = 0, planT = null, lastPreview = null;
+    function askPlan(o, kind, north, w) {         // w: the view's width in picture px, which the plan's photo width is of
+      const my = ++planSeq;
+      KC.previewPlace = null;                       // until the exporter answers, the preview places the cards itself
+      clearTimeout(planT);
+      planT = setTimeout(async () => {
+        let r, j;
+        // the plan reads the cards from the sidecar: a card change still waiting for its save goes first
+        try { if (saveT || dirty) await flush(); else await chain; } catch { /* not saved: the plan describes what is */ }
+        if (my !== planSeq || el.hidden) return;
+        try { r = await fetch('/export/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...o, sid: A.tiles_v }) }); j = await r.json(); }
+        catch { return; }                           // the line from the dialog's own sums stays
+        if (my !== planSeq || el.hidden) return;
+        if (!r.ok) { showPlanWarnings({ error: j && j.error ? String(j.error) : `LunarAtlas answered ${r.status}` }); return; }
+        const panel = j.side ? ` · photo ${j.photo[0]} × ${j.photo[1]} px${j.kept < 0.9995 ? ` (${Math.round(j.kept * 100)} % of its resolution)` : ''}, ${j.cards.next} card${j.cards.next > 1 ? 's' : ''} ${j.side} it` : '';
+        $('#outSize').textContent = `${j.width} × ${j.height} px${panel}${north ? ' · turned north up' : ''} · ${kind}`;
+        // where the exporter draws each On photo card (moved off the info block, turned north up), and which it leaves out
+        if (Array.isArray(j.placed) && Array.isArray(j.photo)) KC.previewPlace = { photo: j.photo, at: new Map(j.placed.map((x) => [x.id, x])) };
+        showPlanWarnings(j);
+        // the photo's own scale in the export, which a panel within Longest side makes smaller: the preview's names
+        // and cards are drawn at it, so they cover as much of the photo as they will
+        if (lastPreview && Array.isArray(j.photo) && j.photo[0] > 0 && w > 0) lastPreview[1] = j.photo[0] / w;
+        if (lastPreview) schedulePreview(...lastPreview);
+      }, 120);
+    }
+    function showPlanWarnings(j) {                 // the database's text goes in as text
+      const box = $('#xCardWarn');
+      box.replaceChildren();
+      const lines = !j ? [] : j.error ? [`Cannot export with these fact cards: ${j.error}`]
+        : [...(j.note ? [`Card panel: ${j.note}.`] : []), ...(j.left_out || []).map((x) => `“${x.feature} · ${x.label}” will be left out: ${x.reason}.`),
+           ...(j.notes || []).map((x) => `“${x.feature} · ${x.label}”: ${x.note}.`)];
+      for (const t of lines) { const p = document.createElement('p'); p.textContent = t; box.append(p); }
+      box.hidden = !lines.length;
+    }
     el.querySelectorAll('input').forEach((i) => i.addEventListener('input', opts));
     const xt = $('#xTitle');                       // kept with the photo, like the drawings: the command line uses it too
     xt.addEventListener('input', () => { const t = xt.value.replace(/\s+/g, ' ').trim(); if (t) E.title = t; else delete E.title; save(); });
@@ -1623,6 +2484,10 @@
     el.onclick = (e) => { if (e.target === el && !jobRunning) closeExport(); };
     $('#xReveal').onclick = () => fetch('/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: A.tiles_v }) });
     $('#xGo').onclick = async () => {
+      if (newerEdits) {                             // an export from this version would leave out what it does not know
+        toast('Not exported: these edits are from a newer LunarAtlas, and this version would leave out what it does not know · update LunarAtlas');
+        return;
+      }
       try { await flush(); } catch {                // the export reads the drawings from the sidecar: not saved, it would leave them out
         toast('Your drawings could not be saved, so the export was not started. Is LunarAtlas still running?'); return;
       }
@@ -1824,6 +2689,20 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (o.info) drawInfo(infoLayout(set.fs, A.km_per_px / view.s), set.fs, mul(M, G.A));   // upright, in the turned frame
       }
+      if (o.knowledge_cards) {                            // the On photo cards the export keeps, on top, without the editor's handles
+        const boxes = KC.boxes, open = KC.editing, plan = KC.previewPlace;
+        KC.boxes = new Map(); KC.editing = null;
+        try {
+          // the exporter's own places (output px, about the view's centre) once it has answered: upright after a turn,
+          // clear of the info block. Before that the cards' own places, which a turned preview cannot show.
+          const ox = plan ? VW / 2 - plan.photo[0] * f / 2 : 0, oy = plan ? VH / 2 - plan.photo[1] * f / 2 : 0;
+          for (const c of cardsOf('photo')) {
+            const p = plan && plan.at.get(c.id);
+            if (p) drawCardAt(c, set.fs, [ox + p.x * f, oy + p.y * f], p.pointer ? [ox + p.pointer[0] * f, oy + p.pointer[1] * f] : null);
+            else if (!plan && !M) drawCard(c, set.fs);
+          }
+        } finally { KC.boxes = boxes; KC.editing = open; }
+      }
     } finally {
       ({ ctx, VW, VH, dpr, placed } = keep); offscreen = false; previewReserved = [];
       Object.assign(view, keep.view); Object.assign(set, keep.set);
@@ -1876,26 +2755,41 @@
     redraw();
   }
   window.addEventListener('hashchange', applyHash);
-  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature };   // for tests/viewer_selftest.js
+  window.__atlas = { get placed() { return placed; }, get edits() { return E; }, get hidden() { return hiddenSet; }, get picks() { return picks; }, get shapePicks() { return shapePicks; }, sizeText, shadowHeight, view, render, hitFeature, select,
+                    knowledge: { knId, get state() { return KN.state; }, get id() { return KN.id; }, get open() { return KN.open; }, get about() { return KN.about; } },
+                    cards: { get list() { return E.knowledge_cards; }, get order() { return E.knowledge_layout.next_order; }, get editing() { return KC.editing; },
+                             box: (id) => KC.boxes.get(id), state: (c) => cardState(c), get status() { return KC.status; }, layout: (c, k) => cardLayout(c, k || set.fs),
+                             nextCards, get newer() { return newerEdits; }, get preview() { return KC.previewPlace; } } };   // for tests/viewer_selftest.js
   resize();
   showGate();
   showFit();
+  let lostPending = false;
   fetch('/edits').then((r) => r.json()).then((e) => {
     try {
       const p = JSON.parse(localStorage.getItem(PENDING) || 'null');
       // only replay a pending snapshot the server has not already seen: e.rev is the server's live revision, and
       // a snapshot at or below it was already saved (by this tab's own later save, its own unload request landing,
       // or another tab) — replaying it regardless would silently roll that later, saved work back (C-04)
-      if (p && Array.isArray(p.shapes) && typeof p.rev === 'number' && p.rev > (e.rev || 0)) { e = p; rev = p.rev; setTimeout(save, 0); }
+      if (p && Array.isArray(p.shapes) && typeof p.rev === 'number' && p.rev > (e.rev || 0)) {
+        if (typeof e.newer === 'string' && e.newer) lostPending = true;   // never replayed over a newer LunarAtlas's edits
+        else { e = p; rev = p.rev; setTimeout(save, 0); }
+      }
     } catch { /* no storage */ }
     clearPending();
-    E = { shapes: Array.isArray(e.shapes) ? e.shapes : [], hidden: [], labels: e.labels || {}, style: e.style || {} };
+    E = { shapes: Array.isArray(e.shapes) ? e.shapes : [], hidden: [], labels: e.labels || {}, style: e.style || {},
+          knowledge_cards: Array.isArray(e.knowledge_cards) ? e.knowledge_cards : [],
+          knowledge_layout: e.knowledge_layout && Array.isArray(e.knowledge_layout.next_order) ? e.knowledge_layout : { next_order: [] } };
     if (typeof e.title === 'string' && e.title) E.title = e.title;
+    cardsRestored();
     hiddenSet = new Set(Array.isArray(e.hidden) ? e.hidden : []);
     applyStyle(E.style); syncLettered();
     $('#n-mine').textContent = E.shapes.length;
     showHidden();
-    $('#saveState').textContent = E.shapes.length || hiddenSet.size || Object.keys(E.labels).length ? 'edits loaded' : '';
+    $('#saveState').textContent = E.shapes.length || hiddenSet.size || Object.keys(E.labels).length || E.knowledge_cards.length ? 'edits loaded' : '';
+    if (typeof e.newer === 'string' && e.newer) {
+      stopForNewer(e.newer);
+      if (lostPending) toast('These edits are from a newer LunarAtlas, so your last unsaved changes here were not kept · update LunarAtlas to keep editing');
+    }
   }).catch(() => toast('Could not load your edits')).finally(() => {
     sliders(false);
     document.fonts.load(fontStr(500, 14, false)).then(() => document.fonts.load(fontStr(400, 14, true))).finally(() => { fit(); applyHash(); });

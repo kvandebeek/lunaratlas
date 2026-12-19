@@ -256,6 +256,23 @@ class Commands(S.TempDir, unittest.TestCase):
         code, out = S.run_main('find', self.img, 'Hertzsprung')                  # far side
         self.assertIn('on the far side', out)
 
+    def test_find_refuses_a_wrong_call_before_it_locates(self):
+        with mock.patch.object(ma, 'geometry', side_effect=AssertionError('located first')):
+            self.assertIn('which feature?', str(S.run_main('find', self.img)[0]))
+            self.assertIn('not both', str(S.run_main('find', self.img, 'Tycho', '--all')[0]))
+
+    def test_a_data_folder_that_cannot_be_made_is_a_message(self):
+        """A data/lola that is a link leading nowhere (or a read-only data folder) was a traceback from os.makedirs."""
+        import atlas_closeup
+        link = os.path.join(self.tmp, 'data')
+        os.makedirs(link)
+        try:
+            os.symlink(os.path.join(self.tmp, 'gone'), os.path.join(link, 'lola'))
+        except (OSError, NotImplementedError):
+            self.skipTest('no symbolic links here')
+        with mock.patch.object(atlas_closeup, 'DATA', link), self.assertRaisesRegex(SystemExit, 'cannot make the data folder'):
+            atlas_closeup.lola_path(16, S.quiet)
+
     def test_find_all_lists_every_feature_in_the_picture(self):
         import csv as _csv, io as _io
         code, out = S.run_main('find', self.img, '--all', '--csv')
@@ -525,13 +542,13 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         """Issue #4: LUNARATLAS_FORMAT=png and LUNARATLAS_GRID=0 were shown by --check but the dialog opened on TIFF,
         with the grid."""
         self.settings(LUNARATLAS_FORMAT='png', LUNARATLAS_GRID='0', LUNARATLAS_MAX_SIZE='2048',
-                      LUNARATLAS_COLOURS='landing=#8FD8EC')
+                      LUNARATLAS_COLOURS='landing=#8FD8EC', LUNARATLAS_KNOWLEDGE_CARDS='0', LUNARATLAS_CARD_PANEL='beside')
         d = av.export_defaults()
         self.assertEqual(d, dict(format='png', max_size=2048, rims=True, grid=False, drawings=True, info=True,
-                                 colours={'landing': '#8fd8ec'}))
+                                 colours={'landing': '#8fd8ec'}, knowledge_cards=False, card_panel='beside'))
         self.settings()
         self.assertEqual(av.export_defaults(), dict(format='tiff', max_size=0, rims=True, grid=True, drawings=True,
-                                                    info=True, colours={}))
+                                                    info=True, colours={}, knowledge_cards=True, card_panel='auto'))
 
     def test_colours_from_the_env_with_the_photos_own_over_them(self):
         img = os.path.join(self.tmp, 'a.tif')
@@ -816,6 +833,8 @@ class ViewerServerSide(S.TempDir, unittest.TestCase):
         self.assertEqual(s['state'], 'done')
         self.assertEqual(s['lines'], ['step one'])
         self.assertEqual(s['size_bytes'], 1)
+        os.remove(out)                                              # moved or deleted since: still an answer
+        self.assertIsNone(ok.status()['size_bytes'])
         bad = av.ExportJob([sys.executable, '-c', 'import sys; print("no feature named x"); sys.exit(1)'], out + '2')
         self._wait(bad)
         self.assertEqual(bad.status()['state'], 'failed')

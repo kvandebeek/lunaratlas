@@ -15,11 +15,13 @@ from xml.sax.saxutils import escape
 
 NS = 'https://github.com/kvandebeek/lunaratlas/ns/1.0/'      # our own fields: where on the Moon the picture is
 MAX_KEYWORDS = 400                                          # a whole-disk export names thousands; the biggest first
+MAX_FACTS = 40                                              # the fact cards in the picture (atlas_render.MAX_CARDS)
 
 
 def xmp_packet(meta):
     """An XMP packet (bytes, UTF-8) from meta: title, description, keywords (list), created (ISO 8601 UTC),
-    tool, and 'moon' (a dict of numbers and short texts, written as lunaratlas:NAME)."""
+    tool, 'moon' (a dict of numbers and short texts, written as lunaratlas:NAME), and 'facts': the fact cards in the
+    picture, each one line with its sources' full addresses (lunaratlas:factCards, in order)."""
     def alt(v):
         return f'<rdf:Alt><rdf:li xml:lang="x-default">{escape(v)}</rdf:li></rdf:Alt>'
     props = []
@@ -35,6 +37,10 @@ def xmp_packet(meta):
         props.append(f'<xmp:CreateDate>{escape(meta["created"])}</xmp:CreateDate>')
     if meta.get('tool'):
         props.append(f'<xmp:CreatorTool>{escape(meta["tool"])}</xmp:CreatorTool>')
+    facts = [f for f in meta.get('facts') or [] if isinstance(f, str) and f][:MAX_FACTS]
+    if facts:
+        props.append('<lunaratlas:factCards><rdf:Seq>' + ''.join(f'<rdf:li>{escape(f)}</rdf:li>' for f in facts)
+                     + '</rdf:Seq></lunaratlas:factCards>')
     for k, v in (meta.get('moon') or {}).items():
         if v is not None and k.isidentifier():
             props.append(f'<lunaratlas:{k}>{escape(str(v))}</lunaratlas:{k}>')

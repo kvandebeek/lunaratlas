@@ -23,6 +23,7 @@ import re
 import os
 import sys
 import time
+from collections import namedtuple
 
 if sys.version_info < (3, 14):    # before anything newer-only is read: a clear message, not a confusing error (LNX-10)
     sys.exit('LunarAtlas needs Python 3.14 or newer; this is Python %d.%d (%s). See "From a checkout" in README.md, '
@@ -34,15 +35,17 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tool_settings as ts  # noqa: E402
-from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, load_geo, locate, north_up, resize,   # noqa: E402
-                       resolve_sidecar, save_geo, sidecar_path, unresize, write_atomic, write_json_atomic, R_MOON)
+from atlas_geo import (PARTIAL_SPAN, NoUsableLimb, fit_limb, image_signature, load_geo, locate, north_up,  # noqa: E402
+                       north_up_turn, resize, resolve_sidecar, save_geo, sidecar_path, unresize, write_atomic,
+                       write_json_atomic, R_MOON)
 from atlas_meta import embed as embed_metadata  # noqa: E402
 from atlas_paths import IMAGE_EXT, app_version, cv_imread, cv_imwrite, is_export_name  # noqa: E402
 from atlas_names import load_features                                    # noqa: E402
 from atlas_quality import luminance, measure, thresholds, verdict                   # noqa: E402
-from atlas_render import (DEFAULT_FONT, LAYER_OF, LAYERS, Fonts, box_of, capture_time, clean_colours, draw, grid_overlay,  # noqa: E402
-                          clean_title, info_block, svg_overlay, label_anchor, layout, light_levels, shapes_overlay, subsolar_unit,
-                          transform_edits)
+from atlas_render import (CARD_PANELS, DEFAULT_FONT, LAYER_OF, LAYERS, MAX_OUTPUT_PIXELS, PANEL_RGB, Fonts,  # noqa: E402
+                          box_of, capture_time, card_cite, card_layout, card_stale, clean_colours, clean_knowledge_cards,
+                          clean_title, draw, draw_card, draws_cards, grid_overlay, info_block, label_anchor, layout,
+                          light_levels, plan_panel, shapes_overlay, subsolar_unit, svg_overlay, transform_edits, view_mapper)
 
 T0 = time.perf_counter()
 
@@ -359,14 +362,14 @@ def every_feature_in(image, feats, geo, layers=LAYERS):
 
 
 def cmd_find(a):
+    if a.all and a.names:                           # before locating: a wrong call must not cost a search first
+        raise SystemExit('give names, or --all for every feature in the picture, not both')
+    if not a.all and not a.names:
+        raise SystemExit('which feature? give one or more names, or --all for every feature in the picture')
     with contextlib.redirect_stdout(sys.stderr if a.json or a.csv else sys.stdout):      # data on stdout, progress aside
         geo = geometry(a.image, gate=False, when=when_of(a))
         feats = project(load_features(log, sites=True), geo)
     rows, missing = [], []
-    if a.all and a.names:
-        raise SystemExit('give names, or --all for every feature in the picture, not both')
-    if not a.all and not a.names:
-        raise SystemExit('which feature? give one or more names, or --all for every feature in the picture')
     if a.all:
         rows = every_feature_in(a.image, feats, geo, LAYERS if a.layers is None else parse_layers(a.layers))
         with contextlib.redirect_stdout(sys.stderr if a.json or a.csv else sys.stdout):
@@ -442,10 +445,20 @@ def _resolve_colours(image):
 def _effective_export_options(a, fmt, image):
     """Every export option that can change what gets rendered, at its ACTUAL resolved value (not just what was
     typed): a changed .env default must invalidate a cached export exactly as a changed flag would."""
-    keys = ('scale', 'max_size', 'region', 'around', 'size', 'north_up', 'layers', 'lettered', 'landing', 'rims',
-           'grid', 'drawings', 'info', 'night', 'min_size', 'font_scale', 'fit', 'quality', 'time')
+    keys = ['scale', 'max_size', 'region', 'around', 'size', 'north_up', 'layers', 'lettered', 'landing', 'rims',
+            'grid', 'drawings', 'info', 'night', 'min_size', 'font_scale', 'fit', 'quality', 'time']
+    # the fact-card options count only when they can change the picture: a photo without cards (or an SVG or overlay,
+    # which never has them) is not made stale by them -- the sidecar, hashed whole, already covers adding a card
+    edits = (load_geo(image)[1] or {}).get('edits')
+    cards, _ = clean_knowledge_cards(edits.get('knowledge_cards'), edits.get('knowledge_layout')) \
+        if isinstance(edits, dict) else ([], dict(next_order=[]))
+    if cards and draws_cards(fmt, getattr(a, 'overlay', False)):
+        keys.append('knowledge_cards')
+        if getattr(a, 'knowledge_cards', True) and any(c['placement'] == 'next' for c in cards):
+            keys.append('card_panel')
+    # --title too: it is drawn in the info block and written into the metadata (None: the sidecar's own, hashed with it)
     return dict({k: getattr(a, k, None) for k in keys}, format=fmt, font=_resolve_font(a, image),
-                colours=_resolve_colours(image))
+                colours=_resolve_colours(image), title=clean_title(a.title) if getattr(a, 'title', None) is not None else None)
 
 
 def _export_fingerprint(image, side, options):
@@ -496,12 +509,20 @@ def export_is_current(image, out, a, fmt):
             return False
     except OSError:
         return False
+    src = m.get('sources')
+    if src is not None:                             # its list of fact-card sources: missing or changed means stale
+        try:
+            with open(sources_path(out), 'rb') as fh:
+                if not isinstance(src, dict) or hashlib.sha256(fh.read()).hexdigest() != src.get('sha256'):
+                    return False
+        except OSError:
+            return False
     _, side = load_geo(image)
     want = _export_fingerprint(image, side, _effective_export_options(a, fmt, image))
     return m.get('fingerprint') == want
 
 
-def write_export_manifest(image, out, a, fmt):
+def write_export_manifest(image, out, a, fmt, sources=None):
     """Published only after out has been written successfully (the caller does this last): a crash between
     writing the image and this call leaves no manifest, so the next run regenerates rather than trusting a
     possibly-incomplete publish as current."""
@@ -512,7 +533,7 @@ def write_export_manifest(image, out, a, fmt):
     except OSError:
         return                                      # the output vanished right after being written: no manifest
     d = dict(version=EXPORT_MANIFEST_VERSION, source=os.path.abspath(image), output_signature=out_sig,
-             fingerprint=fp)
+             fingerprint=fp, sources=sources)      # the *_sources.json of its fact cards (written first), or None
     try:
         write_json_atomic(_export_manifest_path(out), d, indent=1)
     except SystemExit:
@@ -592,6 +613,246 @@ def parse_layers(text):
     return names
 
 
+# ---------------------------------------------------------------- what an export shows: shared with the dialog's plan
+def export_region(a, geo, W, H, feats):
+    """(x0, y0, w, h) of the view an export shows, in px of the (turned) picture, cut to it. feats: the projected
+    features, or a function giving them (only --around needs them)."""
+    if a.around:
+        sw, sh = parse_ints(a.size, 2, '--size')
+        f = find_feature(feats() if callable(feats) else feats, a.around)
+        if a.fit and f['diam'] > 0:                            # the view follows the feature's own size
+            w0 = sw
+            sw = max(600, int(round(2.2 * f['diam'] / R_MOON * geo.radius_px)))
+            sh = max(1, int(round(sw * sh / max(w0, 1))))
+        elif a.fit:
+            log(f"{f['name']} has no diameter in the gazetteer: using --size")
+        if f['z'] < 0.1:
+            raise SystemExit(f"{f['name']} is {'at the limb' if f['z'] > 0 else 'on the far side'}: nothing to show around it")
+        x0, y0 = int(round(f['x'] - sw / 2)), int(round(f['y'] - sh / 2))
+    elif a.region:
+        x0, y0, sw, sh = parse_ints(a.region, 4, '--region x,y,w,h')
+    else:
+        x0, y0, sw, sh = 0, 0, W, H
+    xa, ya, xb, yb = max(0, x0), max(0, y0), min(W, x0 + sw), min(H, y0 + sh)
+    if xb <= xa or yb <= ya:
+        raise SystemExit(f'the view (x {x0} y {y0}, {sw} x {sh} px) lies outside the {W} x {H} px image')
+    return xa, ya, xb - xa, yb - ya
+
+
+def export_fonts(a, edits):
+    """The export's Fonts: --font, else the viewer's choice saved with the photo (never downloaded: someone else's
+    sidecar must not start a download; an unavailable one falls back), else the default. Sets a.font."""
+    style = edits.get('style')
+    style_font = style.get('font') if isinstance(style, dict) else None
+    from_sidecar = not a.font and isinstance(style_font, str)
+    a.font = str(a.font or (style_font if isinstance(style_font, str) else None) or ts.get('LUNARATLAS_FONT') or DEFAULT_FONT)
+    try:
+        return Fonts(a.font, log, download=not from_sidecar)
+    except SystemExit as e:
+        if not from_sidecar:
+            raise
+        log(f'{e}; using {DEFAULT_FONT}')
+        a.font = DEFAULT_FONT
+        return Fonts(a.font, log)
+
+
+PlacedCard = namedtuple('PlacedCard', 'card layout x y pointer')    # an On photo card in output px; pointer (x, y) or None
+
+
+def plan_cards(a, fmt, edits, fonts, region, turn=None):
+    """The fact cards an export of this view draws, and the output size they make: dict(plan (atlas_render.plan_panel),
+    photo=[PlacedCard] in output px, next=[(card, layout)] in their saved order, left_out=[(card, reason)],
+    notes=[(card, what the export does with it that the editor does not show)], log=[lines]). An On photo card follows
+    the crop, the scale and the north-up turn (upright, about its centre); one that would not fit wholly in the view is
+    left out rather than cut, and a pointer whose end leaves the view is dropped. Cards are not drawn in SVG or
+    transparent exports (this version), nor with --no-knowledge-cards. ValueError when the cards cannot fit within
+    --max-size."""
+    x0, y0, sw, sh = region
+    cards, layout = clean_knowledge_cards(edits.get('knowledge_cards'), edits.get('knowledge_layout'))
+    out = dict(photo=[], next=[], left_out=[], notes=[], log=[])
+    on = bool(getattr(a, 'knowledge_cards', True)) and draws_cards(fmt, getattr(a, 'overlay', False))
+    if cards and not on:
+        why = ('the Knowledge cards option is off' if not getattr(a, 'knowledge_cards', True)
+               else 'SVG and transparent exports do not have them in this version')
+        out['log'].append(f'{len(cards)} fact card{"s" if len(cards) > 1 else ""} not drawn: {why}')
+        cards = []
+    lay = {c['id']: card_layout(c, fonts, a.font_scale) for c in cards}
+    by_id = {c['id']: c for c in cards if c['placement'] == 'next'}
+    out['next'] = [(by_id[i], lay[i]) for i in layout['next_order'] if i in by_id]
+    P = out['plan'] = plan_panel([L for _, L in out['next']], sw, sh, a.scale or 1.0, a.max_size,
+                                 getattr(a, 'card_panel', 'auto') or 'auto', a.font_scale)
+    sx, sy = P['ow'] / sw, P['oh'] / sh
+    photo = [c for c in cards if c['placement'] == 'photo']
+    if turn is not None and photo:
+        photo = transform_edits(dict(knowledge_cards=photo), *turn,
+                                card_size=lambda c: (lay[c['id']]['W'] / sx, lay[c['id']]['H'] / sy))['knowledge_cards']
+    to_out, _ = view_mapper((x0, y0, (sx, sy), P['ow'], P['oh']))
+    for c in photo:
+        L, name = lay[c['id']], f"“{c['feature']} · {c['label']}”"
+        X, Y = (float(v) for v in to_out(c['x'], c['y']))
+        if X < 0 or Y < 0 or X + L['W'] > P['ow'] or Y + L['H'] > P['oh']:
+            out['left_out'].append((c, 'part of it falls outside this view'))
+            out['log'].append(f'fact card {name} left out: part of it falls outside this view')
+            continue
+        ptr = None
+        if 'pointer' in c:
+            px, py = (float(v) for v in to_out(c['pointer']['x'], c['pointer']['y']))
+            if 0 <= px <= P['ow'] and 0 <= py <= P['oh']:
+                ptr = (px, py)
+            else:
+                out['notes'].append((c, 'what it points at is outside this view, so it has no pointer'))
+                out['log'].append(f'fact card {name}: what it points at is outside this view, so it has no pointer')
+        out['photo'].append(PlacedCard(c, L, X, Y, ptr))
+    return out
+
+
+def export_info(a, geo, view, fonts, edits):
+    """(lines, labels, box in output px, title) of the info block an export of this view draws; None with --no-info.
+    The title is --title, else the one saved with the photo."""
+    if not a.info:
+        return None
+    from atlas_ephem import capture_time as taken_at, phase_text
+    taken = taken_at(a.image)
+    title = clean_title(a.title) if a.title is not None else clean_title(edits.get('title'))
+    lines, labels, box = info_block(geo, view, fonts, a.font_scale, date=capture_time(a.image), optics=optics_text(a.image),
+                                    sky=phase_text(taken) if taken else None, title=title)
+    return lines, labels, box, title
+
+
+def clear_of_info(cards, box, ow, oh, gap):
+    """plan_cards()'s On photo cards moved off the info block (box, output px) where that is practical: up, or to the
+    right, whichever is the shorter way that keeps the whole card in the ow x oh view (the block sits at the bottom
+    left). A card with no room to move stays where it is. Either way a note and a log line say so."""
+    bx0, by0, bx1, by1 = box
+    for i, p in enumerate(cards['photo']):
+        W, H = p.layout['W'], p.layout['H']
+        if p.x >= bx1 or p.x + W <= bx0 or p.y >= by1 or p.y + H <= by0:
+            continue
+        ways = [(x, y) for x, y in ((p.x, by0 - gap - H), (bx1 + gap, p.y)) if x >= 0 and y >= 0 and x + W <= ow and y + H <= oh]
+        if ways:
+            x, y = min(ways, key=lambda w: abs(w[0] - p.x) + abs(w[1] - p.y))
+            cards['photo'][i] = p._replace(x=x, y=y)
+            note = 'moved clear of the info block'
+        else:
+            note = 'it covers the info block: there is no room to move it clear in this view'
+        cards['notes'].append((p.card, note))
+        cards['log'].append(f"fact card “{p.card['feature']} · {p.card['label']}”: {note}")
+
+
+def fact_line(card):
+    """A card as one line of text, for the export's own metadata."""
+    cites = '; '.join(f"{card_cite(s, card)} {s['url']}" for s in card['sources'])
+    return f"{card['feature']} · {card['label']}: {card['text']} — {cites}" + (' (no longer current)' if card_stale(card) else '')
+
+
+SOURCES_SCHEMA = 'lunaratlas.export-sources/1'
+
+
+def sources_path(out):
+    """The export's companion list of the fact cards in it, with their full source addresses: named after the whole
+    output name, extension included (moon.tif -> moon.tif_sources.json), as its manifest is, so exports of one photo in
+    several formats each keep their own."""
+    return out + '_sources.json'
+
+
+def write_sources(image, out, cards):
+    """Write sources_path(out) for the cards an export draws, before its manifest (which records it): dict(file, sha256),
+    or None when it draws none -- an earlier export's list beside it is then removed, as it would describe cards this
+    one does not have."""
+    path = sources_path(out)
+    drawn = [(p.card, 'on the photo') for p in cards['photo']] + [(c, 'next to the photo') for c, _ in cards['next']]
+    if not drawn:
+        try:
+            with open(path, encoding='utf-8') as fh:
+                ours = json.load(fh).get('schema') == SOURCES_SCHEMA
+        except (OSError, ValueError, AttributeError):
+            ours = False
+        if ours:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        return None
+    from atlas_ephem import capture_time as taken_at
+    taken = taken_at(image)
+
+    def record(c, where):
+        r = dict(id=c['id'], where=where, feature=c['feature'], iau_id=c['iau_id'], reference=c['ref'], label=c['label'],
+                 text=c['text'], knowledge_bundle=c['bundle'],
+                 sources=[dict({'id': s['id']} if 'id' in s else {}, publisher=s.get('publisher'), title=s['title'],
+                               url=s['url']) for s in c['sources']])
+        if 'value' in c:
+            r['value'] = c['value']
+        if c.get('reviewed'):
+            r['article_reviewed'] = c['reviewed']
+        if c.get('snapshot'):
+            r['gazetteer_snapshot'] = c['snapshot']
+        if isinstance(c.get('checked'), dict):
+            r['last_checked'] = dict(knowledge_bundle=c['checked']['bundle'], current=c['checked']['current'])
+        return r
+    doc = dict(schema=SOURCES_SCHEMA, export=os.path.basename(out), photo=os.path.basename(image),
+               photo_captured=f'{taken:%Y-%m-%dT%H:%M:%S}Z' if taken else None,
+               note='Each card carries a copy of its text and sources as they were when it was added in LunarAtlas. '
+                    'photo_captured is when your photo was taken; dates in the sources are their own.',
+               cards=[record(c, w) for c, w in drawn],
+               left_out=[dict(id=c['id'], feature=c['feature'], label=c['label'], reason=why) for c, why in cards['left_out']])
+    data = json.dumps(doc, ensure_ascii=False, indent=1).encode('utf-8')
+
+    def put(tmp):
+        with open(tmp, 'wb') as fh:
+            fh.write(data)
+    write_atomic(path, put)
+    return dict(file=os.path.basename(path), sha256=hashlib.sha256(data).hexdigest())
+
+
+def refuse_too_large(P):
+    """SystemExit when the whole output (photo and card panel, plan_panel's W x H) is over MAX_OUTPUT_PIXELS: checked by
+    the export before it allocates anything, and by export_plan, so the dialog says so instead of showing a size."""
+    if P['W'] * P['H'] > MAX_OUTPUT_PIXELS:
+        raise SystemExit(f"the export would be {P['W']} x {P['H']} px{' with its fact cards' if P['side'] else ''}, more "
+                         'than this computer is allowed to make in one go: choose a smaller scale or a smaller view')
+
+
+def export_arguments(argv):
+    """`export IMAGE …` arguments parsed as the export command parses them (the viewer's dialog plans with these)."""
+    p = argparse.ArgumentParser(prog='lunaratlas.py export', add_help=False)
+    p.add_argument('image')
+    add_export_options(p)
+    p.add_argument('--time')
+    add_exif_time(p)
+    return p.parse_args(argv)
+
+
+def export_plan(a):
+    """What cmd_export(a) would make, without reading the photo's pixels (the sidecar has its size): for the viewer's
+    export dialog, so its size preview is the exporter's own. dict(width, height, photo=[w, h], side, note, kept,
+    cards=dict(photo, next), left_out=[dict(id, feature, label, reason)], log). SystemExit or ValueError with the reason."""
+    fmt = a.format or ts.get('LUNARATLAS_FORMAT')
+    geo, side = load_geo(a.image)
+    if geo is None or not isinstance(side, dict) or not side.get('width') or not side.get('height'):
+        raise SystemExit(f'{os.path.basename(a.image)} is not positioned')
+    W, H = int(side['width']), int(side['height'])
+    turn = None
+    if a.north_up:
+        geo, turn, W, H = north_up_turn(geo, W, H)
+    region = export_region(a, geo, W, H, lambda: project(load_features(lambda *x: None, sites=True), geo))
+    edits = side.get('edits') if isinstance(side.get('edits'), dict) else {}
+    fonts = export_fonts(a, edits)
+    cards = plan_cards(a, fmt, edits, fonts, region, turn)
+    P = cards['plan']
+    refuse_too_large(P)
+    info = export_info(a, geo, (region[0], region[1], (P['ow'] / region[2], P['oh'] / region[3]), P['ow'], P['oh']), fonts, edits)
+    if info:
+        clear_of_info(cards, info[2], P['ow'], P['oh'], 8 * a.font_scale)
+    told = lambda pairs, key: [dict(id=c['id'], feature=c['feature'], label=c['label'], **{key: why}) for c, why in pairs]   # noqa: E731
+    return dict(width=P['W'], height=P['H'], photo=[P['ow'], P['oh']], side=P['side'], note=P['note'],
+                kept=round(P['kept'], 4), cards=dict(photo=len(cards['photo']), next=len(cards['next'])),
+                # where each On photo card is drawn, in output px: the dialog's preview shows the exporter's own places
+                placed=[dict(id=p.card['id'], x=round(p.x, 2), y=round(p.y, 2),
+                             pointer=[round(v, 2) for v in p.pointer] if p.pointer else None) for p in cards['photo']],
+                left_out=told(cards['left_out'], 'reason'), notes=told(cards['notes'], 'note'), log=cards['log'])
+
+
 def cmd_export(a):
     for name, v in (('--scale', a.scale), ('--font-scale', a.font_scale), ('--min-size', a.min_size)):
         if v is not None and not (math.isfinite(v) and v > 0):
@@ -654,44 +915,25 @@ def cmd_export(a):
         feats = project(feats, geo)
         log(f'turned so that north is up and east right: {W} x {H} px')
 
-    # region in source pixels: the requested rectangle, cut to the image
-    if a.around:
-        f = find_feature(feats, a.around)
-        if a.fit and f['diam'] > 0:                            # the view follows the feature's own size
-            sw = max(600, int(round(2.2 * f['diam'] / R_MOON * geo.radius_px)))
-            sh = max(1, int(round(sw * sh / max(parse_ints(a.size, 2, '--size')[0], 1))))
-        elif a.fit:
-            log(f"{f['name']} has no diameter in the gazetteer: using --size")
-        if f['z'] < 0.1:
-            raise SystemExit(f"{f['name']} is {'at the limb' if f['z'] > 0 else 'on the far side'}: nothing to show around it")
-        x0, y0 = int(round(f['x'] - sw / 2)), int(round(f['y'] - sh / 2))
-    elif not a.region:
-        x0, y0, sw, sh = 0, 0, W, H
-    xa, ya, xb, yb = max(0, x0), max(0, y0), min(W, x0 + sw), min(H, y0 + sh)
-    if xb <= xa or yb <= ya:
-        raise SystemExit(f'the view (x {x0} y {y0}, {sw} x {sh} px) lies outside the {W} x {H} px image')
-    x0, y0, sw, sh = xa, ya, xb - xa, yb - ya
-    scale = a.scale or 1.0
-    if a.max_size:
-        scale = min(scale, a.max_size / max(sw, sh))
-    ow, oh = max(1, round(sw * scale)), max(1, round(sh * scale))
-    log(f'view: x {x0} y {y0}, {sw} x {sh} px source -> {ow} x {oh} px output (scale {scale:.3f})')
-
-    vw = (x0, y0, (ow / sw, oh / sh), ow, oh)
+    x0, y0, sw, sh = export_region(a, geo, W, H, feats)
     edits = (load_geo(a.image)[1] or {}).get('edits')
     edits = edits if isinstance(edits, dict) else {}
-    style = edits.get('style')
-    style_font = style.get('font') if isinstance(style, dict) else None
-    from_sidecar = not a.font and isinstance(style_font, str)        # someone else's sidecar must not start a download
-    a.font = str(a.font or (style_font if isinstance(style_font, str) else None) or ts.get('LUNARATLAS_FONT') or DEFAULT_FONT)
+    fonts = export_fonts(a, edits)
     try:
-        fonts = Fonts(a.font, log, download=not from_sidecar)
-    except SystemExit as e:
-        if not from_sidecar:
-            raise
-        log(f'{e}; using {DEFAULT_FONT}')
-        a.font = DEFAULT_FONT
-        fonts = Fonts(a.font, log)
+        cards = plan_cards(a, fmt, edits, fonts, (x0, y0, sw, sh), turn)
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
+    P = cards['plan']
+    scale, ow, oh = P['scale'], P['ow'], P['oh']
+    log(f'view: x {x0} y {y0}, {sw} x {sh} px source -> {ow} x {oh} px output (scale {scale:.3f})')
+    for line in cards['log']:
+        log(line)
+    if P['side']:
+        log(f"{len(cards['next'])} fact cards {P['side']} the photo: {P['W']} x {P['H']} px in all"
+            + (f" ({P['note']})" if P['note'] else ''))
+    refuse_too_large(P)
+
+    vw = (x0, y0, (ow / sw, oh / sh), ow, oh)
     families = {a.font: fonts}
     if turn is not None:
         # moved labels: resolve each one's absolute on-screen position under the SAME fonts/min-size/font-scale/
@@ -708,7 +950,8 @@ def cmd_export(a):
                 continue
             anchors[name] = (label_anchor(of, old_geo, fonts, a.min_size, a.font_scale, layers, a.rims),
                              label_anchor(nf, geo, fonts, a.min_size, a.font_scale, layers, a.rims))
-        edits = transform_edits(edits, *turn, anchors=anchors)
+        # the cards were turned by plan_cards, upright about their centres
+        edits = transform_edits({k: v for k, v in edits.items() if not k.startswith('knowledge_')}, *turn, anchors=anchors)
 
     def fonts_for(family):
         family = family or a.font
@@ -729,30 +972,38 @@ def cmd_export(a):
         reserved += [box_of(l) for l in st]
         log(f"{len(edits['shapes'])} of your drawings")
     title = None
-    if a.info:
-        from atlas_ephem import capture_time as taken_at, phase_text
-        taken = taken_at(a.image)
-        title = clean_title(a.title) if a.title is not None else clean_title(edits.get('title'))
-        il, it, box = info_block(geo, vw, fonts, a.font_scale, date=capture_time(a.image), optics=optics_text(a.image),
-                                 sky=phase_text(taken) if taken else None, title=title)
+    info = export_info(a, geo, vw, fonts, edits)
+    if info:
+        il, it, box, title = info
         if title:
             log(f'title: {title}')
         over_lines += il
         over_labels += it
         reserved.append(box)
+        logged = len(cards['log'])
+        clear_of_info(cards, box, ow, oh, 8 * a.font_scale)        # the On photo cards avoid it where practical
+        for line in cards['log'][logged:]:
+            log(line)
+    reserved += [(p.x - 4, p.y - 4, p.x + p.layout['W'] + 4, p.y + p.layout['H'] + 4) for p in cards['photo']]   # names avoid the cards
     grid_lines, grid_labels = grid_overlay(geo, vw, fonts, a.font_scale) if a.grid else ([], [])
     reserved += [box_of(l) for l in grid_labels]
+    crowded = []
     labels = layout(feats, geo, vw, fonts, min_px=a.min_size, font_scale=a.font_scale,
                     rims=a.rims, night=a.night, light=light, layers=layers,
                     hidden=edits.get('hidden', ()), overrides=edits.get('labels'), reserved=reserved,
-                    colours=_resolve_colours(a.image))
+                    colours=_resolve_colours(a.image), crowded=crowded)
     log(f'{len(labels)} labels placed' + (f" ({len(edits.get('hidden', []))} hidden in the viewer)" if edits.get('hidden') else ''))
+    if crowded:                                 # large enough for a name, but every place for it was taken
+        log(f"{len(crowded)} more names had no free place ({', '.join(crowded[:4])}{', …' if len(crowded) > 4 else ''}): "
+            'a larger output, a closer view, or moving a name in the viewer makes room')
     mare_lines = mare_outline_lines(feats, labels, geo, vw, a.font_scale) if a.rims else []
 
     def mark_up(img):
         draw(img, grid_labels, fonts, a.font_scale, lines=grid_lines)
         draw(img, labels, fonts, a.font_scale, lines=mare_lines)
         draw(img, over_labels, fonts, a.font_scale, lines=over_lines)
+        for p in cards['photo']:                             # the fact cards on top of everything
+            draw_card(img, p.card, p.layout, p.x, p.y, fonts, a.font_scale, p.pointer)
         return img
     if fmt == 'svg':          # the markings alone, as vector graphics: nothing is drawn into pixels
         svg = svg_overlay([(grid_labels, grid_lines), (labels, mare_lines), (over_labels, over_lines)], ow, oh, fonts, a.font_scale)
@@ -760,7 +1011,7 @@ def cmd_export(a):
             with open(tmp, 'w', encoding='utf-8') as fh:
                 fh.write(svg)
         write_atomic(out, write_svg)
-        write_export_manifest(a.image, out, a, fmt)
+        write_export_manifest(a.image, out, a, fmt, write_sources(a.image, out, cards))
         log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB, vector: the markings to lay over the photo)')
         return
     if a.overlay:             # the markings alone: drawn over black and over white, the difference is their alpha
@@ -775,13 +1026,22 @@ def cmd_export(a):
         else:
             img = img.astype(np.uint16) * 257 if img.dtype == np.uint8 else img   # drawn in place: raw is not reused
         mark_up(img)
+        if P['side']:         # the Next to photo cards: a panel below or beside the photo, the photo's pixels untouched
+            white = 65535 if img.dtype == np.uint16 else 255
+            whole = np.empty((P['H'], P['W'], 3), img.dtype)
+            whole[:] = [round(c / 255 * white) for c in PANEL_RGB[::-1]]
+            whole[:oh, :ow] = img
+            for (c, L), (X, Y) in zip(cards['next'], P['spots']):
+                draw_card(whole, c, L, X, Y, fonts, a.font_scale)
+            img = whole
     log(('overlay drawn, transparent' if a.overlay else 'labels drawn') + (' · lat/lon grid' if grid_lines else '')
-        + (' · info block' if a.info else ''))
+        + (' · info block' if a.info else '') + (f" · {len(cards['photo']) + len(cards['next'])} fact cards" if cards['photo'] or cards['next'] else ''))
 
     params = {'jpg': [cv2.IMWRITE_JPEG_QUALITY, a.quality], 'png': [cv2.IMWRITE_PNG_COMPRESSION, 3]}.get(fmt, [cv2.IMWRITE_TIFF_COMPRESSION, 1])
 
     meta = export_metadata(a.image, geo, (x0, y0, sw, sh), scale, [feats[l['feature']] for l in labels],
                            title if a.info else clean_title(a.title) if a.title is not None else clean_title(edits.get('title')))
+    meta['facts'] = [fact_line(p.card) for p in cards['photo']] + [fact_line(c) for c, _ in cards['next']]
 
     def write(tmp):                                  # through a temporary file: an export never appears half written
         if not cv_imwrite(tmp, img, params):
@@ -789,7 +1049,8 @@ def cmd_export(a):
         if not embed_metadata(tmp, meta):            # an unusual file (a BigTIFF) is written without it, never refused
             log('metadata: not added to this kind of file')
     write_atomic(out, write)
-    write_export_manifest(a.image, out, a, fmt)    # published only now: a crash before this leaves no fresh record
+    sources = write_sources(a.image, out, cards)   # before the manifest, which records it
+    write_export_manifest(a.image, out, a, fmt, sources)    # published only now: a crash before this leaves no fresh record
     log(f'wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB)')
 
 
@@ -935,8 +1196,12 @@ def carry_edits(src_image, dst_image, what=CARRY, replace=False):
                              + (f" ({d['problem']})" if isinstance(d, dict) and d.get('problem') else ''))
     from atlas_view import clean_edits
     src = clean_edits((src_side or {}).get('edits'))
-    out = {} if replace else clean_edits((dst_side or {}).get('edits'))
+    own = clean_edits((dst_side or {}).get('edits'))
+    out = {} if replace else own
     out.setdefault('shapes', []); out.setdefault('hidden', []); out.setdefault('labels', {}); out.setdefault('style', {})
+    # Knowledge cards are not carried until what a card means on another photo has been designed: the source's stay
+    # behind, and the destination keeps its own, even with replace (which otherwise starts from an empty record).
+    out['knowledge_cards'], out['knowledge_layout'] = own['knowledge_cards'], own['knowledge_layout']
     report = []
     if 'names' in what:
         out['hidden'] = sorted(set(out['hidden']) | set(src['hidden']))
@@ -968,12 +1233,15 @@ def save_carried(dst_image, edits):
     """Write carried edits into the destination's sidecar, as the viewer writes its own; not when they are what it
     already has, so a batch run again leaves a current export current (--skip-existing)."""
     import threading
-    from atlas_view import clean_edits, write_edits
+    from atlas_view import NewerEdits, clean_edits, write_edits
     old = (load_geo(dst_image)[1] or {}).get('edits')
     same = lambda e: {k: v for k, v in clean_edits(e).items() if k != 'saved'}         # noqa: E731
     if isinstance(old, dict) and same(old) == same(edits):
         return False
-    write_edits(dst_image, edits, threading.Lock())
+    try:
+        write_edits(dst_image, edits, threading.Lock())
+    except NewerEdits as e:
+        raise SystemExit(f'{os.path.basename(dst_image)}: {e}') from None
     return True
 
 
@@ -1231,6 +1499,10 @@ def add_export_options(s, output=True):
     s.add_argument('--grid', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_GRID'), help='lat/lon grid')
     s.add_argument('--drawings', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_DRAWINGS'), help="the drawings and measurements made in the viewer")
     s.add_argument('--info', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_INFO'), help='info block (date, optics, scale bar, north arrow)')
+    s.add_argument('--knowledge-cards', action=argparse.BooleanOptionalAction, default=ts.get('LUNARATLAS_KNOWLEDGE_CARDS'),
+                   help="the fact cards added in the viewer's knowledge panel (not in SVG or --overlay exports)")
+    s.add_argument('--card-panel', choices=list(CARD_PANELS), default=ts.get('LUNARATLAS_CARD_PANEL'),
+                   help='where the Next to photo fact cards go: auto (the side that keeps more of the photo), below or beside')
     s.add_argument('--title', help='a title at the top of the info block (default: the one set in the viewer\'s export dialog; '
                                    '"" for none)')
     s.add_argument('--quality', type=int, default=ts.get('LUNARATLAS_JPEG_QUALITY', 92, int), help='JPEG quality')

@@ -33,10 +33,11 @@ import numpy as np
 
 from atlas_geo import (DATA, PPD, R_MOON, Reference, image_signature, load_geo, north_up_matrix, resolve_sidecar,
                        sidecar_path, sky_to_latlon, unit, write_json_atomic)
-from atlas_names import load_features
+from atlas_names import GAZ_DBF, load_features
 from atlas_paths import (CACHE as CACHE_ROOT, FONTS as BUNDLED_FONTS, cv_imread, cv_imwrite, file_lock, private_dir,
                          self_command, temp_beside, user_dir, work_folder)
-from atlas_render import BUNDLED, FONT_DIR, Fonts, clean_colours, clean_title, clean_label_override, clean_shapes, light_levels, rim_polygons
+from atlas_render import (BUNDLED, CARD_PANELS, FONT_DIR, MAX_CARDS, Fonts, clean_colours, clean_title,
+                          clean_knowledge_cards, clean_label_override, clean_shapes, draws_cards, light_levels, rim_polygons)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, 'viewer')
@@ -47,7 +48,8 @@ TILE_RENDER_VERSION = 2   # bump whenever build_tiles()'s own pixel processing c
                           # correct one) -- this invalidates both the on-disk pyramid and every browser-cached
                           # tile URL, independent of the edit/session revision tracked elsewhere
 VIEWER_FONTS = BUNDLED                          # shipped with the app: the viewer never waits for a download
-EDITS_SCHEMA = 'lunaratlas.edits/1'
+EDITS_VERSION = 2                               # 2: knowledge_cards and knowledge_layout (the fact cards)
+EDITS_SCHEMA = f'lunaratlas.edits/{EDITS_VERSION}'
 MAX_JSON = 16 << 20                             # the biggest request body the page can send (the edits: 5000 shapes)
 CACHE_LIMIT = 2 << 30                           # cached tiles + launcher thumbnails; least-recently used entries go first
 
@@ -240,6 +242,16 @@ def build_tiles(image, load_raw, log):
 
 
 # ---------------------------------------------------------------- page data
+def names_date():
+    """The date of the app's own IAU names list, as Settings › Data on this computer gives it (the day its table was
+    written, local time), or None before it is there. The viewer's knowledge panel shows it beside the knowledge
+    snapshot's own date: the two lists are updated independently, so their counts and values can differ."""
+    try:
+        return time.strftime('%Y-%m-%d', time.localtime(os.path.getmtime(GAZ_DBF)))
+    except OSError:
+        return None
+
+
 def link_id(link):
     k = (link or '').rstrip('/').rsplit('/', 1)[-1]
     return k if k.isdigit() else ''
@@ -430,7 +442,7 @@ def page_data(image, load_raw, geo, side, levels, log):
                 features=rows, outlines=outlines, grid=graticule(geo), fonts=[f for f in VIEWER_FONTS if font_files(f)],
                 # the turn "north up" makes (atlas_geo.north_up): the export dialog works out the turned size from it
                 north=[[round(float(v), 9) for v in row] for row in north_up_matrix(geo)[0]],
-                defaults=export_defaults())
+                defaults=export_defaults(), names_date=names_date())
                 # frame, so there is a real globe to zoom out onto (see Session.disk)
 
 
@@ -441,7 +453,8 @@ def export_defaults():
     import tool_settings as ts
     return dict(format=ts.get('LUNARATLAS_FORMAT'), max_size=ts.get('LUNARATLAS_MAX_SIZE'),
                 rims=ts.get('LUNARATLAS_RIMS'), grid=ts.get('LUNARATLAS_GRID'), drawings=ts.get('LUNARATLAS_DRAWINGS'),
-                info=ts.get('LUNARATLAS_INFO'), colours=clean_colours(ts.get('LUNARATLAS_COLOURS')))
+                info=ts.get('LUNARATLAS_INFO'), colours=clean_colours(ts.get('LUNARATLAS_COLOURS')),
+                knowledge_cards=ts.get('LUNARATLAS_KNOWLEDGE_CARDS'), card_panel=ts.get('LUNARATLAS_CARD_PANEL'))
 
 
 # ---------------------------------------------------------------- fonts
@@ -504,7 +517,34 @@ def clean_edits(e):
         out['style']['colours'] = colours
     if title := clean_title(e.get('title')):                  # the export's title, in its info block
         out['title'] = title
+    # the fact cards, each with a frozen copy of its text and sources, and the order of the Next to photo ones
+    out['knowledge_cards'], out['knowledge_layout'] = clean_knowledge_cards(e.get('knowledge_cards'), e.get('knowledge_layout'))
     return out
+
+
+class NewerEdits(ValueError):
+    """The sidecar's edits were saved by a newer LunarAtlas: saving over them would drop what this one does not know."""
+
+
+def edits_version(e):
+    """The version number of an edits record's schema ('lunaratlas.edits/2' -> 2); 1 for a record from before the
+    schema was numbered past 1 or with none; None for a schema that is not this app's at all (damage, or a sidecar
+    from something else), which is not a reason to refuse a save."""
+    s = e.get('schema') if isinstance(e, dict) else None
+    if s is None:
+        return 1
+    m = re.fullmatch(r'lunaratlas\.edits/([1-9][0-9]{0,5})', s) if isinstance(s, str) else None
+    return int(m[1]) if m else None
+
+
+def newer_edits(e):
+    """The message to show when an edits record is newer than this build understands, else None."""
+    v = edits_version(e)
+    if v is None or v <= EDITS_VERSION:
+        return None
+    return (f'these edits were saved by a newer LunarAtlas (lunaratlas.edits/{v}; this one knows up to '
+            f'{EDITS_SCHEMA}). Saving here would lose what this version does not know, so nothing is saved: '
+            'update LunarAtlas to keep editing this photo.')
 
 
 def edits_rev(d):
@@ -536,6 +576,8 @@ def write_edits(image, e, lock, rev=None):
             reason = d['problem'] if isinstance(d, dict) and 'problem' in d else 'no sidecar'
             raise ValueError(f'cannot read a sidecar for {os.path.basename(image)} ({reason}): '
                              'locate the image again before editing it')
+        if too_new := newer_edits(d.get('edits')):   # checked before the revision: no save from this build can land
+            raise NewerEdits(too_new)
         current = edits_rev(d)
         if rev is not None and rev < current:
             return False, d.get('edits') if isinstance(d.get('edits'), dict) else {}, current
@@ -583,7 +625,10 @@ class ExportJob:
             self.error = self.lines[-1] if self.lines else f'exit code {code}'
 
     def status(self):
-        size = os.path.getsize(self.output) if self.state == 'done' else None
+        try:
+            size = os.path.getsize(self.output) if self.state == 'done' else None
+        except OSError:                             # the finished file was moved or deleted meanwhile
+            size = None
         return dict(state=self.state, lines=self.lines[-40:], output=self.output, error=self.error, size_bytes=size)
 
 
@@ -639,6 +684,11 @@ def export_command(image, o):
                          ('--drawings', '--no-drawings', 'drawings'), ('--info', '--no-info', 'info')):
         args.append(on if o.get(key, True) else off)
     args += ['--night', o['night'] if o.get('night') in ('hide', 'dim', 'show') else 'hide']
+    # the fact cards: always one form or the other (an SVG or a transparent overlay has none in this version), and
+    # where the Next to photo ones go, whatever .env says
+    cards = bool(o.get('knowledge_cards', True)) and draws_cards(fmt, o.get('overlay'))
+    args.append('--knowledge-cards' if cards else '--no-knowledge-cards')
+    args += ['--card-panel', o['card_panel'] if o.get('card_panel') in CARD_PANELS else CARD_PANELS[0]]
     for flag, key, lo, hi in (('--min-size', 'min_px', 4, 400), ('--font-scale', 'font_scale', 0.3, 5)):
         if o.get(key) is not None:
             args += [flag, str(min(hi, max(lo, float(o[key]))))]
@@ -974,9 +1024,14 @@ class Handler(BaseHTTPRequestHandler):
             with s.lock:                        # the durable sidecar revision is the cross-process authority;
                 _, d = resolve_sidecar(s.image)  # a sibling process's write since this session opened is picked
                 s.rev = max(s.rev, edits_rev(d) if isinstance(d, dict) else 0)   # up here, never only in memory
-            return self.json(dict(read_edits(s.image), rev=s.rev))
+            e = read_edits(s.image)
+            if too_new := newer_edits(e):        # the page shows them, but must know that it cannot save them
+                return self.json(dict(e, rev=s.rev, newer=too_new))
+            return self.json(dict(e, rev=s.rev))
         if p == '/export/status':
             return self.json(s.job.status() if s.job else dict(state='none'))
+        if p.startswith('/knowledge/'):
+            return self.knowledge(s, p, query)
         if p == '/profile':                    # heights along a measurement, from the LOLA data already on disk
             return self.profile(parse_qs(query))
         if p == '/disk.png':
@@ -1002,6 +1057,67 @@ class Handler(BaseHTTPRequestHandler):
         if prof is None:
             return self.json(dict(error='no elevation data yet: it is downloaded with the first close-up'), 404)
         return self.json(prof)
+
+    def knowledge(self, s, p, query):
+        """GET /knowledge/feature/<IAU ID>?sid=… (one feature's merged record), /knowledge/about?sid=… (the
+        bundle's version and snapshot dates) and /knowledge/refs?sid=…&ids=REF,… (whether the fact cards' references
+        are still current: a card keeps its frozen text either way, and is marked when it is not), and
+        /knowledge/preview/<curated image ID>?sid=… (a small JPEG of a curated image whose display terms have been
+        reviewed and allowed: the URL comes from the bundle, never from the request; atlas_knowledge.Previews).
+        Reached only after this_host(), same_site() and authed(), like /edits.
+        Unlike the older routes, the sid is required: no page predates this route, and a page whose image has since
+        changed must not read on as if nothing happened. The bundle is loaded on the first of these requests, never
+        for opening a photo; when it cannot be used, only the knowledge panel is off (503 with the reason)."""
+        sid = (parse_qs(query).get('sid') or [''])[0]
+        if not sid:
+            return self.json(dict(error='which image? (sid is required)'), 400)
+        if self.session_gone(s, query):
+            return
+        m = re.fullmatch(r'/knowledge/feature/([0-9]{1,9})', p)
+        pv = re.fullmatch(r'/knowledge/preview/(i[1-9][0-9]{0,8}-[1-9][0-9]{0,5})', p)
+        if not m and not pv and p not in ('/knowledge/about', '/knowledge/refs'):
+            return self.json(dict(error='no such knowledge request'), 404)
+        refs = None
+        if p == '/knowledge/refs':                  # ?ids=REF,REF…: are the fact cards' references still current?
+            refs = [r for r in (parse_qs(query).get('ids') or [''])[0].split(',') if r]
+            if not refs or len(refs) > MAX_CARDS or any(len(r) > 64 for r in refs):
+                return self.json(dict(error=f'ids must name 1 to {MAX_CARDS} card references'), 400)
+        import atlas_knowledge                      # here, not at the top: nothing else in the viewer needs it
+        bundle, problem = atlas_knowledge.get_bundle()
+        if bundle is None:
+            return self.json(dict(error=f'feature knowledge is unavailable: {problem}', unavailable=True), 503)
+        if refs is not None:
+            out = {r: bundle.ref_status(r) for r in refs}
+            if None in out.values():
+                return self.json(dict(error='not a card reference: ' + next(r for r, v in out.items() if v is None)[:64]), 400)
+            return self.json(dict(bundle_version=bundle.version, refs=out))
+        if pv:
+            rec = bundle.curated_image(pv[1])
+            if rec is None:
+                return self.json(dict(error='no such curated image in this knowledge bundle'), 404)
+            try:
+                data = atlas_knowledge.get_previews(self.srv.log).get(rec)     # a source that fails is in the log
+            except atlas_knowledge.PreviewError as e:
+                return self.json(dict(error=str(e)), e.status)
+            return self.reply(data, 'image/jpeg')
+        if not m:
+            return self.json(bundle.about())
+        return self.json(bundle.feature(int(m[1])))
+
+    def export_plan(self, s, o):
+        """POST /export/plan: what the export the dialog would start makes, from the exporter's own planning
+        (lunaratlas.export_plan, the same arguments as POST /export): the whole output's size with its fact-card panel,
+        the photo's share of it, and the On photo cards it would leave out. The photo's pixels are never read."""
+        import lunaratlas
+        try:
+            cmd, _ = export_command(s.image, o)
+            a = lunaratlas.export_arguments(cmd[cmd.index('export') + 1:])
+            plan = lunaratlas.export_plan(a)
+        except (TypeError, ValueError, OverflowError) as e:
+            return self.json(dict(error=str(e)), 400)
+        except SystemExit as e:
+            return self.json(dict(error=str(e.code)), 400)
+        return self.json(plan)
 
     def session_gone(self, s, query):
         """True (after already answering 409) when the request names a session that is no longer the one open: the
@@ -1080,9 +1196,9 @@ class Handler(BaseHTTPRequestHandler):
             o = self.body()
         except ValueError as e:
             return self.json(dict(error=str(e)), 413 if 'Content-Length' in str(e) else 400)
-        if p in ('/edits', '/export') and not isinstance(o, dict):
+        if p in ('/edits', '/export', '/export/plan') and not isinstance(o, dict):
             return self.json(dict(error='expected a JSON object'), 400)
-        if p in ('/edits', '/export', '/reveal') and isinstance(o, dict):
+        if p in ('/edits', '/export', '/export/plan', '/reveal') and isinstance(o, dict):
             sid = o.pop('sid', None)                # which open image the page means: absent (an older page, a
             if sid and sid != s.sid:                # test) is allowed through; naming a session that has since
                 return self.json(dict(error='this image is no longer open here', gone=True), 409)   # been replaced
@@ -1100,6 +1216,8 @@ class Handler(BaseHTTPRequestHandler):
                 # in-memory revision, released the lock, and only then reacquired it to write, so two overlapping
                 # requests could both pass the check (bugs-overview BUG-04)
                 ok, edits, committed = write_edits(s.image, o, s.lock, rev)
+            except NewerEdits as e:             # a newer LunarAtlas saved these: nothing of them is overwritten
+                return self.json(dict(error=str(e), newer=True), 409)
             except (OSError, ValueError, ArithmeticError, SystemExit) as e:
                 # SystemExit: write_json_atomic -> write_atomic raises it on a write failure (full disk, a
                 # read-only folder); the plain `except Exception`-shaped tuple here used to let it escape raw
@@ -1120,6 +1238,8 @@ class Handler(BaseHTTPRequestHandler):
                 s.job = ExportJob(cmd, out)
             self.srv.log('export: ' + ' '.join(cmd[2:]))
             return self.json(dict(started=True, output=out))
+        if p == '/export/plan':
+            return self.export_plan(s, o)
         if p == '/reveal':
             if s.job and s.job.state == 'done':
                 reveal(s.job.output)

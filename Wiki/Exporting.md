@@ -52,6 +52,19 @@ Tick what belongs in the picture:
   other than a right angle makes the canvas larger, with black corners. It works on the whole picture or
   around a feature, but not with "current view".
 
+- **Fact cards** — the cards you added from the feature knowledge panel. Cards **on the photo** are drawn where
+  you put them, upright even when the picture is turned north up; a card that would not fit wholly inside the
+  chosen view is left out, and the dialog names it before you export. A card that would cover the info block is
+  moved just clear of it, and one whose pointer ends outside the view is drawn without the pointer; the dialog
+  says so too, and the preview shows the cards where the export draws them. Cards **next to the photo** go in a panel
+  outside the picture, which adds to the file's size: the **Card panel** setting puts it **below** the photo,
+  **beside** it, or, with **Auto**, wherever it keeps more of the photo (beside a portrait or square view, below
+  a landscape one). Beside falls back to below when the cards are taller than the photo. With **Longest side**,
+  the limit is the size of the whole file, panel included: the photo is made only as much smaller as the panel
+  needs, and the Output line says how much of its resolution it keeps. A card the viewer last found no longer
+  current in the knowledge database says so on the picture. Fact cards are not available for SVG or for the
+  transparent version below in this release.
+
 - **Only the markings, on transparency** — the names, drawings, grid and info block with nothing behind
   them, as a 16-bit PNG or TIFF with transparency, the same size as the normal export. Lay it over your photo
   as a layer in Photoshop, Affinity, GIMP or darktable to keep editing the photo underneath. It gets its own
@@ -59,7 +72,8 @@ Tick what belongs in the picture:
 
 The **Output** line at the bottom gives the size in pixels and the format of the file you will get. It
 allows for a feature view that runs off the edge of the picture (the export is cut to the picture, so it
-comes out smaller) and for the larger canvas of **North up**.
+comes out smaller) and for the larger canvas of **North up**. With fact cards, it is worked out by the exporter
+itself, so it is the size you will get.
 
 ## What the file says about itself
 
@@ -68,6 +82,12 @@ Photos read: the capture time, your title, a description, and the names in the p
 largest first), so you can search your library for *Copernicus*. It also records where on the Moon the
 picture's centre is, its scale in km per pixel, and which way lunar north points. In a TIFF the description is
 in the ordinary ImageDescription field too. Your observing site is never written into it.
+
+With fact cards, the XMP block lists each card's text and the full address of every source, and a companion
+file beside the export, named after it with `_sources.json` added (`NAME_atlas.jpg_sources.json`), gives the same,
+card by card: the feature, the reference, the frozen text, the sources, and the knowledge snapshot it came from. Each
+format you export keeps its own. Your photo's own capture time is kept apart
+from the sources' dates.
 
 ## What comes out
 

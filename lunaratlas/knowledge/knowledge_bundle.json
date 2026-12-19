@@ -1,0 +1,28 @@
+{
+  "schema": "lunaratlas.knowledge-bundle/1",
+  "version": "b38501965552614d",
+  "catalogue_snapshot": "2026-11-28",
+  "files": {
+    "catalogue.json": {
+      "schema": "lunaratlas.iau-knowledge-catalogue/1",
+      "sha256": "ee5a6f23c7b2156ad1b19867e8e539538934d37037b912bb1271203310fdba8a"
+    },
+    "feature_articles.json": {
+      "schema": "lunaratlas.feature-knowledge/1",
+      "sha256": "0777a725eb3b339fb2808e818ccbcaeeade273d555f0e21691ddb1a3f46290cf"
+    },
+    "mission_images.json": {
+      "schema": "lunaratlas.mission-images/1",
+      "sha256": "5a4ac74d866dcd47e076aa295fe51d906771fb9492d1f1bf94cf1b94a153372a"
+    },
+    "lroc_footprint_images.json": {
+      "schema": "lunaratlas.lroc-footprints/1",
+      "sha256": "4b18a736252c65c6933ca764f4a2d31b60bc39ef385ccf9d6107674f8e597a50"
+    },
+    "lroc_nac_images.json": {
+      "schema": "lunaratlas.lroc-nac-selection/1",
+      "sha256": "ec960258af21b440c307998c997e732f1708242603cb6b25c002941097a7ee53"
+    }
+  },
+  "retired_ids": []
+}

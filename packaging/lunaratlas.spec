@@ -2,6 +2,7 @@
 # One folder with two executables sharing the same libraries: LunarAtlas (windowed, the launcher) and lunaratlas-cli
 # (console: what the launcher runs locate/export with, so their output reaches the page on Windows too).
 # On macOS the folder becomes LunarAtlas.app.
+import json
 import os
 import sys
 
@@ -9,6 +10,8 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 SRC = os.path.join(ROOT, 'lunaratlas')
 VERSION = os.environ.get('LUNARATLAS_VERSION', '0.1.0')
 ICONS = os.path.join(SPECPATH, 'icon')                       # the icon set (icon/README.md)
+with open(os.path.join(SRC, 'knowledge', 'knowledge_bundle.json'), encoding='utf-8') as fh:
+    KNOWLEDGE_FILES = (*json.load(fh)['files'], 'knowledge_bundle.json')    # the layers the bundle file names, and itself
 VERSION_FILE = os.path.join(ROOT, 'build', 'version.txt')    # what the running app knows of its own version
 os.makedirs(os.path.dirname(VERSION_FILE), exist_ok=True)
 with open(VERSION_FILE, 'w') as fh:
@@ -23,10 +26,12 @@ a = Analysis(
              for fam in sorted(os.listdir(os.path.join(SRC, 'fonts'))) if os.path.isdir(os.path.join(SRC, 'fonts', fam))
              for f in os.listdir(os.path.join(SRC, 'fonts', fam)) if f.endswith(('.ttf', '.txt'))]
           + [(os.path.join(SRC, 'quality_thresholds.json'), '.'),           # the calibrated quality limits
-             (VERSION_FILE, '.')],
+             (VERSION_FILE, '.')]
+          # the feature knowledge bundle: its five layers and the version file that hashes them (atlas_knowledge)
+          + [(os.path.join(SRC, 'knowledge', f), 'knowledge') for f in KNOWLEDGE_FILES],
     hiddenimports=['lunaratlas', 'atlas_app', 'atlas_view', 'atlas_closeup', 'atlas_ephem', 'atlas_geo', 'atlas_names',
                    'atlas_data', 'atlas_maria', 'atlas_meta', 'atlas_fits', 'atlas_update',
-                   'atlas_quality', 'atlas_render', 'atlas_paths', 'atlas_equipment', 'tool_settings', 'certifi'],
+                   'atlas_quality', 'atlas_render', 'atlas_knowledge', 'atlas_paths', 'atlas_equipment', 'tool_settings', 'certifi'],
     excludes=['tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython', 'pytest', 'unittest.mock'],
     noarchive=False,
 )

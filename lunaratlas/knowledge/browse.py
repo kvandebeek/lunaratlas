@@ -13,6 +13,9 @@ FILES = {
     "/browse.css": ("browse.css", "text/css; charset=utf-8"),
     "/browse.js": ("browse.js", "text/javascript; charset=utf-8"),
     "/feature_articles.json": ("feature_articles.json", "application/json; charset=utf-8"),
+    "/mission_images.json": ("mission_images.json", "application/json; charset=utf-8"),
+    "/lroc_footprint_images.json": ("lroc_footprint_images.json", "application/json; charset=utf-8"),
+    "/lroc_nac_images.json": ("lroc_nac_images.json", "application/json; charset=utf-8"),
     "/catalogue.json": ("catalogue.json", "application/json; charset=utf-8"),
 }
 

@@ -77,6 +77,8 @@ export IMAGE [-o FILE] [--format tiff|png|jpg|svg] [--time UTC] [options]
 | `--layers LIST` | `area,crater,lettered,relief,landing`, or `none`. |
 | `--no-rims` / `--no-lettered` / `--no-landing` | Drop crater outlines, satellite craters, landing sites. |
 | `--no-grid` / `--no-drawings` / `--no-info` | Drop the grid, your viewer drawings, the info block. |
+| `--no-knowledge-cards` | Drop the fact cards added in the viewer (they are never in SVG or `--overlay` exports). |
+| `--card-panel auto\|below\|beside` | Where the Next to photo fact cards go. With `--max-size` the limit includes their panel. A companion `OUTPUT_sources.json` (the output's full name, extension included, then `_sources.json`) lists every card's sources. |
 | `--format svg` | Only the markings, as vector graphics (text as text, the names' font named), the size of the export. |
 | `--overlay` | Only the markings, on a transparent background (16-bit PNG or TIFF with alpha), the same size as the export: a layer to lay over the photo. Named `IMAGE_atlas_overlay.EXT` by default. |
 | `--title TEXT` | A title at the top of the info block. Default: the one typed in the viewer's export dialog; `--title ""` for none. |
@@ -163,6 +165,7 @@ its move, turned and scaled as that photo shows it.
 
 `--what` picks the parts: `names` (hidden and restyled names), `drawings`, `style` (layers, colours, font,
 night side, the title). The edits are added to each photo's own; `--replace` puts them in their place.
+Fact cards from the knowledge panel are not copied, and each photo keeps its own, also with `--replace`.
 
 ## find
 

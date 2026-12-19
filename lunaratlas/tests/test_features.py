@@ -536,6 +536,14 @@ class Batch(S.TempDir):
         code, out = self.batch('--skip-existing', '--night', 'show')    # a different effective option than before
         self.assertRegex(out, r'a_moon\.tif +exported')
 
+    def test_skip_existing_regenerates_after_a_changed_title(self):
+        """--title is drawn in the info block: another title is another picture, the same title is not."""
+        self.batch('--title', 'First light')
+        code, out = self.batch('--skip-existing', '--title', 'First light')
+        self.assertRegex(out, r'a_moon\.tif +skipped')
+        code, out = self.batch('--skip-existing', '--title', 'Second night')
+        self.assertRegex(out, r'a_moon\.tif +exported')
+
     def test_skip_existing_does_not_mark_a_failed_export_current(self):
         """A failed export must leave no fresh manifest to be skipped over next time (bugs-overview BUG-11)."""
         img = os.path.join(self.folder, 'a_moon.tif')

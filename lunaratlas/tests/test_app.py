@@ -603,6 +603,11 @@ class Launcher(S.TempDir):
             self.assertFalse(self.call('POST', '/app/update', json.dumps(dict(enabled=False)).encode())[1]['newer'])
         self.assertIn(b'Tell me when a new version', self.call('GET', '/settings')[1])
 
+    def test_a_malformed_update_request_gets_an_answer(self):
+        code, r = self.call('POST', '/app/update', b'{not json')
+        self.assertEqual(code, 400)
+        self.assertIn('error', r)
+
     def test_the_data_on_this_computer(self):
         """Settings › Data on this computer: what is there, and emptying the cache (refreshing the names is the CLI test)."""
         code, rows = self.call('GET', '/app/data')

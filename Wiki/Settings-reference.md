@@ -52,10 +52,13 @@ python3 tool_settings.py --check       # the value in effect for every setting, 
 | `LUNARATLAS_COLOURS` | (empty) | Name colour per layer, e.g. `LUNARATLAS_COLOURS="area=#ff967d,landing=#8fd8ec"`. Keep the quotes: without them `#` starts a comment and the setting is refused. Layers: area, crater, lettered, relief, landing; one left out stays cream. Also the viewer's starting colours. |
 | `LUNARATLAS_DRAWINGS` | `1` | Your viewer drawings and measurements in exports. |
 | `LUNARATLAS_INFO` | `1` | Info block: date, optics, scale bar, N/E arrows. |
+| `LUNARATLAS_KNOWLEDGE_CARDS` | `1` | The fact cards added in the viewer's knowledge panel (not in SVG or transparent exports). |
+| `LUNARATLAS_CARD_PANEL` | `auto` | Where the Next to photo fact cards go: `auto`, `below` or `beside`. |
 | `LUNARATLAS_JPEG_QUALITY` | `92` | JPEG quality. 0–100; 85–95 is typical. |
 
 In the viewer, the **Export** dialog starts with `LUNARATLAS_FORMAT`, `LUNARATLAS_MAX_SIZE`,
-`LUNARATLAS_RIMS`, `LUNARATLAS_GRID`, `LUNARATLAS_DRAWINGS` and `LUNARATLAS_INFO`, and exports exactly what
+`LUNARATLAS_RIMS`, `LUNARATLAS_GRID`, `LUNARATLAS_DRAWINGS`, `LUNARATLAS_INFO`, `LUNARATLAS_KNOWLEDGE_CARDS` and
+`LUNARATLAS_CARD_PANEL`, and exports exactly what
 it then shows. Names, night side, detail and font in an export follow the viewer's Layers panel.
 
 A layer's colour can also be changed in the viewer: click the coloured dot next to it in **Layers**. That
@@ -93,7 +96,7 @@ accepts a setting it does not understand. A `.env` saved by Windows as UTF-8 wit
 read correctly.
 
 The same `.env` also carries settings for the companion tools (`lunar_finish`, `mosaic_builder`,
-`panel_classifier`); only the `LUNARATLAS_*` keys above concern this project. All 53 settings across the
+`panel_classifier`); only the `LUNARATLAS_*` keys above concern this project. All 55 settings across the
 tools are declared once, in `tool_settings.py`.
 
 ## Updates (Settings page)

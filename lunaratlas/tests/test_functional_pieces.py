@@ -179,7 +179,8 @@ class ExportOptions(S.TempDir, unittest.TestCase):
         # to whatever the environment's own CLI defaults happen to be for the same-named flags
         self.assertEqual(self.args(), ['export', self.IMG, '--format', 'tiff', '--max-size', '100000', '--layers', 'none',
                                        '--no-lettered', '--no-landing', '--rims', '--grid', '--drawings', '--info',
-                                       '--night', 'hide', '--overwrite', '-o', '/x/moon_atlas.tif'])
+                                       '--night', 'hide', '--knowledge-cards', '--card-panel', 'auto', '--overwrite', '-o',
+                                   '/x/moon_atlas.tif'])
         self.assertEqual(self.args(format='png')[-1], '/x/moon_atlas.png')
         self.assertEqual(self.args(format='jpg')[-1], '/x/moon_atlas.jpg')
 

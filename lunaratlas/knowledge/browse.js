@@ -5,7 +5,10 @@
     ['overview', 'Overview'], ['geology', 'Geology'],
     ['history', 'History'], ['did_you_know', 'Did you know?'],
   ];
-  let data, catalogue, catalogueById, articlesById, indexed;
+  let data, catalogue, catalogueById, articlesById, curatedById, locationsById, indexed;
+  // An LROC observation's number without its camera (L/R) and product (E/C) letters: the location layers use EDR
+  // (…LE/…RE) or CDR (…LC/…RC) IDs, and a curated record's camera letter is not reliable yet.
+  const OBSERVATION = /^M(\d+)[LR][EC]$/;
   let selectedId = null;
   let visibleLimit = 120;
 
@@ -14,6 +17,27 @@
     if (className) out.className = className;
     if (text !== undefined) out.textContent = text;
     return out;
+  }
+
+  function observationNumber(id) {
+    const match = OBSERVATION.exec(id || '');
+    return match ? match[1] : null;
+  }
+
+  // Curated views first, then location matches. Each LROC observation appears once per feature: a location match
+  // whose number a curated view (or an earlier location match) already has is left out; curated always wins. The
+  // app's viewer applies the same rule (atlas_knowledge.Bundle.images), so both list the same images.
+  function featureImages(id) {
+    const curated = [...(articlesById.get(id)?.images || []), ...(curatedById.get(id) || [])];
+    const seen = new Set(curated.map((image) => observationNumber(image.observation_id)).filter(Boolean));
+    const matches = [];
+    for (const image of locationsById.get(id) || []) {
+      const number = observationNumber(image.observation_id);
+      if (number && seen.has(number)) continue;
+      if (number) seen.add(number);
+      matches.push(image);
+    }
+    return [...curated, ...matches];
   }
 
   function sourceLink(id, label) {
@@ -57,7 +81,22 @@
     ]) {
       dl.append(node('dt', '', term), node('dd', '', value));
     }
-    body.append(dl, node('p', '', image.view_note), sourceLink(image.source_id, 'Image source and context'));
+    const citation = image.source_url ? node('a', 'source-link', 'Image source and context') : sourceLink(image.source_id, 'Image source and context');
+    if (image.source_url) {
+      citation.href = image.source_url;
+      citation.title = image.source_title;
+      citation.target = '_blank';
+      citation.rel = 'noopener noreferrer';
+    }
+    body.append(dl, node('p', '', image.view_note), citation);
+    if (image.match_method) body.append(node('p', 'match-method', 'Location match · ' + image.match_method));
+    if (image.observation_url) {
+      const observation = node('a', 'source-link observation-link', 'Capture date · LROC observation record');
+      observation.href = image.observation_url;
+      observation.target = '_blank';
+      observation.rel = 'noopener noreferrer';
+      body.append(observation);
+    }
     card.append(body);
     return card;
   }
@@ -87,6 +126,7 @@
 
   function renderDetail(feature) {
     const article = articlesById.get(feature.iau_id);
+    const images = featureImages(feature.iau_id);
     const main = $('#detail');
     const top = node('div', 'detail-top');
     const title = node('div');
@@ -113,22 +153,38 @@
 
     const media = node('aside', 'media');
     media.append(node('h3', '', 'Mission views'));
-    media.append(node('p', 'media-intro', 'Different perspectives from scientific missions. Capture dates and published credits come from each linked source.'));
-    if (article?.images.length) {
+    media.append(node('p', 'media-intro', 'Curated views and location-matched LROC observations. A location match means the IAU centre lies inside the image footprint; it is not an editorially selected portrait. Capture dates and published credits are linked.'));
+    if (images.length) {
       const cards = node('div', 'media-cards');
-      for (const image of article.images) cards.append(imageCard(image));
+      for (const image of images) cards.append(imageCard(image));
       media.append(cards);
     } else {
       media.append(node('p', 'no-images', 'No image with a verified capture date and credit has been added for this feature yet.'));
     }
+    const archives = node('div', 'archive-links');
+    archives.append(node('h4', '', 'Explore mission archives'));
+    for (const [label, url] of [
+      ['Search LROC gallery', 'https://lroc.im-ldi.com/images?query=' + encodeURIComponent(feature.name)],
+      ['Chinese lunar data map', 'https://moon.bao.ac.cn/Moon/index/index.html'],
+      ['Russian lunar mission pages', 'https://iki.cosmos.ru/tag/luna'],
+    ]) {
+      const link = node('a', 'source-link', label);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      archives.append(link);
+    }
+    archives.append(node('p', '', 'Archive searches may contain additional images that have not yet been matched and checked for this feature.'));
+    media.append(archives);
     grid.append(media);
     main.replaceChildren(top, catalogueFacts(feature), grid, node('p', 'data-note', 'Catalogue facts come from the IAU/USGS source snapshot. Research claims have their own source links. Image credits are the source’s published attribution; they do not establish legal ownership.'));
     document.title = feature.name + ' · LunarAtlas knowledge';
   }
 
-  function searchText(feature, article) {
+  function searchText(feature, article, images) {
     return [feature.name, feature.feature_type, feature.naming_origin,
-      ...(article ? Object.values(article.sections).flat().map((item) => item.text) : [])].join(' ').toLocaleLowerCase();
+      ...(article ? Object.values(article.sections).flat().map((item) => item.text) : []),
+      ...images.map((item) => item.title + ' ' + item.mission)].join(' ').toLocaleLowerCase();
   }
 
   function filteredFeatures() {
@@ -136,7 +192,7 @@
     const withImages = $('#has-images').checked;
     const articlesOnly = $('#articles-only').checked;
     return indexed.filter((item) => (!query || item.search.includes(query)) &&
-      (!articlesOnly || item.article) && (!withImages || item.article?.images.length));
+      (!articlesOnly || item.article) && (!withImages || item.images.length));
   }
 
   function renderList() {
@@ -149,13 +205,13 @@
       list.append(node('p', 'empty-list', 'No feature matches this search and filters.'));
       return;
     }
-    for (const { feature, article } of features.slice(0, visibleLimit)) {
+    for (const { feature, article, images } of features.slice(0, visibleLimit)) {
       const button = node('button', 'feature-button');
       button.type = 'button';
       button.setAttribute('aria-current', String(feature.iau_id === selectedId));
       const label = node('span');
       label.append(node('span', 'feature-name', feature.name));
-      label.append(node('small', '', article ? 'Research article' + (article.images.length ? ' · ' + article.images.length + ' mission views' : '') : feature.feature_type));
+      label.append(node('small', '', article ? 'Research article' + (images.length ? ' · ' + images.length + ' mission views' : '') : feature.feature_type + (images.length ? ' · ' + images.length + ' mission views' : '')));
       button.append(label, node('code', '', '#' + feature.iau_id));
       button.addEventListener('click', () => {
         location.hash = 'feature-' + feature.iau_id;
@@ -199,16 +255,32 @@
     return fetch(path, { cache: 'no-store' })
       .then((response) => { if (!response.ok) throw new Error(path + ': HTTP ' + response.status); return response.json(); });
   }
-  Promise.all([load('/feature_articles.json'), load('/catalogue.json')])
-    .then(([articles, fullCatalogue]) => {
+  Promise.all([load('/feature_articles.json'), load('/catalogue.json'), load('/mission_images.json'), load('/lroc_footprint_images.json'), load('/lroc_nac_images.json')])
+    .then(([articles, fullCatalogue, missionImages, footprintImages, nacImages]) => {
       data = articles;
       catalogue = fullCatalogue;
       catalogueById = new Map(catalogue.features.map((feature) => [feature.iau_id, feature]));
       articlesById = new Map(data.features.map((article) => [article.iau_id, article]));
+      const byId = (collections) => {
+        const out = new Map();
+        for (const collection of collections) {
+          for (const feature of collection.features) out.set(feature.iau_id, [...(out.get(feature.iau_id) || []), ...feature.images]);
+        }
+        return out;
+      };
+      curatedById = byId([missionImages]);
+      locationsById = byId([footprintImages, nacImages]);
       indexed = catalogue.features.map((feature) => {
         const article = articlesById.get(feature.iau_id);
-        return { feature, article, search: searchText(feature, article) };
+        const images = featureImages(feature.iau_id);
+        return { feature, article, images, search: searchText(feature, article, images) };
       }).sort((a, b) => Number(Boolean(b.article)) - Number(Boolean(a.article)) || a.feature.name.localeCompare(b.feature.name));
+      const imaged = indexed.filter((item) => item.images.length);
+      const curatedCount = data.features.reduce((sum, item) => sum + item.images.length, 0) + missionImages.features.reduce((sum, item) => sum + item.images.length, 0);
+      const footprintCount = indexed.reduce((sum, item) => sum + item.images.filter((image) => image.match_method).length, 0);
+      $('#coverage-count').textContent = data.features.length + ' articles · ' + curatedCount + ' curated images · ' + footprintCount + ' LROC location matches · ' + imaged.length + ' features with imagery';
+      $('#articles-filter-label').textContent = 'Researched articles (' + data.features.length + ')';
+      $('#images-filter-label').textContent = 'Mission images (' + imaged.length + ')';
       selectFromHash();
     })
     .catch((error) => { $('#detail').replaceChildren(node('p', 'error', 'Could not load the feature database: ' + error.message)); $('#result-count').textContent = 'Unavailable'; });

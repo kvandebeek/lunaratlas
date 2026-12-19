@@ -135,10 +135,10 @@ class App:
                 # not stopped on quit, and ignored by the idle-exit timer
                 return h.json(dict(error='an export of the current image is still running: wait for it, or cancel '
                                         'it from that image'), 409) or True
-            self.path, self.error, self.lines = path, None, []
-            setup = o.get('setup')
-            if setup is not None and (not isinstance(setup, str) or eq.find(setup) is None):
+            setup = o.get('setup')                  # checked before anything changes: a refused request leaves the
+            if setup is not None and (not isinstance(setup, str) or eq.find(setup) is None):     # current photo as it is
                 return h.json(dict(error='that setup is not in the equipment any more'), 400) or True
+            self.path, self.error, self.lines = path, None, []
             if p == '/app/locate':
                 self.locate(path, bool(o.get('force')), setup, bool(o.get('any_scale')))
             else:
@@ -176,7 +176,10 @@ class App:
             self.align(h)
         elif p == '/app/update':
             import atlas_update
-            o = h.body()
+            try:
+                o = h.body()
+            except ValueError as e:                    # not JSON: an answer, not a dropped connection
+                return h.json(dict(error=str(e) or 'not a valid request'), 400) or True
             h.json(atlas_update.set_enabled(bool(o.get('enabled')) if isinstance(o, dict) else False))
         elif p == '/app/batch/cancel':
             b = self.batch

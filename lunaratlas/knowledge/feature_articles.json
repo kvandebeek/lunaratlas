@@ -1,102 +1,741 @@
 {
   "schema": "lunaratlas.feature-knowledge/1",
   "language": "en",
-  "reviewed_on": "2026-11-28",
+  "reviewed_on": "2026-11-29",
   "sources": {
-    "iau-copernicus": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Copernicus", "url": "https://planetarynames.wr.usgs.gov/Feature/1296"},
-    "lroc-copernicus": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "Copernicus Central Peak", "url": "https://lroc.im-ldi.com/images/675"},
-    "nasa-copernicus-image": {"publisher": "NASA Science / Lunar and Planetary Institute", "title": "Copernicus Crater", "url": "https://science.nasa.gov/resource/copernicus-crater/"},
-    "iau-tycho": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Tycho", "url": "https://planetarynames.wr.usgs.gov/Feature/6163"},
-    "nasa-tycho": {"publisher": "NASA Science", "title": "Tycho Crater on the Moon (Labeled)", "url": "https://science.nasa.gov/resource/tycho-crater-on-the-moon-labeled/"},
-    "lroc-tycho": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "The Floor of Tycho", "url": "https://lroc.im-ldi.com/images/209"},
-    "lroc-tycho-ejecta": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "Ejecta in Tycho crater", "url": "https://lroc.im-ldi.com/images/253"},
-    "nasa-tycho-image": {"publisher": "NASA Science", "title": "Tycho Central Peak Spectacular", "url": "https://science.nasa.gov/image-detail/tycho-cpeak-oblique/"},
-    "nasa-clementine-tycho": {"publisher": "NASA Science", "title": "UV/Visible Composite Images of Tycho Crater on the Moon", "url": "https://science.nasa.gov/resource/uvvisible-composite-images-of-tycho-crater-on-the-moon/"},
-    "iau-aristarchus": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Aristarchus", "url": "https://planetarynames.wr.usgs.gov/Feature/380"},
-    "nasa-aristarchus": {"publisher": "NASA Science", "title": "Moon - Aristarchus Region", "url": "https://science.nasa.gov/3d-resources/moon-aristarchus-region/"},
-    "lroc-aristarchus": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "Aristarchus Spectacular!", "url": "https://lroc.im-ldi.com/images/426"},
-    "iau-eratosthenes": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Eratosthenes", "url": "https://planetarynames.wr.usgs.gov/Feature/1820"},
-    "lroc-eratosthenes": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "Eratosthenes Crater and the Lunar Timescale", "url": "https://lroc.im-ldi.com/images/248"},
-    "iau-tranquillitatis": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Mare Tranquillitatis", "url": "https://planetarynames.wr.usgs.gov/Feature/3691"},
-    "nasa-tranquillitatis": {"publisher": "NASA Science", "title": "Mare Tranquillitatis", "url": "https://science.nasa.gov/image-detail/20100528/"},
-    "nasa-ranger8-image": {"publisher": "NASA Science", "title": "Mare Tranquillitatis From 20 Km, 9 Seconds Before Impact", "url": "https://science.nasa.gov/resource/mare-tranquillitatis-from-20-km-9-seconds-before-impact/"},
-    "nasa-galileo-moon": {"publisher": "NASA Science / Jet Propulsion Laboratory", "title": "Colorful Moon", "url": "https://science.nasa.gov/resource/colorful-moon/"},
-    "iau-shackleton": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Shackleton", "url": "https://planetarynames.wr.usgs.gov/Feature/5450"},
-    "nasa-shackleton": {"publisher": "NASA Science", "title": "Shackleton Crater's Illuminated Rim & Shadowed Interior", "url": "https://science.nasa.gov/resource/shackleton-craters-illuminated-rim-shadowed-interior/"},
-    "lroc-shackleton-first": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "Five Years Later: Revisiting an Old Friend", "url": "https://lroc.im-ldi.com/images/789"},
-    "iau-clavius": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Clavius", "url": "https://planetarynames.wr.usgs.gov/Feature/1236"},
-    "lpsc-clavius-geology": {"publisher": "Lunar and Planetary Science Conference / Universities Space Research Association", "title": "Geology of Clavius Crater, Moon: Outstanding Features for Lunar Science and Human Exploration", "url": "https://www.hou.usra.edu/meetings/lpsc2025/pdf/1277.pdf"},
-    "nasa-clavius-water": {"publisher": "NASA Science", "title": "Moon Water and Ices", "url": "https://science.nasa.gov/moon/moon-water-and-ices/"},
-    "iau-rima-hadley": {"publisher": "IAU / USGS Gazetteer of Planetary Nomenclature", "title": "Rima Hadley", "url": "https://planetarynames.wr.usgs.gov/Feature/5064"},
-    "nasa-rima-hadley": {"publisher": "NASA / Lunar Reconnaissance Orbiter", "title": "Highlighted Lunar Features", "url": "https://science.nasa.gov/wp-content/uploads/2024/01/moon-features.pdf"},
-    "lroc-rima-hadley": {"publisher": "Lunar Reconnaissance Orbiter Camera science team", "title": "Apollo 15 Landing Site", "url": "https://lroc.im-ldi.com/visit/exhibits/1/gallery/5"}
+    "iau-copernicus": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Copernicus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/1296"
+    },
+    "lroc-copernicus": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Copernicus Central Peak",
+      "url": "https://lroc.im-ldi.com/images/675"
+    },
+    "nasa-copernicus-image": {
+      "publisher": "NASA Science / Lunar and Planetary Institute",
+      "title": "Copernicus Crater",
+      "url": "https://science.nasa.gov/resource/copernicus-crater/"
+    },
+    "iau-tycho": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Tycho",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/6163"
+    },
+    "nasa-tycho": {
+      "publisher": "NASA Science",
+      "title": "Tycho Crater on the Moon (Labeled)",
+      "url": "https://science.nasa.gov/resource/tycho-crater-on-the-moon-labeled/"
+    },
+    "lroc-tycho": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "The Floor of Tycho",
+      "url": "https://lroc.im-ldi.com/images/209"
+    },
+    "lroc-tycho-ejecta": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Ejecta in Tycho crater",
+      "url": "https://lroc.im-ldi.com/images/253"
+    },
+    "nasa-tycho-image": {
+      "publisher": "NASA Science",
+      "title": "Tycho Central Peak Spectacular",
+      "url": "https://science.nasa.gov/image-detail/tycho-cpeak-oblique/"
+    },
+    "nasa-clementine-tycho": {
+      "publisher": "NASA Science",
+      "title": "UV/Visible Composite Images of Tycho Crater on the Moon",
+      "url": "https://science.nasa.gov/resource/uvvisible-composite-images-of-tycho-crater-on-the-moon/"
+    },
+    "iau-aristarchus": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Aristarchus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/380"
+    },
+    "nasa-aristarchus": {
+      "publisher": "NASA Science",
+      "title": "Moon - Aristarchus Region",
+      "url": "https://science.nasa.gov/3d-resources/moon-aristarchus-region/"
+    },
+    "lroc-aristarchus": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Aristarchus Spectacular!",
+      "url": "https://lroc.im-ldi.com/images/426"
+    },
+    "iau-eratosthenes": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Eratosthenes",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/1820"
+    },
+    "lroc-eratosthenes": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Eratosthenes Crater and the Lunar Timescale",
+      "url": "https://lroc.im-ldi.com/images/248"
+    },
+    "iau-tranquillitatis": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Tranquillitatis",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3691"
+    },
+    "nasa-tranquillitatis": {
+      "publisher": "NASA Science",
+      "title": "Mare Tranquillitatis",
+      "url": "https://science.nasa.gov/image-detail/20100528/"
+    },
+    "nasa-ranger8-image": {
+      "publisher": "NASA Science",
+      "title": "Mare Tranquillitatis From 20 Km, 9 Seconds Before Impact",
+      "url": "https://science.nasa.gov/resource/mare-tranquillitatis-from-20-km-9-seconds-before-impact/"
+    },
+    "nasa-galileo-moon": {
+      "publisher": "NASA Science / Jet Propulsion Laboratory",
+      "title": "Colorful Moon",
+      "url": "https://science.nasa.gov/resource/colorful-moon/"
+    },
+    "iau-shackleton": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Shackleton",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/5450"
+    },
+    "nasa-shackleton": {
+      "publisher": "NASA Science",
+      "title": "Shackleton Crater's Illuminated Rim & Shadowed Interior",
+      "url": "https://science.nasa.gov/resource/shackleton-craters-illuminated-rim-shadowed-interior/"
+    },
+    "lroc-shackleton-first": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Five Years Later: Revisiting an Old Friend",
+      "url": "https://lroc.im-ldi.com/images/789"
+    },
+    "iau-clavius": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Clavius",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/1236"
+    },
+    "lpsc-clavius-geology": {
+      "publisher": "Lunar and Planetary Science Conference / Universities Space Research Association",
+      "title": "Geology of Clavius Crater, Moon: Outstanding Features for Lunar Science and Human Exploration",
+      "url": "https://www.hou.usra.edu/meetings/lpsc2025/pdf/1277.pdf"
+    },
+    "nasa-clavius-water": {
+      "publisher": "NASA Science",
+      "title": "Moon Water and Ices",
+      "url": "https://science.nasa.gov/moon/moon-water-and-ices/"
+    },
+    "iau-rima-hadley": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Rima Hadley",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/5064"
+    },
+    "nasa-rima-hadley": {
+      "publisher": "NASA / Lunar Reconnaissance Orbiter",
+      "title": "Highlighted Lunar Features",
+      "url": "https://science.nasa.gov/wp-content/uploads/2024/01/moon-features.pdf"
+    },
+    "lroc-rima-hadley": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Apollo 15 Landing Site",
+      "url": "https://lroc.im-ldi.com/visit/exhibits/1/gallery/5"
+    },
+    "iau-new-206": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Alphonsus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/206"
+    },
+    "lroc-new-1": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Alphonsus crater mantled floor fracture",
+      "url": "https://lroc.im-ldi.com/images/1"
+    },
+    "iau-new-728": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Bhabha",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/728"
+    },
+    "lroc-new-1125": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Dawn Over Bhabha Crater",
+      "url": "https://lroc.im-ldi.com/images/1125"
+    },
+    "iau-new-917": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Bullialdus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/917"
+    },
+    "lroc-new-603": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Bullialdus Central Peak Oblique",
+      "url": "https://lroc.im-ldi.com/images/603"
+    },
+    "iau-new-2172": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Giordano Bruno",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/2172"
+    },
+    "lroc-new-1392": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Amazing Giordano Bruno",
+      "url": "https://lroc.im-ldi.com/images/1392"
+    },
+    "iau-new-2606": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Hyginus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/2606"
+    },
+    "lroc-new-554": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Hyginus Crater and Pyroclastics",
+      "url": "https://lroc.im-ldi.com/images/554"
+    },
+    "iau-new-2990": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Kepler",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/2990"
+    },
+    "lroc-new-104": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Debris Flows in Kepler Crater",
+      "url": "https://lroc.im-ldi.com/images/104"
+    },
+    "iau-new-3671": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Crisium",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3671"
+    },
+    "lroc-new-618": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Wrinkle Ridge in Mare Crisium",
+      "url": "https://lroc.im-ldi.com/images/618"
+    },
+    "iau-new-3679": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Ingenii",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3679"
+    },
+    "lroc-new-530": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "The Swirls of Mare Ingenii",
+      "url": "https://lroc.im-ldi.com/images/530"
+    },
+    "iau-new-3685": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Orientale",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3685"
+    },
+    "lroc-new-6": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Chain of secondary craters in Mare Orientale",
+      "url": "https://lroc.im-ldi.com/images/6"
+    },
+    "iau-new-4757": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Plato",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/4757"
+    },
+    "lroc-new-502": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Balcony Over Plato",
+      "url": "https://lroc.im-ldi.com/images/502"
+    },
+    "iau-new-4808": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Posidonius",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/4808"
+    },
+    "lroc-new-462": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Meanders in Posidonius",
+      "url": "https://lroc.im-ldi.com/images/462"
+    },
+    "iau-new-4987": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Reiner Gamma",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/4987"
+    },
+    "lroc-new-575": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Looking East Over Reiner Gamma",
+      "url": "https://lroc.im-ldi.com/images/575"
+    },
+    "iau-new-5040": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Rima Ariadaeus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/5040"
+    },
+    "lroc-new-279": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Rima Ariadaeus - A Linear Rille",
+      "url": "https://lroc.im-ldi.com/images/279"
+    },
+    "iau-new-5381": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Schrödinger",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/5381"
+    },
+    "lroc-new-391": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Scarps in Schrödinger",
+      "url": "https://lroc.im-ldi.com/images/391"
+    },
+    "iau-new-6290": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Vallis Alpes",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/6290"
+    },
+    "lroc-new-55": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Vallis Alpes",
+      "url": "https://lroc.im-ldi.com/images/55"
+    },
+    "iau-new-119": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Aitken",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/119"
+    },
+    "lroc-new-280": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Rille in Aitken Crater!",
+      "url": "https://lroc.im-ldi.com/images/280"
+    },
+    "iau-new-2111": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Gassendi",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/2111"
+    },
+    "lroc-new-259": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Gassendi's Fractures",
+      "url": "https://lroc.im-ldi.com/images/259"
+    },
+    "iau-new-3678": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Imbrium",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3678"
+    },
+    "lroc-new-58": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Wrinkle ridges of northwest Mare Imbrium.  ",
+      "url": "https://lroc.im-ldi.com/images/58"
+    },
+    "iau-new-4627": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Peary",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/4627"
+    },
+    "lroc-new-46": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Peary Crater: Greetings from the North Pole of the Moon",
+      "url": "https://lroc.im-ldi.com/images/46"
+    },
+    "iau-new-3413": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Linné",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3413"
+    },
+    "lroc-new-196": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Linné Crater",
+      "url": "https://lroc.im-ldi.com/images/196"
+    },
+    "iau-new-4395": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Oceanus Procellarum",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/4395"
+    },
+    "lroc-new-439": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Fresh Bench Crater in Oceanus Procellarum",
+      "url": "https://lroc.im-ldi.com/images/439"
+    },
+    "iau-new-5067": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Rima Hyginus",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/5067"
+    },
+    "lroc-new-544": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Rock slide in Rima Hyginus",
+      "url": "https://lroc.im-ldi.com/images/544"
+    },
+    "iau-new-3677": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Humorum",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3677"
+    },
+    "lroc-new-148": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Dark-haloed crater in Mare Humorum",
+      "url": "https://lroc.im-ldi.com/images/148"
+    },
+    "iau-new-3674": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Mare Frigoris",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/3674"
+    },
+    "lroc-new-730": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Wrinkles in Mare Frigoris",
+      "url": "https://lroc.im-ldi.com/images/730"
+    },
+    "iau-new-5022": {
+      "publisher": "IAU / USGS Gazetteer of Planetary Nomenclature",
+      "title": "Riccioli",
+      "url": "https://planetarynames.wr.usgs.gov/Feature/5022"
+    },
+    "lroc-new-26": {
+      "publisher": "Lunar Reconnaissance Orbiter Camera science team",
+      "title": "Riccioli Crater: Cracked, Melted, and Draped",
+      "url": "https://lroc.im-ldi.com/images/26"
+    }
   },
   "features": [
     {
-      "iau_id": 1296,
-      "name": "Copernicus",
+      "iau_id": 119,
+      "name": "Aitken",
       "sections": {
         "overview": [
-          {"text": "Copernicus is an approximately 96 km wide impact crater on the Moon's near side.", "source_ids": ["iau-copernicus"]}
+          {
+            "id": "c119-ov-1",
+            "text": "Aitken is a lunar crater with an IAU-listed diameter of approximately 129.693 kilometres.",
+            "source_ids": [
+              "iau-new-119"
+            ]
+          }
         ],
         "geology": [
-          {"text": "Its central peaks rise above a floor covered by rock melted during the impact and later hardened.", "source_ids": ["lroc-copernicus"]},
-          {"text": "Bright rays from Copernicus lie across older terrain; their position helps geologists order events in lunar history.", "source_ids": ["lroc-copernicus"]}
+          {
+            "id": "c119-geo-1",
+            "text": "A short rille on its mare-covered floor may have a volcanic origin, though the LROC team says tectonic activity cannot be ruled out.",
+            "source_ids": [
+              "lroc-new-280"
+            ]
+          }
         ],
         "history": [
-          {"text": "The IAU-approved name honours the Polish astronomer Nicolaus Copernicus and was adopted in 1935.", "source_ids": ["iau-copernicus"]}
+          {
+            "id": "c119-his-1",
+            "text": "The IAU approved the name in 1970. The name honours American astronomer Robert Grant Aitken.",
+            "source_ids": [
+              "iau-new-119"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "Copernicus gives its name to the Copernican, the youngest period of lunar geologic history.", "source_ids": ["lroc-copernicus"]}
+          {
+            "id": "c119-dyk-1",
+            "text": "The rille is about 5 kilometres long and 600 metres wide.",
+            "source_ids": [
+              "lroc-new-280"
+            ]
+          }
         ]
       },
-      "images": [
-        {"title": "Apollo 17 oblique view toward Copernicus", "mission": "Apollo 17", "source_id": "nasa-copernicus-image", "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/Copernicus.jpg", "acquired_on": "1972", "date_precision": "year", "credit_line": "Lunar and Planetary Institute", "view_note": "Copernicus is distant in an oblique view across Mare Imbrium; Pytheas is in the foreground."}
-      ]
+      "images": []
     },
     {
-      "iau_id": 6163,
-      "name": "Tycho",
+      "iau_id": 206,
+      "name": "Alphonsus",
       "sections": {
         "overview": [
-          {"text": "Tycho is an approximately 85 km wide crater in the southern lunar highlands, conspicuous because of bright rays spreading across much of the near side.", "source_ids": ["iau-tycho", "nasa-tycho"]}
+          {
+            "id": "c206-ov-1",
+            "text": "Alphonsus is a lunar crater with an IAU-listed diameter of approximately 110.54 kilometres.",
+            "source_ids": [
+              "iau-new-206"
+            ]
+          }
         ],
         "geology": [
-          {"text": "Its rays are debris from the impact; space weathering gradually darkens such rays, so their brightness is evidence of Tycho's relative youth.", "source_ids": ["nasa-tycho"]},
-          {"text": "The crater floor contains boulders and rock that melted during the impact, flowed, and then solidified.", "source_ids": ["lroc-tycho"]}
+          {
+            "id": "c206-geo-1",
+            "text": "The crater floor contains fractures mantled by dark, fine-grained volcanic material.",
+            "source_ids": [
+              "lroc-new-1"
+            ]
+          }
         ],
         "history": [
-          {"text": "The IAU-approved name honours the Danish astronomer Tycho Brahe and was adopted in 1935.", "source_ids": ["iau-tycho"]}
+          {
+            "id": "c206-his-1",
+            "text": "The IAU approved the name in 1935. The name honours Alfonso X, listed by the IAU as a Spanish astronomer.",
+            "source_ids": [
+              "iau-new-206"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "Material believed to have been thrown from Tycho was sampled at the Apollo 17 landing site, more than 2,000 km away; that link is an interpretation, not a directly traced rock path.", "source_ids": ["lroc-tycho-ejecta", "nasa-tycho"]}
+          {
+            "id": "c206-dyk-1",
+            "text": "One LROC close-up spans only 538 metres and shows dark deposits mixed with lighter rocks along a fracture.",
+            "source_ids": [
+              "lroc-new-1"
+            ]
+          }
         ]
       },
-      "images": [
-        {"title": "Sunrise oblique view of Tycho's central peak", "mission": "Lunar Reconnaissance Orbiter / LROC", "source_id": "nasa-tycho-image", "image_url": "https://science.nasa.gov/wp-content/uploads/2024/01/tycho-cpeak-oblique.jpg", "acquired_on": "2011-06-10", "date_precision": "day", "credit_line": "NASA/GSFC/ASU", "view_note": "LRO was slewed west to show the central peak from a low angle."},
-        {"title": "UV and visible-light composites of Tycho", "mission": "Clementine", "source_id": "nasa-clementine-tycho", "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/detail_clm_usgs_14.jpg", "acquired_on": "1994-02-28", "date_precision": "day", "credit_line": "NASA", "view_note": "Filtered views reveal differences in surface material. NASA lists this as the historical image date; the composite processing date is not given."}
-      ]
+      "images": []
     },
     {
       "iau_id": 380,
       "name": "Aristarchus",
       "sections": {
         "overview": [
-          {"text": "Aristarchus is an approximately 40 km wide crater on the southeast edge of the Aristarchus Plateau.", "source_ids": ["iau-aristarchus", "lroc-aristarchus"]}
+          {
+            "id": "c380-ov-1",
+            "text": "Aristarchus is an approximately 40 km wide crater on the southeast edge of the Aristarchus Plateau.",
+            "source_ids": [
+              "iau-aristarchus",
+              "lroc-aristarchus"
+            ]
+          }
         ],
         "geology": [
-          {"text": "The impact excavated a varied boundary between mare and highland materials, exposing layers in walls that are about 3.5 km deep.", "source_ids": ["lroc-aristarchus"]},
-          {"text": "Its walls contain bright rock, darker impact melt, and material from nearby volcanic deposits.", "source_ids": ["lroc-aristarchus"]}
+          {
+            "id": "c380-geo-1",
+            "text": "The impact excavated a varied boundary between mare and highland materials, exposing layers in walls that are about 3.5 km deep.",
+            "source_ids": [
+              "lroc-aristarchus"
+            ]
+          },
+          {
+            "id": "c380-geo-2",
+            "text": "Its walls contain bright rock, darker impact melt, and material from nearby volcanic deposits.",
+            "source_ids": [
+              "lroc-aristarchus"
+            ]
+          }
         ],
         "history": [
-          {"text": "The IAU-approved name honours the ancient Greek astronomer Aristarchus and was adopted in 1935.", "source_ids": ["iau-aristarchus"]}
+          {
+            "id": "c380-his-1",
+            "text": "The IAU-approved name honours the ancient Greek astronomer Aristarchus and was adopted in 1935.",
+            "source_ids": [
+              "iau-aristarchus"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "Aristarchus is among the most reflective features on the Moon and can look strikingly bright in a telescope.", "source_ids": ["nasa-aristarchus", "lroc-aristarchus"]}
+          {
+            "id": "c380-dyk-1",
+            "text": "Aristarchus is among the most reflective features on the Moon and can look strikingly bright in a telescope.",
+            "source_ids": [
+              "nasa-aristarchus",
+              "lroc-aristarchus"
+            ]
+          }
         ]
       },
       "images": [
-        {"title": "Oblique view of Aristarchus's west wall", "mission": "Lunar Reconnaissance Orbiter / LROC", "source_id": "lroc-aristarchus", "image_url": "https://lroc.im-ldi.com/news/uploads/M175569775_thumb.png", "acquired_on": "2011-11-10", "date_precision": "day", "credit_line": "NASA/GSFC/Arizona State University", "view_note": "The low oblique view reveals layered wall exposures; the direct URL is a thumbnail, and the source page links to more detail."}
+        {
+          "id": "i380-1",
+          "title": "Oblique view of Aristarchus's west wall",
+          "mission": "Lunar Reconnaissance Orbiter / LROC",
+          "source_id": "lroc-aristarchus",
+          "image_url": "https://lroc.im-ldi.com/news/uploads/M175569775_thumb.png",
+          "acquired_on": "2011-11-10",
+          "date_precision": "day",
+          "credit_line": "NASA/GSFC/Arizona State University",
+          "view_note": "The low oblique view reveals layered wall exposures; the direct URL is a thumbnail, and the source page links to more detail."
+        }
+      ]
+    },
+    {
+      "iau_id": 728,
+      "name": "Bhabha",
+      "sections": {
+        "overview": [
+          {
+            "id": "c728-ov-1",
+            "text": "Bhabha is a lunar crater with an IAU-listed diameter of approximately 70.255 kilometres.",
+            "source_ids": [
+              "iau-new-728"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c728-geo-1",
+            "text": "Bhabha lies inside the South Pole–Aitken basin, where its central peaks expose material affected by the older basin-forming impact.",
+            "source_ids": [
+              "lroc-new-1125"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c728-his-1",
+            "text": "The IAU approved the name in 1970. The name honours Indian physicist Homi Jehangir Bhabha.",
+            "source_ids": [
+              "iau-new-728"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c728-dyk-1",
+            "text": "A dawn image shows about 14 kilometres of its central peak complex rising out of shadow.",
+            "source_ids": [
+              "lroc-new-1125"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 917,
+      "name": "Bullialdus",
+      "sections": {
+        "overview": [
+          {
+            "id": "c917-ov-1",
+            "text": "Bullialdus is a lunar crater with an IAU-listed diameter of approximately 60.719 kilometres.",
+            "source_ids": [
+              "iau-new-917"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c917-geo-1",
+            "text": "Bullialdus has terraced inner walls and a central peak above its floor.",
+            "source_ids": [
+              "lroc-new-603"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c917-his-1",
+            "text": "The IAU approved the name in 1935. The name honours French astronomer Ismaël Boulliau.",
+            "source_ids": [
+              "iau-new-917"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c917-dyk-1",
+            "text": "The LROC team reports that its central peak rises about 1.1 kilometres above the crater floor.",
+            "source_ids": [
+              "lroc-new-603"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 1236,
+      "name": "Clavius",
+      "sections": {
+        "overview": [
+          {
+            "id": "c1236-ov-1",
+            "text": "Clavius is a large crater in the southern lunar highlands, about 231 km across according to the IAU Gazetteer.",
+            "source_ids": [
+              "iau-clavius"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c1236-geo-1",
+            "text": "Clavius is a Nectarian-age impact crater whose floor is overlain by younger craters, including a curved sequence named Clavius D, C, N and J.",
+            "source_ids": [
+              "lpsc-clavius-geology"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c1236-his-1",
+            "text": "The IAU adopted the name in 1935 for the German mathematician Christopher Klau, known as Clavius.",
+            "source_ids": [
+              "iau-clavius"
+            ]
+          },
+          {
+            "id": "c1236-his-2",
+            "text": "In 2020, NASA's SOFIA observations of the sunlit surface in Clavius confirmed a spectral signature of water molecules.",
+            "source_ids": [
+              "nasa-clavius-water"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c1236-dyk-1",
+            "text": "The water detected by SOFIA was sparse: NASA compared its concentration to roughly one 12-ounce bottle in a cubic meter of lunar soil.",
+            "source_ids": [
+              "nasa-clavius-water"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 1296,
+      "name": "Copernicus",
+      "sections": {
+        "overview": [
+          {
+            "id": "c1296-ov-1",
+            "text": "Copernicus is an approximately 96 km wide impact crater on the Moon's near side.",
+            "source_ids": [
+              "iau-copernicus"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c1296-geo-1",
+            "text": "Its central peaks rise above a floor covered by rock melted during the impact and later hardened.",
+            "source_ids": [
+              "lroc-copernicus"
+            ]
+          },
+          {
+            "id": "c1296-geo-2",
+            "text": "Bright rays from Copernicus lie across older terrain; their position helps geologists order events in lunar history.",
+            "source_ids": [
+              "lroc-copernicus"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c1296-his-1",
+            "text": "The IAU-approved name honours the Polish astronomer Nicolaus Copernicus and was adopted in 1935.",
+            "source_ids": [
+              "iau-copernicus"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c1296-dyk-1",
+            "text": "Copernicus gives its name to the Copernican, the youngest period of lunar geologic history.",
+            "source_ids": [
+              "lroc-copernicus"
+            ]
+          }
+        ]
+      },
+      "images": [
+        {
+          "id": "i1296-1",
+          "title": "Apollo 17 oblique view toward Copernicus",
+          "mission": "Apollo 17",
+          "source_id": "nasa-copernicus-image",
+          "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/Copernicus.jpg",
+          "acquired_on": "1972",
+          "date_precision": "year",
+          "credit_line": "Lunar and Planetary Institute",
+          "view_note": "Copernicus is distant in an oblique view across Mare Imbrium; Pytheas is in the foreground."
+        }
       ]
     },
     {
@@ -104,17 +743,521 @@
       "name": "Eratosthenes",
       "sections": {
         "overview": [
-          {"text": "Eratosthenes is an approximately 59 km wide crater on the central lunar near side, east-northeast of Copernicus.", "source_ids": ["iau-eratosthenes", "lroc-eratosthenes"]}
+          {
+            "id": "c1820-ov-1",
+            "text": "Eratosthenes is an approximately 59 km wide crater on the central lunar near side, east-northeast of Copernicus.",
+            "source_ids": [
+              "iau-eratosthenes",
+              "lroc-eratosthenes"
+            ]
+          }
         ],
         "geology": [
-          {"text": "It has a distinct rim, walls and central peak, but lacks the bright rays seen around younger Copernicus.", "source_ids": ["lroc-eratosthenes"]},
-          {"text": "Rays from Copernicus cross Eratosthenes; that overlap shows Eratosthenes formed first.", "source_ids": ["lroc-eratosthenes"]}
+          {
+            "id": "c1820-geo-1",
+            "text": "It has a distinct rim, walls and central peak, but lacks the bright rays seen around younger Copernicus.",
+            "source_ids": [
+              "lroc-eratosthenes"
+            ]
+          },
+          {
+            "id": "c1820-geo-2",
+            "text": "Rays from Copernicus cross Eratosthenes; that overlap shows Eratosthenes formed first.",
+            "source_ids": [
+              "lroc-eratosthenes"
+            ]
+          }
         ],
         "history": [
-          {"text": "The IAU-approved name honours the ancient Greek astronomer and geographer Eratosthenes and was adopted in 1935.", "source_ids": ["iau-eratosthenes"]}
+          {
+            "id": "c1820-his-1",
+            "text": "The IAU-approved name honours the ancient Greek astronomer and geographer Eratosthenes and was adopted in 1935.",
+            "source_ids": [
+              "iau-eratosthenes"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "Geologists used Eratosthenes as a marker for a named period of lunar history, but the period's absolute dates remain poorly constrained by samples.", "source_ids": ["lroc-eratosthenes"]}
+          {
+            "id": "c1820-dyk-1",
+            "text": "Geologists used Eratosthenes as a marker for a named period of lunar history, but the period's absolute dates remain poorly constrained by samples.",
+            "source_ids": [
+              "lroc-eratosthenes"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 2111,
+      "name": "Gassendi",
+      "sections": {
+        "overview": [
+          {
+            "id": "c2111-ov-1",
+            "text": "Gassendi is a lunar crater with an IAU-listed diameter of approximately 111.391 kilometres.",
+            "source_ids": [
+              "iau-new-2111"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c2111-geo-1",
+            "text": "Intersecting fractures cross its floor; their origin is uncertain and may relate to how the crater floor cooled and settled.",
+            "source_ids": [
+              "lroc-new-259"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c2111-his-1",
+            "text": "The IAU approved the name in 1935. The name honours French astronomer and mathematician Pierre Gassendi.",
+            "source_ids": [
+              "iau-new-2111"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c2111-dyk-1",
+            "text": "Two fractures meet in a rough Y shape, with boulders concentrated along one side.",
+            "source_ids": [
+              "lroc-new-259"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 2172,
+      "name": "Giordano Bruno",
+      "sections": {
+        "overview": [
+          {
+            "id": "c2172-ov-1",
+            "text": "Giordano Bruno is a lunar crater with an IAU-listed diameter of approximately 22.132 kilometres.",
+            "source_ids": [
+              "iau-new-2172"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c2172-geo-1",
+            "text": "A whorl on the floor may have formed when a landslide disturbed still-molten impact melt.",
+            "source_ids": [
+              "lroc-new-1392"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c2172-his-1",
+            "text": "The IAU approved the name in 1961. The name honours the Italian astronomer Giordano Bruno.",
+            "source_ids": [
+              "iau-new-2172"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c2172-dyk-1",
+            "text": "The LROC image shows a boulder about 130 metres across on the crater floor.",
+            "source_ids": [
+              "lroc-new-1392"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 2606,
+      "name": "Hyginus",
+      "sections": {
+        "overview": [
+          {
+            "id": "c2606-ov-1",
+            "text": "Hyginus is a lunar crater with an IAU-listed diameter of approximately 8.696 kilometres.",
+            "source_ids": [
+              "iau-new-2606"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c2606-geo-1",
+            "text": "A small impact on the northern rim excavated dark material that the LROC team interprets as probably buried pyroclastic deposits.",
+            "source_ids": [
+              "lroc-new-554"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c2606-his-1",
+            "text": "The IAU approved the name in 1935. The name honours the ancient astronomer Caius Julius Hyginus.",
+            "source_ids": [
+              "iau-new-2606"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c2606-dyk-1",
+            "text": "That small rim crater is about 145 metres wide; a different small crater on the southern rim has bright rays instead.",
+            "source_ids": [
+              "lroc-new-554"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 2990,
+      "name": "Kepler",
+      "sections": {
+        "overview": [
+          {
+            "id": "c2990-ov-1",
+            "text": "Kepler is a lunar crater with an IAU-listed diameter of approximately 29.49 kilometres.",
+            "source_ids": [
+              "iau-new-2990"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c2990-geo-1",
+            "text": "Loose material has slid down Kepler’s steep inner wall and spread across part of its floor.",
+            "source_ids": [
+              "lroc-new-104"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c2990-his-1",
+            "text": "The IAU approved the name in 1935. The name honours German astronomer Johannes Kepler.",
+            "source_ids": [
+              "iau-new-2990"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c2990-dyk-1",
+            "text": "The observed landslide contains boulders up to about 20 metres across.",
+            "source_ids": [
+              "lroc-new-104"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3413,
+      "name": "Linné",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3413-ov-1",
+            "text": "Linné is a lunar crater with an IAU-listed diameter of approximately 2.229 kilometres.",
+            "source_ids": [
+              "iau-new-3413"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3413-geo-1",
+            "text": "LROC images show slumped rim fractures, boulders and hardened impact melt in this young mare crater.",
+            "source_ids": [
+              "lroc-new-196"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3413-his-1",
+            "text": "The IAU approved the name in 1935. The name honours Swedish botanist Carl von Linné.",
+            "source_ids": [
+              "iau-new-3413"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3413-dyk-1",
+            "text": "The team estimates Linné to be younger than ten million years, while noting that its exact age is unknown.",
+            "source_ids": [
+              "lroc-new-196"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3671,
+      "name": "Mare Crisium",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3671-ov-1",
+            "text": "Mare Crisium is a lunar mare with an IAU-listed diameter of approximately 555.921 kilometres.",
+            "source_ids": [
+              "iau-new-3671"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3671-geo-1",
+            "text": "Wrinkle ridges deform the mare; the LROC team explains them through a combination of folding and faulting during compression.",
+            "source_ids": [
+              "lroc-new-618"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3671-his-1",
+            "text": "The IAU approved the name in 1935. The Latin name means “Sea of Crises.”",
+            "source_ids": [
+              "iau-new-3671"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3671-dyk-1",
+            "text": "The featured ridge has a smaller ridge superposed on a broader rise.",
+            "source_ids": [
+              "lroc-new-618"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3674,
+      "name": "Mare Frigoris",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3674-ov-1",
+            "text": "Mare Frigoris is a lunar mare with an IAU-listed diameter of approximately 1446.41 kilometres.",
+            "source_ids": [
+              "iau-new-3674"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3674-geo-1",
+            "text": "Wrinkle ridges deform Mare Frigoris where compression shortened near-surface rocks.",
+            "source_ids": [
+              "lroc-new-730"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3674-his-1",
+            "text": "The IAU approved the name in 1935. The Latin name means “Sea of Cold.”",
+            "source_ids": [
+              "iau-new-3674"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3674-dyk-1",
+            "text": "One LROC scene also contains a small strike-slip fault amid the ridges.",
+            "source_ids": [
+              "lroc-new-730"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3677,
+      "name": "Mare Humorum",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3677-ov-1",
+            "text": "Mare Humorum is a lunar mare with an IAU-listed diameter of approximately 419.669 kilometres.",
+            "source_ids": [
+              "iau-new-3677"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3677-geo-1",
+            "text": "A small crater in the mare excavated dark material beneath brighter ejecta from the younger crater Liebig J.",
+            "source_ids": [
+              "lroc-new-148"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3677-his-1",
+            "text": "The IAU approved the name in 1935. The Latin name means “Sea of Moisture.”",
+            "source_ids": [
+              "iau-new-3677"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3677-dyk-1",
+            "text": "The LROC scene is about 450 metres across and shows a striking dark halo around the small crater.",
+            "source_ids": [
+              "lroc-new-148"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3678,
+      "name": "Mare Imbrium",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3678-ov-1",
+            "text": "Mare Imbrium is a lunar mare with an IAU-listed diameter of approximately 1145.53 kilometres.",
+            "source_ids": [
+              "iau-new-3678"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3678-geo-1",
+            "text": "Compression folded and faulted basalt plains in Mare Imbrium, producing wrinkle ridges.",
+            "source_ids": [
+              "lroc-new-58"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3678-his-1",
+            "text": "The IAU approved the name in 1935. The Latin name means “Sea of Showers.”",
+            "source_ids": [
+              "iau-new-3678"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3678-dyk-1",
+            "text": "One LROC view shows a wrinkle ridge about 4.5 kilometres wide.",
+            "source_ids": [
+              "lroc-new-58"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3679,
+      "name": "Mare Ingenii",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3679-ov-1",
+            "text": "Mare Ingenii is a lunar mare with an IAU-listed diameter of approximately 282.204 kilometres.",
+            "source_ids": [
+              "iau-new-3679"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3679-geo-1",
+            "text": "Bright lunar swirls cross Mare Ingenii and are associated with weak crustal magnetic anomalies rather than raised terrain.",
+            "source_ids": [
+              "lroc-new-530"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3679-his-1",
+            "text": "The IAU approved the name in 1961. The Latin name means “Sea of Cleverness.”",
+            "source_ids": [
+              "iau-new-3679"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3679-dyk-1",
+            "text": "The LROC view includes the mare’s distinctive omega-shaped swirl.",
+            "source_ids": [
+              "lroc-new-530"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 3685,
+      "name": "Mare Orientale",
+      "sections": {
+        "overview": [
+          {
+            "id": "c3685-ov-1",
+            "text": "Mare Orientale is a lunar mare with an IAU-listed diameter of approximately 294.155 kilometres.",
+            "source_ids": [
+              "iau-new-3685"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c3685-geo-1",
+            "text": "A chain of small secondary craters near the mare formed from debris ejected by a larger impact, according to the LROC team.",
+            "source_ids": [
+              "lroc-new-6"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c3685-his-1",
+            "text": "The IAU approved the name in 1964. The Latin name means “Eastern Sea.”",
+            "source_ids": [
+              "iau-new-3685"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c3685-dyk-1",
+            "text": "The pictured crater chain is only about 125 metres long.",
+            "source_ids": [
+              "lroc-new-6"
+            ]
+          }
         ]
       },
       "images": []
@@ -124,62 +1267,372 @@
       "name": "Mare Tranquillitatis",
       "sections": {
         "overview": [
-          {"text": "Mare Tranquillitatis, the Sea of Tranquility, is a broad dark plain on the Moon's near side.", "source_ids": ["iau-tranquillitatis", "nasa-tranquillitatis"]}
+          {
+            "id": "c3691-ov-1",
+            "text": "Mare Tranquillitatis, the Sea of Tranquility, is a broad dark plain on the Moon's near side.",
+            "source_ids": [
+              "iau-tranquillitatis",
+              "nasa-tranquillitatis"
+            ]
+          }
         ],
         "geology": [
-          {"text": "Its comparatively smooth surface consists of basaltic lava flows within the Tranquillitatis basin.", "source_ids": ["nasa-tranquillitatis"]}
+          {
+            "id": "c3691-geo-1",
+            "text": "Its comparatively smooth surface consists of basaltic lava flows within the Tranquillitatis basin.",
+            "source_ids": [
+              "nasa-tranquillitatis"
+            ]
+          }
         ],
         "history": [
-          {"text": "Apollo 11 landed in Mare Tranquillitatis on 20 July 1969, where Neil Armstrong and Buzz Aldrin made the first human footprints on the Moon.", "source_ids": ["nasa-tranquillitatis"]},
-          {"text": "The Latin name means Sea of Tranquility and was adopted by the IAU in 1935.", "source_ids": ["iau-tranquillitatis"]}
+          {
+            "id": "c3691-his-1",
+            "text": "Apollo 11 landed in Mare Tranquillitatis on 20 July 1969, where Neil Armstrong and Buzz Aldrin made the first human footprints on the Moon.",
+            "source_ids": [
+              "nasa-tranquillitatis"
+            ]
+          },
+          {
+            "id": "c3691-his-2",
+            "text": "The Latin name means Sea of Tranquility and was adopted by the IAU in 1935.",
+            "source_ids": [
+              "iau-tranquillitatis"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "Ranger 8's close views showed that terrain which looked smooth through Earth-based telescopes was dotted with small craters.", "source_ids": ["nasa-ranger8-image"]}
+          {
+            "id": "c3691-dyk-1",
+            "text": "Ranger 8's close views showed that terrain which looked smooth through Earth-based telescopes was dotted with small craters.",
+            "source_ids": [
+              "nasa-ranger8-image"
+            ]
+          }
         ]
       },
       "images": [
-        {"title": "Ranger 8 images before impact in Mare Tranquillitatis", "mission": "Ranger 8", "source_id": "nasa-ranger8-image", "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/detail_ra8_p010.jpg", "acquired_on": "1965-02-20", "date_precision": "day", "credit_line": "NASA", "view_note": "Four images were taken roughly nine seconds before Ranger 8 impacted the Moon."},
-        {"title": "False-color view of the Moon showing Mare Tranquillitatis", "mission": "Galileo Earth-Moon flyby", "source_id": "nasa-galileo-moon", "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/9460965180_e5246a9e56_o.jpg", "acquired_on": "1992-12-08", "date_precision": "day", "credit_line": "NASA/Jet Propulsion Laboratory-Caltech", "view_note": "A composite from 15 filtered images; Mare Tranquillitatis is the blue patch on the right. False color represents composition, not natural appearance."}
+        {
+          "id": "i3691-1",
+          "title": "Ranger 8 images before impact in Mare Tranquillitatis",
+          "mission": "Ranger 8",
+          "source_id": "nasa-ranger8-image",
+          "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/detail_ra8_p010.jpg",
+          "acquired_on": "1965-02-20",
+          "date_precision": "day",
+          "credit_line": "NASA",
+          "view_note": "Four images were taken roughly nine seconds before Ranger 8 impacted the Moon."
+        },
+        {
+          "id": "i3691-2",
+          "title": "False-color view of the Moon showing Mare Tranquillitatis",
+          "mission": "Galileo Earth-Moon flyby",
+          "source_id": "nasa-galileo-moon",
+          "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/9460965180_e5246a9e56_o.jpg",
+          "acquired_on": "1992-12-08",
+          "date_precision": "day",
+          "credit_line": "NASA/Jet Propulsion Laboratory-Caltech",
+          "view_note": "A composite from 15 filtered images; Mare Tranquillitatis is the blue patch on the right. False color represents composition, not natural appearance."
+        }
       ]
     },
     {
-      "iau_id": 5450,
-      "name": "Shackleton",
+      "iau_id": 4395,
+      "name": "Oceanus Procellarum",
       "sections": {
         "overview": [
-          {"text": "Shackleton is an impact crater about 21 km across at the Moon's south pole.", "source_ids": ["iau-shackleton", "nasa-shackleton"]}
+          {
+            "id": "c4395-ov-1",
+            "text": "Oceanus Procellarum is a lunar oceanus with an IAU-listed diameter of approximately 2592.24 kilometres.",
+            "source_ids": [
+              "iau-new-4395"
+            ]
+          }
         ],
         "geology": [
-          {"text": "Sunlight does not reach its deep interior directly; the cold, permanently shadowed floor is a potential trap for water ice and other volatile materials, whose local abundance is still being investigated.", "source_ids": ["nasa-shackleton"]}
+          {
+            "id": "c4395-geo-1",
+            "text": "A small bench crater in its plains exposes a boundary between loose regolith and stronger underlying mare rock.",
+            "source_ids": [
+              "lroc-new-439"
+            ]
+          }
         ],
         "history": [
-          {"text": "The IAU approved its name in 1994 in honour of Antarctic explorer Ernest Shackleton.", "source_ids": ["iau-shackleton"]}
+          {
+            "id": "c4395-his-1",
+            "text": "The IAU approved the name in 1935. The Latin name means “Ocean of Storms.”",
+            "source_ids": [
+              "iau-new-4395"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "The Lunar Reconnaissance Orbiter Camera's first image from lunar orbit, acquired on 30 June 2009, showed part of Shackleton's rim.", "source_ids": ["lroc-shackleton-first"]},
-          {"text": "Three points on Shackleton's rim are collectively sunlit for more than 90% of the lunar year, although no single point has perpetual sunlight.", "source_ids": ["nasa-shackleton", "lroc-shackleton-first"]}
+          {
+            "id": "c4395-dyk-1",
+            "text": "The LROC team uses that bench to infer a thin regolith layer above layered mare deposits.",
+            "source_ids": [
+              "lroc-new-439"
+            ]
+          }
         ]
       },
-      "images": [
-        {"title": "LROC's first lunar image: Shackleton rim", "mission": "Lunar Reconnaissance Orbiter / LROC", "source_id": "lroc-shackleton-first", "image_url": "https://lroc.im-ldi.com/ckeditor_assets/pictures/65/content_m101013931lr_mos_crop1.png", "acquired_on": "2009-06-30", "date_precision": "day", "credit_line": "NASA/GSFC/Arizona State University", "view_note": "A crop of the first LROC image acquired from lunar orbit; it shows an illuminated portion of the rim beside the shadowed floor."}
-      ]
+      "images": []
     },
     {
-      "iau_id": 1236,
-      "name": "Clavius",
+      "iau_id": 4627,
+      "name": "Peary",
       "sections": {
         "overview": [
-          {"text": "Clavius is a large crater in the southern lunar highlands, about 231 km across according to the IAU Gazetteer.", "source_ids": ["iau-clavius"]}
+          {
+            "id": "c4627-ov-1",
+            "text": "Peary is a lunar crater with an IAU-listed diameter of approximately 78.745 kilometres.",
+            "source_ids": [
+              "iau-new-4627"
+            ]
+          }
         ],
         "geology": [
-          {"text": "Clavius is a Nectarian-age impact crater whose floor is overlain by younger craters, including a curved sequence named Clavius D, C, N and J.", "source_ids": ["lpsc-clavius-geology"]}
+          {
+            "id": "c4627-geo-1",
+            "text": "Near the lunar north pole, Peary has potentially permanently shadowed floor areas and rim areas that may receive long periods of sunlight.",
+            "source_ids": [
+              "lroc-new-46"
+            ]
+          }
         ],
         "history": [
-          {"text": "The IAU adopted the name in 1935 for the German mathematician Christopher Klau, known as Clavius.", "source_ids": ["iau-clavius"]},
-          {"text": "In 2020, NASA's SOFIA observations of the sunlit surface in Clavius confirmed a spectral signature of water molecules.", "source_ids": ["nasa-clavius-water"]}
+          {
+            "id": "c4627-his-1",
+            "text": "The IAU approved the name in 1964. The name honours American explorer Robert Edwin Peary.",
+            "source_ids": [
+              "iau-new-4627"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "The water detected by SOFIA was sparse: NASA compared its concentration to roughly one 12-ounce bottle in a cubic meter of lunar soil.", "source_ids": ["nasa-clavius-water"]}
+          {
+            "id": "c4627-dyk-1",
+            "text": "A NAC frame shows a junction where three crater rims meet on Peary’s floor.",
+            "source_ids": [
+              "lroc-new-46"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 4757,
+      "name": "Plato",
+      "sections": {
+        "overview": [
+          {
+            "id": "c4757-ov-1",
+            "text": "Plato is a lunar crater with an IAU-listed diameter of approximately 100.684 kilometres.",
+            "source_ids": [
+              "iau-new-4757"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c4757-geo-1",
+            "text": "A resistant bedrock outcrop interrupts an otherwise smoother section of Plato’s inner wall.",
+            "source_ids": [
+              "lroc-new-502"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c4757-his-1",
+            "text": "The IAU approved the name in 1935. The name honours the Greek philosopher Plato.",
+            "source_ids": [
+              "iau-new-4757"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c4757-dyk-1",
+            "text": "The LROC close-up covers about 325 metres and shows rock protrusions arranged in roughly horizontal rows.",
+            "source_ids": [
+              "lroc-new-502"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 4808,
+      "name": "Posidonius",
+      "sections": {
+        "overview": [
+          {
+            "id": "c4808-ov-1",
+            "text": "Posidonius is a lunar crater with an IAU-listed diameter of approximately 95.057 kilometres.",
+            "source_ids": [
+              "iau-new-4808"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c4808-geo-1",
+            "text": "Posidonius is a floor-fractured crater with smooth plains and a sinuous rille crossing its floor.",
+            "source_ids": [
+              "lroc-new-462"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c4808-his-1",
+            "text": "The IAU approved the name in 1935. The name honours the Greek geographer Posidonius of Apamea.",
+            "source_ids": [
+              "iau-new-4808"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c4808-dyk-1",
+            "text": "The featured view shows especially tight S-shaped bends in that rille.",
+            "source_ids": [
+              "lroc-new-462"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 4987,
+      "name": "Reiner Gamma",
+      "sections": {
+        "overview": [
+          {
+            "id": "c4987-ov-1",
+            "text": "Reiner Gamma is a lunar albedo feature with an IAU-listed diameter of approximately 73.441 kilometres.",
+            "source_ids": [
+              "iau-new-4987"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c4987-geo-1",
+            "text": "Its bright swirls contrast with the darker mare surface; the LROC team discusses differences in surface weathering as one possible cause.",
+            "source_ids": [
+              "lroc-new-575"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c4987-his-1",
+            "text": "The IAU approved the name in 1935 and associates it with Italian astronomer and mathematician Vincentio Reinieri.",
+            "source_ids": [
+              "iau-new-4987"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c4987-dyk-1",
+            "text": "An oblique NAC view looks across roughly 22 kilometres of the formation.",
+            "source_ids": [
+              "lroc-new-575"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 5022,
+      "name": "Riccioli",
+      "sections": {
+        "overview": [
+          {
+            "id": "c5022-ov-1",
+            "text": "Riccioli is a lunar crater with an IAU-listed diameter of approximately 155.664 kilometres.",
+            "source_ids": [
+              "iau-new-5022"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c5022-geo-1",
+            "text": "The LROC view crosses from rough central-peak material to smoother volcanic lava-flow deposits on the crater floor.",
+            "source_ids": [
+              "lroc-new-26"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c5022-his-1",
+            "text": "The IAU approved the name in 1935. The name honours Italian astronomer Giovanni Battista Riccioli.",
+            "source_ids": [
+              "iau-new-5022"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c5022-dyk-1",
+            "text": "The team suggests that lines in some rough material may record debris from the later Orientale impact.",
+            "source_ids": [
+              "lroc-new-26"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 5040,
+      "name": "Rima Ariadaeus",
+      "sections": {
+        "overview": [
+          {
+            "id": "c5040-ov-1",
+            "text": "Rima Ariadaeus is a lunar rille with an IAU-listed diameter of approximately 247.449 kilometres.",
+            "source_ids": [
+              "iau-new-5040"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c5040-geo-1",
+            "text": "This linear rille is interpreted as a fault-related tectonic feature, although its precise origin remains under study.",
+            "source_ids": [
+              "lroc-new-279"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c5040-his-1",
+            "text": "The IAU approved the name in 1961. The IAU says the rille was named from the nearby Ariadaeus crater.",
+            "source_ids": [
+              "iau-new-5040"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c5040-dyk-1",
+            "text": "It lies in the highlands between Mare Vaporum and Mare Tranquillitatis.",
+            "source_ids": [
+              "lroc-new-279"
+            ]
+          }
         ]
       },
       "images": []
@@ -189,17 +1642,316 @@
       "name": "Rima Hadley",
       "sections": {
         "overview": [
-          {"text": "Rima Hadley is a winding lunar channel near the Apennine Mountains and the Apollo 15 landing site.", "source_ids": ["iau-rima-hadley", "nasa-rima-hadley"]}
+          {
+            "id": "c5064-ov-1",
+            "text": "Rima Hadley is a winding lunar channel near the Apennine Mountains and the Apollo 15 landing site.",
+            "source_ids": [
+              "iau-rima-hadley",
+              "nasa-rima-hadley"
+            ]
+          }
         ],
         "geology": [
-          {"text": "The channel was cut by flowing lava. NASA's LRO guide describes it as about 1.2 km wide near the Apollo 15 site.", "source_ids": ["nasa-rima-hadley"]}
+          {
+            "id": "c5064-geo-1",
+            "text": "The channel was cut by flowing lava. NASA's LRO guide describes it as about 1.2 km wide near the Apollo 15 site.",
+            "source_ids": [
+              "nasa-rima-hadley"
+            ]
+          }
         ],
         "history": [
-          {"text": "Apollo 15 landed a few kilometers from Rima Hadley in 1971; David Scott and James Irwin sampled rocks near its rim.", "source_ids": ["nasa-rima-hadley"]},
-          {"text": "The IAU approved the name in 1964, taking it from nearby Mons Hadley.", "source_ids": ["iau-rima-hadley"]}
+          {
+            "id": "c5064-his-1",
+            "text": "Apollo 15 landed a few kilometers from Rima Hadley in 1971; David Scott and James Irwin sampled rocks near its rim.",
+            "source_ids": [
+              "nasa-rima-hadley"
+            ]
+          },
+          {
+            "id": "c5064-his-2",
+            "text": "The IAU approved the name in 1964, taking it from nearby Mons Hadley.",
+            "source_ids": [
+              "iau-rima-hadley"
+            ]
+          }
         ],
         "did_you_know": [
-          {"text": "Apollo 15 was the first mission to use a lunar rover; its crew traversed more than 28 km around the Hadley-Apennine site.", "source_ids": ["lroc-rima-hadley"]}
+          {
+            "id": "c5064-dyk-1",
+            "text": "Apollo 15 was the first mission to use a lunar rover; its crew traversed more than 28 km around the Hadley-Apennine site.",
+            "source_ids": [
+              "lroc-rima-hadley"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 5067,
+      "name": "Rima Hyginus",
+      "sections": {
+        "overview": [
+          {
+            "id": "c5067-ov-1",
+            "text": "Rima Hyginus is a lunar rille with an IAU-listed diameter of approximately 203.96 kilometres.",
+            "source_ids": [
+              "iau-new-5067"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c5067-geo-1",
+            "text": "The rille is a graben, a sunken strip of crust between faults.",
+            "source_ids": [
+              "lroc-new-544"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c5067-his-1",
+            "text": "The IAU approved the name in 1961. The IAU says the rille was named from nearby Hyginus crater.",
+            "source_ids": [
+              "iau-new-5067"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c5067-dyk-1",
+            "text": "Three large boulders left visible trails as they moved down the wall of its eastern branch.",
+            "source_ids": [
+              "lroc-new-544"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 5381,
+      "name": "Schrödinger",
+      "sections": {
+        "overview": [
+          {
+            "id": "c5381-ov-1",
+            "text": "Schrödinger is a lunar crater with an IAU-listed diameter of approximately 316.388 kilometres.",
+            "source_ids": [
+              "iau-new-5381"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c5381-geo-1",
+            "text": "A lobate scarp in the basin records contractional deformation of lunar crust.",
+            "source_ids": [
+              "lroc-new-391"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c5381-his-1",
+            "text": "The IAU approved the name in 1970. The name honours Austrian physicist Erwin Schrödinger.",
+            "source_ids": [
+              "iau-new-5381"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c5381-dyk-1",
+            "text": "The LROC view of this scarp spans about 1.1 kilometres.",
+            "source_ids": [
+              "lroc-new-391"
+            ]
+          }
+        ]
+      },
+      "images": []
+    },
+    {
+      "iau_id": 5450,
+      "name": "Shackleton",
+      "sections": {
+        "overview": [
+          {
+            "id": "c5450-ov-1",
+            "text": "Shackleton is an impact crater about 21 km across at the Moon's south pole.",
+            "source_ids": [
+              "iau-shackleton",
+              "nasa-shackleton"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c5450-geo-1",
+            "text": "Sunlight does not reach its deep interior directly; the cold, permanently shadowed floor is a potential trap for water ice and other volatile materials, whose local abundance is still being investigated.",
+            "source_ids": [
+              "nasa-shackleton"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c5450-his-1",
+            "text": "The IAU approved its name in 1994 in honour of Antarctic explorer Ernest Shackleton.",
+            "source_ids": [
+              "iau-shackleton"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c5450-dyk-1",
+            "text": "The Lunar Reconnaissance Orbiter Camera's first image from lunar orbit, acquired on 30 June 2009, showed part of Shackleton's rim.",
+            "source_ids": [
+              "lroc-shackleton-first"
+            ]
+          },
+          {
+            "id": "c5450-dyk-2",
+            "text": "Three points on Shackleton's rim are collectively sunlit for more than 90% of the lunar year, although no single point has perpetual sunlight.",
+            "source_ids": [
+              "nasa-shackleton",
+              "lroc-shackleton-first"
+            ]
+          }
+        ]
+      },
+      "images": [
+        {
+          "id": "i5450-1",
+          "title": "LROC's first lunar image: Shackleton rim",
+          "mission": "Lunar Reconnaissance Orbiter / LROC",
+          "source_id": "lroc-shackleton-first",
+          "image_url": "https://lroc.im-ldi.com/ckeditor_assets/pictures/65/content_m101013931lr_mos_crop1.png",
+          "acquired_on": "2009-06-30",
+          "date_precision": "day",
+          "credit_line": "NASA/GSFC/Arizona State University",
+          "view_note": "A crop of the first LROC image acquired from lunar orbit; it shows an illuminated portion of the rim beside the shadowed floor."
+        }
+      ]
+    },
+    {
+      "iau_id": 6163,
+      "name": "Tycho",
+      "sections": {
+        "overview": [
+          {
+            "id": "c6163-ov-1",
+            "text": "Tycho is an approximately 85 km wide crater in the southern lunar highlands, conspicuous because of bright rays spreading across much of the near side.",
+            "source_ids": [
+              "iau-tycho",
+              "nasa-tycho"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c6163-geo-1",
+            "text": "Its rays are debris from the impact; space weathering gradually darkens such rays, so their brightness is evidence of Tycho's relative youth.",
+            "source_ids": [
+              "nasa-tycho"
+            ]
+          },
+          {
+            "id": "c6163-geo-2",
+            "text": "The crater floor contains boulders and rock that melted during the impact, flowed, and then solidified.",
+            "source_ids": [
+              "lroc-tycho"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c6163-his-1",
+            "text": "The IAU-approved name honours the Danish astronomer Tycho Brahe and was adopted in 1935.",
+            "source_ids": [
+              "iau-tycho"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c6163-dyk-1",
+            "text": "Material believed to have been thrown from Tycho was sampled at the Apollo 17 landing site, more than 2,000 km away; that link is an interpretation, not a directly traced rock path.",
+            "source_ids": [
+              "lroc-tycho-ejecta",
+              "nasa-tycho"
+            ]
+          }
+        ]
+      },
+      "images": [
+        {
+          "id": "i6163-1",
+          "title": "Sunrise oblique view of Tycho's central peak",
+          "mission": "Lunar Reconnaissance Orbiter / LROC",
+          "source_id": "nasa-tycho-image",
+          "image_url": "https://science.nasa.gov/wp-content/uploads/2024/01/tycho-cpeak-oblique.jpg",
+          "acquired_on": "2011-06-10",
+          "date_precision": "day",
+          "credit_line": "NASA/GSFC/ASU",
+          "view_note": "LRO was slewed west to show the central peak from a low angle."
+        },
+        {
+          "id": "i6163-2",
+          "title": "UV and visible-light composites of Tycho",
+          "mission": "Clementine",
+          "source_id": "nasa-clementine-tycho",
+          "image_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/lunar-science/2023/09/detail_clm_usgs_14.jpg",
+          "acquired_on": "1994-02-28",
+          "date_precision": "day",
+          "credit_line": "NASA",
+          "view_note": "Filtered views reveal differences in surface material. NASA lists this as the historical image date; the composite processing date is not given."
+        }
+      ]
+    },
+    {
+      "iau_id": 6290,
+      "name": "Vallis Alpes",
+      "sections": {
+        "overview": [
+          {
+            "id": "c6290-ov-1",
+            "text": "Vallis Alpes is a lunar valley with an IAU-listed diameter of approximately 155.417 kilometres.",
+            "source_ids": [
+              "iau-new-6290"
+            ]
+          }
+        ],
+        "geology": [
+          {
+            "id": "c6290-geo-1",
+            "text": "Mare basalts flooded the valley floor, which hosts a sinuous rille extending for more than 150 kilometres.",
+            "source_ids": [
+              "lroc-new-55"
+            ]
+          }
+        ],
+        "history": [
+          {
+            "id": "c6290-his-1",
+            "text": "The IAU approved the name in 1961. The Latin name means “Alpine Valley.”",
+            "source_ids": [
+              "iau-new-6290"
+            ]
+          }
+        ],
+        "did_you_know": [
+          {
+            "id": "c6290-dyk-1",
+            "text": "A narrow part of the rille reveals an island, a breached dam and a remnant lava pond.",
+            "source_ids": [
+              "lroc-new-55"
+            ]
+          }
         ]
       },
       "images": []

@@ -89,7 +89,10 @@ def lola_path(ppd, log=print):
         return p
     log(f'downloading the LOLA elevation model, {ppd} px/deg (≈ {size / 1e6:.0f} MB, once)' if not os.path.exists(p)
         else f'LOLA elevation model {ppd} px/deg is damaged: downloading it again')
-    os.makedirs(os.path.dirname(p), exist_ok=True)
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+    except OSError as e:                # a data folder that cannot be made (read-only, or a link that leads nowhere)
+        raise SystemExit(f'cannot make the data folder {os.path.dirname(p)}: {e.strerror or e}') from None
     download(f'{LOLA_URL}/ldem_{ppd}.img', p, lambda f: os.path.getsize(f) == size, timeout=120, log=log,
              sha256=LOLA_SHA256.get(ppd), max_bytes=size)
     return p

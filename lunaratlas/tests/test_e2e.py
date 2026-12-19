@@ -474,5 +474,25 @@ class HarderDisks(unittest.TestCase):
         check_geometry(self, geo, truth, S.DISK['W'], S.DISK['H'], px=0.5)
 
 
+    def test_with_capture_time_and_no_relief_the_albedo_map_alone(self):
+        """A first start offline: the LOLA relief cannot be had. The log said "matching against the albedo map only",
+        and the final fit then asked for the relief again and stopped; it must locate on the albedo map."""
+        from unittest import mock
+        import atlas_closeup
+        from atlas_ephem import ephemeris
+        when = datetime(2026, 9, 23, 21, 38, 6, tzinfo=timezone.utc)
+        e = ephemeris(when)
+        img, truth = S.synthetic_moon(sun=(e['sub_sun_lat'], e['sub_sun_lon']), lat0=e['sub_obs_lat'],
+                                      lon0=e['sub_obs_lon'])
+        lines = []
+        with mock.patch.object(atlas_closeup, 'lola_path', side_effect=SystemExit('could not download the relief')):
+            geo, q = ag.locate(img, log=lambda *a: lines.append(' '.join(map(str, a))), when=when)
+        self.assertIn('matching against the albedo map only', '\n'.join(lines))
+        self.assertNotIn('LOLA relief lit', '\n'.join(lines))
+        self.assertLess(S.angle_diff(geo.north_angle, truth.north_angle), 1.0)
+        self.assertAlmostEqual(geo.radius_px / truth.radius_px, 1.0, delta=0.01)
+        self.assertGreater(q['matches'], 40)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -265,15 +265,16 @@ def fit_landmarks(points, latlons, lat0=None, lon0=None, dist=DIST):
 
 
 # ---------------------------------------------------------------- reference map
-def https_check(url):
+def https_check(url, hosts=None):
     """Raise unless url is https and its host is one this program downloads from. The one place this check is
     made, used both for a request's own URL and for every redirect it is sent to (claude-findings.md C-29: a
     redirect used to be checked for scheme only, so an allowed host redirecting off itself, e.g. to an S3 bucket
-    or a CDN frontier, would have its target fetched and accepted unpinned)."""
+    or a CDN frontier, would have its target fetched and accepted unpinned). hosts: another list of allowed hosts
+    than DOWNLOAD_HOSTS (atlas_knowledge's image previews have their own)."""
     u = urlsplit(url)
     if u.scheme.lower() != 'https':
         raise urllib.error.URLError(f'refusing {u.scheme or "a URL without a scheme"}: only https')
-    if (u.hostname or '').lower() not in DOWNLOAD_HOSTS:
+    if (u.hostname or '').lower() not in (DOWNLOAD_HOSTS if hosts is None else hosts):
         raise urllib.error.URLError(f'refusing {u.hostname}: not a host LunarAtlas downloads from')
 
 
@@ -921,7 +922,7 @@ def locate(path, log=print, when=None):
         srch = max(8, plan.get(diams[0], (0, 24))[1])
         P, L, gs, _, _ = stage(diams[0], g, search=srch)
         n = int(fit_global(P, L, gs)[2].sum()) if len(P) >= 6 else 0
-        o['sun'] = sun_fixed
+        o['sun'] = sun_fixed if have_relief else None      # no relief on disk: the albedo map alone, as the log said
         if have_relief:
             # the same pose against the lit relief: the Sun from the capture time, or from where this pose puts
             # the image's sunlit area (the terminator); a crescent is mostly shadow, which the albedo map lacks
@@ -999,17 +1000,24 @@ def north_up(raw, geo):
     """(the image turned so lunar north is up and east right, never mirrored; its geometry; the map of the old pixel
     positions onto the new ones as (M, b): new = M @ old + b). The canvas grows to hold the turned picture: the corners
     of a turn by other than a right angle are black."""
-    M, _, _ = north_up_matrix(geo)
     h, w = raw.shape[:2]
+    new, (M, b), nw, nh = north_up_turn(geo, w, h)
+    turned = cv2.warpAffine(raw, np.hstack([M, b[:, None]]), (nw, nh), flags=cv2.INTER_LANCZOS4,
+                            borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    return turned, new, (M, b)
+
+
+def north_up_turn(geo, w, h):
+    """north_up() without the pixels: (the turned geometry, (M, b), the turned canvas's width and height) for a w x h
+    picture. The export dialog's size preview plans with it, so it never has to read the photo."""
+    M, _, _ = north_up_matrix(geo)
     corners = np.array([[-0.5, -0.5], [w - 0.5, -0.5], [w - 0.5, h - 0.5], [-0.5, h - 0.5]]) @ M.T
     lo, hi = corners.min(0), corners.max(0)
     b = -0.5 - lo
     nw, nh = int(math.ceil(hi[0] - lo[0] - 1e-6)), int(math.ceil(hi[1] - lo[1] - 1e-6))
-    turned = cv2.warpAffine(raw, np.hstack([M, b[:, None]]), (nw, nh), flags=cv2.INTER_LANCZOS4,
-                            borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     new = Geometry(geo.lat0, geo.lon0, M @ geo.A, M @ geo.t + b, None if geo.coef is None else geo.coef @ M.T,
                    geo.deg, geo.rmax, geo.dist)
-    return turned, new, (M, b)
+    return new, (M, b), nw, nh
 
 
 # ---------------------------------------------------------------- sidecar

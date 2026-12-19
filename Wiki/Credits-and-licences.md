@@ -14,8 +14,12 @@ missions that mapped the Moon and the people who published the results openly.
 
 Landing-site positions are approximate.
 
-All of it is downloaded on first use, each file checked against a known SHA-256 and fetched only from an
-explicit list of allowed hosts. Nothing is bundled into the app and nothing is redistributed.
+The reference maps and the app's current Gazetteer name cache are downloaded on first use, each file checked
+against a known SHA-256 and fetched only from an explicit list of allowed hosts. The packaged app also includes
+a dated feature-knowledge snapshot: IAU facts, original source-linked articles and references to mission images.
+The snapshot files have recorded SHA-256 hashes. Mission photographs and LROC image previews are linked to their
+source records; their image pixels are not bundled with the app. A published image credit is attribution, not a
+verified statement of ownership or permission to republish it.
 
 ## The fonts
 

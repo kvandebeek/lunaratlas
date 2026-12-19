@@ -347,6 +347,34 @@ class Layout(unittest.TestCase):
     def names(self, labels):
         return {self.feats[l['feature']]['name'] for l in labels}
 
+    def test_a_crater_whose_first_places_are_taken_is_named_further_round_its_rim(self):
+        """Below, above, right and left of the rim used to be the only places: a crater between two mare names
+        (Copernicus between Mare Insularum and Sinus Aestuum) found all four taken and went unnamed."""
+        f = dict(next(f for f in self.feats if f['name'] == 'Copernicus'))
+        W, H = S.DISK['W'], S.DISK['H']
+        home = ar.layout([f], self.geo, self.view, self.fonts)[0]
+        self.assertLess(abs(home['x'] - f['x']), 1, 'left alone, the name is centred below the crater')
+        cross = [(f['x'] - 1, 0, f['x'] + 1, H), (0, f['y'] - 1, W, f['y'] + 1)]     # through the crater: all four taken
+        labels = ar.layout([f], self.geo, self.view, self.fonts, reserved=cross)
+        self.assertEqual(len(labels), 1, 'named on a diagonal')
+        L = labels[0]
+        self.assertGreater(abs(L['x'] - f['x']), L['w'] / 2)
+        self.assertGreater(abs(L['y'] - f['y']), L['h'] / 2)
+        self.assertLess(math.hypot(L['x'] - f['x'], L['y'] - f['y']), 0.5 * f['diam'] / 1737.4 * self.geo.radius_px + L['w'] + 3 * L['h'],
+                        'and still at its rim')
+
+    def test_names_without_a_free_place_are_reported(self):
+        f = dict(next(f for f in self.feats if f['name'] == 'Copernicus'))
+        crowded = []
+        W, H = S.DISK['W'], S.DISK['H']
+        self.assertEqual(ar.layout([f], self.geo, self.view, self.fonts, reserved=[(0, 0, W, H)], crowded=crowded), [])
+        self.assertEqual(crowded, ['Copernicus'])
+        crowded = []
+        self.assertEqual(len(ar.layout([f], self.geo, self.view, self.fonts, crowded=crowded)), 1)
+        self.assertEqual(crowded, [], 'a name that was placed is not reported')
+        ar.layout([f], self.geo, self.view, self.fonts, min_px=4000, reserved=[(0, 0, W, H)], crowded=crowded)
+        self.assertEqual(crowded, [], 'nor one too small for a name at this size')
+
     def test_labels_do_not_overlap_and_stay_on_the_disk(self):
         labels = self.place()
         self.assertGreater(len(labels), 30)

@@ -427,6 +427,24 @@ class BrowserJourneys(Journey):
         self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
                          'the load journey must not change the sidecar')
 
+    def test_feature_knowledge_from_the_card_to_the_panel(self):
+        # the full gazetteer: Copernicus, Aldrin (facts only), Abetti (location matches only) and a landing site, as
+        # the CLI viewer serves them; test_knowledge.ViewerPanel runs the same group without the reference data
+        lines = self.drive('knowledge', patience=60)
+        self.assertGreaterEqual(len(lines), 50, '\n'.join(lines))
+        self.assertTrue(any('late answer' in l for l in lines), '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('shapes', []), [],
+                         'reading about features must not change the sidecar')
+
+    def test_fact_cards_on_and_next_to_the_photo(self):
+        # the full gazetteer as the CLI viewer serves it; test_knowledge.ViewerPanel runs the same group without the
+        # reference data, and its cardsload / cardsnewer groups with prepared sidecars
+        lines = self.drive('cards', patience=60)
+        self.assertGreaterEqual(len(lines), 40, '\n'.join(lines))
+        self.assertTrue(any('saved under lunaratlas.edits/2' in l for l in lines), '\n'.join(lines))
+        self.assertEqual(S.sidecar(self.img).get('edits', {}).get('knowledge_cards', []), [],
+                         'the cards journey removes its cards again')
+
     def test_search_offers_a_name_and_nothing_for_one_that_does_not_exist(self):
         lines = self.drive('search')
         self.assertGreaterEqual(len(lines), 3)

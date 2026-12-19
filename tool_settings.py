@@ -57,6 +57,10 @@ SPECS = [
           'viewer\'s starting colours)', choices=LAYER_NAMES),
         S('LUNARATLAS_DRAWINGS', 'bool', True, "the viewer's drawings and measurements in exports"),
         S('LUNARATLAS_INFO', 'bool', True, 'info block (date, optics, scale bar, N/E arrows) in exports'),
+        S('LUNARATLAS_KNOWLEDGE_CARDS', 'bool', True, "the fact cards added in the viewer's knowledge panel, in exports "
+          '(not in SVG or transparent overlays)'),
+        S('LUNARATLAS_CARD_PANEL', 'choice', 'auto', 'where the Next to photo fact cards go: auto (the side that keeps '
+          'more of the photo), below or beside', choices=('auto', 'below', 'beside')),
         S('LUNARATLAS_JPEG_QUALITY', 'int', 92, 'JPEG quality', 0, 100, typical='85–95'),
     ]),
     ('lunaratlas viewer', [

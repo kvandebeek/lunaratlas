@@ -1,8 +1,24 @@
 # Release notes
 
+## 1.2.0 — Copernicus
+
+What it adds:
+
+- **Explore feature** (`K`): a panel beside the photo with a feature's official IAU facts, a researched
+  article where there is one, and mission views, each with its source.
+- **Fact cards**: put a fact or an article entry on the photo, or next to it, with its citation. Exports draw
+  the cards and write a `…_sources.json` with the full source addresses.
+
+**If you also use an older LunarAtlas, read this.** Fact cards are saved with the photo's other edits, in a
+new format (`lunaratlas.edits/2`). Versions released before this one do not know fact cards. Open a photo
+that has cards in one of them and change anything there, and it saves the edits without the cards: they are
+gone from the photo, and no message says so. A version that is already released cannot be changed. This
+version and later ones refuse to save over edits made by a newer LunarAtlas, and say why. Until every
+computer you use has this version, edit a photo with fact cards only in this version.
+
 ## 1.1.1 — Petavius
 
-**The current release.** One addition, for programs that work with LunarAtlas:
+One addition, for programs that work with LunarAtlas:
 
 **The app tells its version** (`--version`). `lunaratlas.py --version`, or the installed app's own
 executable with `--version`, prints `LunarAtlas 1.1.1` and stops, opening nothing. LunarMosaic uses it to

@@ -1,6 +1,5 @@
 """The local server, downloads, temporary files and someone else's sidecar, as an attacker would meet them:
 another site's page in the same browser, DNS rebinding, a local process, a hostile download or a shared sidecar."""
-import http.client
 import io
 import json
 import os
@@ -20,17 +19,7 @@ from atlas_geo import download, https_open, sha256_file, sidecar_path, write_ato
 from atlas_paths import publish, temp_beside
 
 
-def raw(url, method='GET', path='/', headers=None, body=None):
-    """One request with exactly these headers (a browser's, or an attacker's): (status, headers, body)."""
-    u = urlparse(url)
-    c = http.client.HTTPConnection(u.hostname, u.port, timeout=20)
-    hdr = dict({'Host': f'localhost:{u.port}'}, **(headers or {}))
-    c.request(method, path, body, hdr)
-    r = c.getresponse()
-    data = r.read()
-    out = (r.status, {k.lower(): v for k, v in r.getheaders()}, data)
-    c.close()
-    return out
+raw = S.raw_request
 
 
 @S.needs_all

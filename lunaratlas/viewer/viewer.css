@@ -317,3 +317,100 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus)
 .dialog.keys dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 8px 0; font-size: 13.5px; }
 .dialog.keys dt { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .dialog.keys dd { margin: 0; color: var(--text-2); }
+
+/* ---- feature knowledge: the card's indicators, and the side panel (left, beside the tools; the photo stays put) */
+.info .kn { display: flex; flex-wrap: wrap; gap: 5px; margin: -2px 0 10px; min-height: 0; }
+.info .kn:empty { display: none; }
+.kchip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px;
+  border: 1px solid var(--line-strong); color: var(--text-2); white-space: nowrap; }
+.kchip.yes { border-color: var(--accent-line); color: var(--accent); }
+.kpanel { top: 76px; bottom: 72px; left: calc(var(--tb) + 60px); width: min(390px, calc(100vw - 2 * var(--tb) - 70px)); z-index: 4;
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.kphead { position: relative; padding: 14px 44px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.kphead h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-2); }
+.kphead h2 { margin: 3px 0 0; font-size: 20px; font-weight: 500; outline: none; overflow-wrap: anywhere; }
+.kphead h2:focus-visible { box-shadow: var(--focus); border-radius: 4px; }
+.kphead .close { position: absolute; top: 10px; right: 10px; border: 0; background: none; color: var(--text-3); cursor: pointer;
+  width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; }
+.kphead .close:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+.kphead .close:focus-visible { outline: none; box-shadow: var(--focus); }
+.kpstate { flex: none; padding: 0 16px; color: var(--text-2); font-size: 12.5px; }
+.kpstate:not(:empty) { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.kpstate.problem { color: var(--accent); }
+.kpstate .btn { margin-top: 8px; }
+.kpbody { flex: 1 1 auto; overflow-y: auto; padding: 4px 16px 16px; overscroll-behavior: contain; }
+.kpbody section { padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.kpbody section:last-child { border-bottom: 0; }
+.kpbody h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
+.kpbody h4 { margin: 12px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.kpbody .meta, .kpbody .cite, .kpbody .none, .kpbody .explain { color: var(--text-2); font-size: 12px; margin: 0 0 8px; }
+.kpbody .none { font-style: italic; }
+.kpbody .note { font-size: 12px; margin: 6px 0 8px; padding: 7px 9px; border-radius: 7px; background: var(--accent-soft); color: var(--text); }
+.kpbody dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 12.5px; }
+.kpbody dt { color: var(--text-2); }
+.kpbody dd { margin: 0; overflow-wrap: anywhere; }
+.kpbody ul { list-style: none; margin: 0; padding: 0; }
+.kpbody li { margin: 0 0 10px; }
+.kpbody li p { margin: 0 0 3px; overflow-wrap: anywhere; }
+.kpbody a { color: var(--accent); overflow-wrap: anywhere; }
+.kpbody a:hover { color: var(--accent-hover); }
+.kpbody a:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 3px; }
+.kpbody .view { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.kpbody .view b { font-weight: 500; display: block; margin-bottom: 2px; overflow-wrap: anywhere; }
+.kpbody .view .rights { color: var(--accent); font-size: 11.5px; }
+.kpbody .view .kprev { margin: 6px 0 4px; }
+.kpbody .view .kprev img { display: block; max-width: 100%; height: auto; max-height: 260px; border-radius: 6px; background: #000; }
+.kpbody .view .kprev:empty { display: none; }
+.kpbody .view .links { display: flex; flex-direction: column; gap: 2px; font-size: 12px; margin-top: 4px; }
+.kpbody .about dl { font-size: 11.5px; }
+
+/* ---- fact cards: "Add to photo" in the knowledge panel, the card editor, the list in the Layers panel */
+.kpbody dl.kfacts { grid-template-columns: auto 1fr auto; }
+.kpbody .kaddcell { text-align: right; }
+.kpbody .kaddcell .kaddchoice { display: flex; flex-direction: column; align-items: flex-end; margin-top: 3px; }
+.kpbody .kadd { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kpbody .kaddbtn { flex: none; color: var(--accent); font-size: 11.5px; text-decoration: underline; text-underline-offset: 2px; }
+.kpbody .kaddchoice { display: inline-flex; gap: 6px; }
+.kpbody .kadd .kaddchoice[hidden], .cardEd [hidden] { display: none; }
+.kpbody .kaddchoice .btn { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.kpbody li.claim .kadd { margin-top: 2px; }
+.swatch.cardsw { background: rgba(12, 14, 18, 0.82); border: 1px solid var(--accent-line); border-radius: 3px; }
+.cardlist { margin: 0 0 6px 22px; max-height: 240px; overflow-y: auto; font-size: 12px; }
+.cardlist .sub { margin: 6px 0 3px; }
+.cardlist ul, .cardlist ol { margin: 0; padding: 0 0 0 16px; }
+.cardlist ul { list-style: disc; }
+.cardlist li { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
+.cardlist ol > li { display: list-item; }
+.cardlist .kctxt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardlist ol .kctxt { display: inline-block; max-width: calc(100% - 104px); vertical-align: middle; }
+.cardlist .icon { flex: none; background: none; border: 1px solid var(--line-strong); color: var(--text-2); border-radius: 6px;
+  font: inherit; font-size: 11px; padding: 0 5px; min-width: 20px; cursor: pointer; vertical-align: middle; margin-left: 2px; }
+.cardlist .icon:hover:not(:disabled) { color: var(--text); border-color: rgba(255, 255, 255, .26); }
+.cardlist .icon:disabled { opacity: .35; cursor: default; }
+.cardlist .icon:focus-visible { outline: none; box-shadow: var(--focus); }
+.kcstale { color: #ff967d; font-size: 11.5px; }
+.cardlist .kcstale { flex: none; margin: 0 2px; }
+.cardEd { width: 312px; max-height: calc(100vh - 150px); overflow-y: auto; font-size: 12.5px; }
+.cardEd .kcfeat { margin: 0 0 4px; font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
+.cardEd .kctext { margin: 0 0 6px; overflow-wrap: anywhere; }
+.cardEd .cite, .cardEd .meta, .cardEd .hint { color: var(--text-2); font-size: 11.5px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.cardEd a { color: var(--accent); }
+.cardEd .kcstale { margin: 0 0 8px; }
+.cardEd .kclabel { display: block; color: var(--text-2); font-size: 12px; margin: 8px 0 4px; }
+.cardEd .kcrow { display: flex; gap: 10px; margin: 10px 0 6px; }
+.cardEd .kcfield { flex: 1; }
+.cardEd .kcfield span { display: block; color: var(--text-2); font-size: 12px; margin-bottom: 4px; }
+.cardEd select { width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.05); color: var(--text); }
+.cardEd .check { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+.cardEd .foot { display: flex; gap: 8px; margin-top: 12px; }
+.cardEd .grow { flex: 1; }
+.cardEd .linkish { flex: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font-size: inherit; }
+
+/* the export dialog: fact cards */
+#export .checks .xcards, #export .checks .cardpanel { grid-column: 1 / -1; }
+#export .cardpanel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0 0 4px 23px; font-size: 12.5px; color: var(--text-2); }
+#export .cardpanel[hidden] { display: none; }
+#export .cardpanel label { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
+#export .cardwarn { margin: 6px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; }
+#export .cardwarn p { margin: 0 0 3px; overflow-wrap: anywhere; }
+#export .cardwarn[hidden] { display: none; }

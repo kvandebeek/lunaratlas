@@ -1,0 +1,3 @@
+# The knowledge bundle records a SHA-256 of each layer (knowledge_bundle.json): check them out byte for byte,
+# never with CRLF line endings, or the app would take the bundle for a damaged one.
+lunaratlas/knowledge/*.json -text

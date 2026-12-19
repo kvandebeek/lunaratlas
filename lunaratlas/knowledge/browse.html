@@ -19,12 +19,13 @@
         <p class="eyebrow">Field guide</p>
         <h1>Explore the Moon,<br>one feature at a time.</h1>
         <p>The complete IAU naming catalogue, with researched articles and mission views where available.</p>
+        <p id="coverage-count" class="coverage-count">Loading coverage…</p>
       </div>
       <label class="search-label" for="search">Find a feature</label>
       <input id="search" type="search" placeholder="Search names, origins, articles" autocomplete="off">
       <div class="filters">
-        <label><input id="articles-only" type="checkbox"> <span>Researched articles</span></label>
-        <label><input id="has-images" type="checkbox"> <span>Mission images</span></label>
+        <label><input id="articles-only" type="checkbox"> <span id="articles-filter-label">Researched articles</span></label>
+        <label><input id="has-images" type="checkbox"> <span id="images-filter-label">Mission images</span></label>
       </div>
       <div class="list-head"><span id="result-count">Loading…</span><span>IAU ID</span></div>
       <nav id="feature-list" aria-label="Lunar features"></nav>

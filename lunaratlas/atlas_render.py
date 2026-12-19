@@ -4,6 +4,7 @@ import math
 import os
 import re
 import urllib.error
+from collections import namedtuple
 
 import cv2
 import numpy as np
@@ -278,13 +279,15 @@ def view_mapper(view):
 
 def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, lettered=True, landing=True,
            night='hide', light=None, keep_on_disk=True, layers=LAYERS, hidden=(), overrides=None, reserved=(),
-           colours=None):
+           colours=None, crowded=None):
     """Place labels for one output view. view = (x0, y0, scale, w, h), scale a number or (sx, sy): the
     source crop at x0, y0 resized by cv2 to w x h, so output px = (src - x0 + 0.5) * scale - 0.5.
     hidden: feature names not to label. overrides: name -> {dx, dy (source px, from the automatic spot), colour
     ('#rrggbb'), size (factor)} from the viewer's editor; a moved label stays where it was put. reserved: output
     boxes (x0, y0, x1, y1) no automatic label may cover (the user's own texts, the info block). colours: layer ->
     '#rrggbb', the colour of every name in that layer (issue #4); a name's own colour in overrides still wins.
+    crowded: a list that gets the name of every feature inside the view that is large enough for a name but found no
+    free place for it (largest first within its kind), so the export can say so.
     Returns a list of label dicts in output px, drawn in order."""
     x0, y0, scale, W, H = view
     to_out, scale = view_mapper(view)
@@ -359,6 +362,7 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
             size, wt, col, italic, track = np.clip(11 + 2.5 * k, 12, 20), 430, C['relief'], True, 0.02
         if own:
             txt = own
+        size0 = size                                     # before the user's own factor
         size = max(8, int(round(size * font_scale * float(ov.get('size') or 1))))
         if LAYER_OF.get(cls, 'relief') in colours:
             col = hex_rgba(colours[LAYER_OF.get(cls, 'relief')], col[3])
@@ -371,8 +375,24 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
             pts, _ = rim_polygon(geo, f['lat'], f['lon'], f['diam'], 40)
             poly = np.stack(to_out(pts[:, 0], pts[:, 1]), 1)
             l, t, r, b = poly[:, 0].min(), poly[:, 1].min(), poly[:, 0].max(), poly[:, 1].max()
-            g = 4 * font_scale
-            spots = [(X, b + g + th / 2), (X, t - g - th / 2), (r + g + tw / 2, Y), (l - g - tw / 2, Y)]
+
+            def rim_spots(tw, th):
+                """Below, above, right and left of the rim; then the four diagonals, the name's near corner at the rim;
+                then, last, a line further out (viewer.js layout(): the same places). With the first four alone a
+                crater between two mare names (Copernicus, Langrenus) found them all taken and went unnamed."""
+                g = 4 * font_scale
+                qx, qy = 0.71 * (r - l) / 2 + g + tw / 2, 0.71 * (b - t) / 2 + g + th / 2
+                g2 = 1.4 * th
+                return [(X, b + g + th / 2), (X, t - g - th / 2), (r + g + tw / 2, Y), (l - g - tw / 2, Y),
+                        (X + qx, Y + qy), (X - qx, Y + qy), (X + qx, Y - qy), (X - qx, Y - qy),
+                        (X, b + g + g2 + th / 2), (X, t - g - g2 - th / 2), (X + qx, Y + qy + g2), (X - qx, Y + qy + g2),
+                        (X + qx, Y - qy - g2), (X - qx, Y - qy - g2)]
+            spots = rim_spots(tw, th)
+            if float(ov.get('size') or 1) < 1:
+                # a name made smaller: also where it stood at its own size. A smaller name there lies inside the room
+                # the larger one had, so making a name Small can never be what loses it (issue #1)
+                size0 = max(8, int(round(size0 * font_scale)))
+                spots += rim_spots(*_text_size(fonts.get(wt, size0, italic), txt, track))
         elif cls == 'landing':
             g = 7 * font_scale
             spots = [(X + g + tw / 2, Y), (X - g - tw / 2, Y), (X, Y + g + th / 2), (X, Y - g - th / 2)]
@@ -413,6 +433,9 @@ def layout(feats, geo, view, fonts, min_px=24, font_scale=1.0, rims=True, letter
                     lab['leader'] = ((X, Y), (ex, ey))
             out.append(lab)
             break
+        else:
+            if crowded is not None and 0 <= X < W and 0 <= Y < H:
+                crowded.append(f['name'])
     return out
 
 
@@ -887,7 +910,7 @@ def label_anchor(f, geo, fonts, min_px=24, font_scale=1.0, layers=LAYERS, rims=T
     return (labs[0]['x'], labs[0]['y']) if labs else None
 
 
-def transform_edits(edits, M, b, anchors=None):
+def transform_edits(edits, M, b, anchors=None, card_size=None):
     """The viewer's edits for an image that was turned by new = M @ old + b (M a rotation, maybe with a mirror): the
     drawings, and the moved names' offsets. An ellipse or a rectangle is an outline of its own after a turn that is not a
     right angle, so those become closed outlines.
@@ -900,7 +923,11 @@ def transform_edits(edits, M, b, anchors=None):
     position, not just the old anchor's own rotation (bugs-overview BUG-10). With anchors, the absolute point
     (old home + old offset) is transformed as a point, then re-expressed relative to the new home. Without
     anchors (no geo/font context available, e.g. an old caller or a feature anchors could not place), the
-    offset alone is still rotated, as before -- the established legacy behaviour for data from before this."""
+    offset alone is still rotated, as before -- the established legacy behaviour for data from before this.
+
+    Knowledge cards: an On photo card's pointer turns with the picture and the card stays upright. card_size(card) ->
+    (w, h), its size in source px at this export's scale: then the card's centre turns, so it keeps its place beside
+    what it points at; without it, the anchor (its top-left corner) turns."""
     M, b = np.asarray(M, float), np.asarray(b, float)
     P = lambda x, y: [float(v) for v in M @ [x, y] + b]                        # noqa: E731
     out = dict(edits)
@@ -948,6 +975,17 @@ def transform_edits(edits, M, b, anchors=None):
             if v:
                 moved[name] = v
         out['labels'] = moved
+    if 'knowledge_cards' in edits:
+        cards, layout = clean_knowledge_cards(edits.get('knowledge_cards'), edits.get('knowledge_layout'))
+        for c in cards:
+            if c['placement'] != 'photo':
+                continue
+            w, h = card_size(c) if card_size else (0.0, 0.0)
+            cx, cy = P(c['x'] + w / 2, c['y'] + h / 2)
+            c['x'], c['y'] = cx - w / 2, cy - h / 2
+            if 'pointer' in c:
+                c['pointer'] = dict(zip('xy', P(c['pointer']['x'], c['pointer']['y'])))
+        out['knowledge_cards'], out['knowledge_layout'] = cards, layout
     return out
 
 
@@ -983,6 +1021,416 @@ def clean_label_override(v):
     if isinstance(v.get('text'), str) and (text := ' '.join(v['text'].split())[:LABEL_TEXT_MAX]):
         out['text'] = text
     return out or None
+
+
+# ---------------------------------------------------------------- knowledge cards (edits.knowledge_cards)
+# A fact card carries a frozen copy of what it says and of its sources, so the export never needs the knowledge
+# bundle (atlas_knowledge is the viewer server's alone). The reference patterns are atlas_knowledge's, copied here
+# for that reason; tests/test_knowledge.py checks that the two agree.
+MAX_CARDS = 40
+CARD_ID = re.compile(r'kc-[0-9a-z]{6,32}')
+CARD_CLAIM = re.compile(r'c([1-9][0-9]{0,8})-(?:ov|geo|his|dyk)-[1-9][0-9]{0,5}')
+CARD_FACT = re.compile(r'iau:([1-9][0-9]{0,8}):([a-z_]{1,40})')
+CARD_FACT_FIELDS = ('name', 'feature_type', 'latitude_deg', 'longitude_deg_east', 'diameter_km', 'naming_origin',
+                    'approval_status', 'approved_on', 'date_precision')
+CARD_BUNDLE = re.compile(r'[0-9A-Za-z._-]{1,64}')
+CARD_DATE = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
+CARD_LIMITS = dict(text=1000, feature=120, label=60, title=300, publisher=200, url=2048, sources=6)
+CARD_SOURCE_ID = re.compile(r'[a-z0-9][a-z0-9_.-]{0,63}')    # a source's key in the bundle (atlas_knowledge.SOURCE_ID)
+Span = namedtuple('Span', 'least most default')
+CARD_WIDTH, CARD_SIZE = Span(120.0, 800.0, 280.0), Span(8.0, 36.0, 13.0)    # output px at font scale 1
+CARD_COORD = 1e7                                 # an anchor or pointer further than this from the photo is damage
+CARD_STYLES, CARD_PLACEMENTS = ('dark', 'light'), ('photo', 'next')
+_CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f  ]')
+
+
+def card_ref(ref):
+    """('claim' | 'fact', IAU ID) for a card's reference, or None: a claim ID names its feature (c1296-geo-2), an
+    official fact is IAU ID plus Gazetteer field (iau:1296:diameter_km)."""
+    if not isinstance(ref, str):
+        return None
+    if m := CARD_CLAIM.fullmatch(ref):
+        return 'claim', int(m[1])
+    if (m := CARD_FACT.fullmatch(ref)) and m[2] in CARD_FACT_FIELDS:
+        return 'fact', int(m[1])
+    return None
+
+
+def _card_text(v, limit):
+    """One line of text with no control characters, or None when it is missing, empty or longer than limit. Too long
+    is refused rather than cut: a cut claim would no longer be what its source supports."""
+    if not isinstance(v, str):
+        return None
+    t = ' '.join(_CONTROL.sub(' ', v).split())
+    return t if t and len(t) <= limit else None
+
+
+URL_FORBIDDEN = ' "<>\\`'                       # with control characters: the one rule for the bundle's links and the cards'
+
+
+def card_url(u):
+    """An https address with a host and no user name, spaces, double quotes, angle brackets, backslashes, backticks or
+    control characters, or None. atlas_knowledge._https applies the same rule to the bundle's own links (a test checks
+    that they agree), so a source the panel shows can always be put on a card."""
+    from urllib.parse import urlsplit
+    if not isinstance(u, str) or len(u) > CARD_LIMITS['url'] or any(c in u for c in URL_FORBIDDEN) or _CONTROL.search(u):
+        return None
+    try:
+        p = urlsplit(u)
+        p.port                                   # noqa: B018 -- raises ValueError for a port that is not a number
+    except ValueError:
+        return None
+    return u if p.scheme == 'https' and p.hostname and '@' not in p.netloc else None
+
+
+def _card_source(s):
+    if not isinstance(s, dict):
+        return None
+    title, url = _card_text(s.get('title'), CARD_LIMITS['title']), card_url(s.get('url'))
+    if title is None or url is None:
+        return None
+    out = dict(title=title, url=url)
+    if s.get('id') is not None:                  # a claim's source: its key in the knowledge bundle, kept with the card
+        if not isinstance(s['id'], str) or not CARD_SOURCE_ID.fullmatch(s['id']):
+            return None
+        out['id'] = s['id']
+    if s.get('publisher') is not None:           # a curated image's source has none; a claim's and a fact's have
+        if (pub := _card_text(s.get('publisher'), CARD_LIMITS['publisher'])) is None:
+            return None
+        out['publisher'] = pub
+    return out
+
+
+def _clamp(v, span):
+    v = _num(v)
+    return span.default if v is None else min(span.most, max(span.least, v))
+
+
+def clean_card(c):
+    """One knowledge card with only the fields the viewer and the export know, correctly typed, or None when it is
+    not a card that can be shown with its sources (a bad ID or reference, text or a source missing or too long, an
+    insecure link, an in-photo card without a finite anchor)."""
+    if not isinstance(c, dict) or not isinstance(c.get('id'), str) or not CARD_ID.fullmatch(c['id']):
+        return None
+    ref = card_ref(c.get('ref'))
+    iau = c.get('iau_id')
+    if ref is None or isinstance(iau, bool) or not isinstance(iau, int) or iau != ref[1]:
+        return None
+    out = dict(id=c['id'], iau_id=iau, ref=c['ref'])
+    for k in ('feature', 'label', 'text'):
+        out[k] = _card_text(c.get(k), CARD_LIMITS[k])
+        if out[k] is None:
+            return None
+    srcs = c.get('sources')
+    if not isinstance(srcs, list) or not 1 <= len(srcs) <= CARD_LIMITS['sources']:
+        return None
+    out['sources'] = [_card_source(s) for s in srcs]
+    if None in out['sources']:
+        return None
+    if not isinstance(c.get('bundle'), str) or not CARD_BUNDLE.fullmatch(c['bundle']):
+        return None
+    out['bundle'] = c['bundle']
+    if ref[0] == 'claim' and isinstance(c.get('reviewed'), str) and CARD_DATE.fullmatch(c['reviewed']):
+        out['reviewed'] = c['reviewed']          # when the article the claim is from was last reviewed
+    if ref[0] == 'fact':                         # the snapshot's own value, to tell later whether it still holds
+        v = c.get('value')
+        if isinstance(v, str):
+            v = _card_text(v, CARD_LIMITS['text']) if v.strip() else ''
+        elif (v := _num(v)) is None:
+            return None
+        if v is None:
+            return None
+        out['value'] = v
+        if isinstance(c.get('snapshot'), str) and CARD_DATE.fullmatch(c['snapshot']):
+            out['snapshot'] = c['snapshot']
+    chk = c.get('checked')                       # the viewer's last check against the bundle: the export prints it
+    if isinstance(chk, dict) and isinstance(chk.get('current'), bool) and isinstance(chk.get('bundle'), str) \
+            and CARD_BUNDLE.fullmatch(chk['bundle']):
+        out['checked'] = dict(bundle=chk['bundle'], current=chk['current'])
+    out['style'] = c['style'] if c.get('style') in CARD_STYLES else CARD_STYLES[0]
+    out['placement'] = c['placement'] if c.get('placement') in CARD_PLACEMENTS else 'next'
+    out['size'] = _clamp(c.get('size'), CARD_SIZE)
+    if out['placement'] == 'photo':
+        x, y = _num(c.get('x')), _num(c.get('y'))
+        if x is None or y is None or abs(x) > CARD_COORD or abs(y) > CARD_COORD:
+            return None
+        out.update(x=x, y=y, w=_clamp(c.get('w'), CARD_WIDTH))
+        if (p := _point(c.get('pointer'))) and abs(p['x']) <= CARD_COORD and abs(p['y']) <= CARD_COORD:
+            out['pointer'] = p
+    return out
+
+
+def clean_knowledge_cards(cards, layout=None):
+    """(cards, layout): at most MAX_CARDS valid cards, each ID once, and the Next to photo order (layout.next_order)
+    holding every Next to photo card exactly once -- in the order given, then any it left out, in card order."""
+    out, seen = [], set()
+    for c in map(clean_card, cards if isinstance(cards, list) else []):
+        if c is None or c['id'] in seen:
+            continue
+        if len(out) >= MAX_CARDS:
+            break
+        seen.add(c['id'])
+        out.append(c)
+    nxt = [c['id'] for c in out if c['placement'] == 'next']
+    given = layout.get('next_order') if isinstance(layout, dict) else None
+    order = []
+    for i in given if isinstance(given, list) else []:
+        if isinstance(i, str) and i in nxt and i not in order:
+            order.append(i)
+    order += [i for i in nxt if i not in order]
+    return out, dict(next_order=order)
+
+
+# ---------------------------------------------------------------- knowledge cards in an export
+# The same card as the viewer's editor draws (viewer.js cardLayout / drawCard): a heading (feature · label), the
+# frozen text, one citation per source (publisher, "title", site), and "No longer current…" when the viewer's last
+# check found it so. Lengths are in output px; a card's width and text size are times the font scale, as the names are.
+CARD_PAD, CARD_HEAD, CARD_CITE, CARD_LH, CARD_GAP = 0.75, 0.8, 0.74, 1.3, 0.5     # viewer.js CARD
+CARD_STALE = 'No longer current in the knowledge database'
+CARD_TONES = {                                          # viewer.js TONES
+    'dark': dict(bg=(12, 14, 18, 209), edge=(255, 255, 255, 56), head=(245, 167, 66, 255), text=(242, 240, 234, 255),
+                 cite=(183, 191, 216, 255), stale=(255, 150, 125, 255), ptr=(245, 167, 66, 255)),
+    'light': dict(bg=(250, 248, 240, 235), edge=(0, 0, 0, 64), head=(138, 75, 0, 255), text=(22, 24, 29, 255),
+                  cite=(74, 79, 92, 255), stale=(179, 38, 30, 255), ptr=(245, 167, 66, 255))}
+PANEL_RGB = (24, 27, 34)                                # the panel beside or below the photo
+PANEL_MARGIN, PANEL_GAP = 16.0, 12.0                    # output px at font scale 1
+CARD_PANELS = ('auto', 'below', 'beside')
+
+
+def draws_cards(fmt, overlay=False):
+    """Whether an export of this format draws the fact cards: not an SVG or a transparent overlay (this version)."""
+    return fmt != 'svg' and not overlay
+MAX_OUTPUT_PIXELS = 1 << 30                             # a photo with its panel larger than this is refused, not allocated
+_MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+
+
+def card_date(s):
+    """'2026-11-28' -> '28 Nov 2026' (viewer.js knDate with day precision)."""
+    m = re.fullmatch(r'(\d{4})-(\d{2})-(\d{2})', s) if isinstance(s, str) else None
+    return f'{int(m[3])} {_MONTHS[int(m[2]) - 1]} {m[1]}' if m and 1 <= int(m[2]) <= 12 else str(s)
+
+
+def card_cite(src, card):
+    """One source as the card prints it: publisher, “title”, the snapshot date for an official fact, the site."""
+    from urllib.parse import urlsplit
+    host = (urlsplit(src['url']).hostname or '').removeprefix('www.')
+    when = f", snapshot of {card_date(card['snapshot'])}" if card.get('snapshot') else ''
+    return f"{src['publisher'] + ', ' if src.get('publisher') else ''}“{src['title']}”{when} · {host}"
+
+
+def card_stale(card):
+    """Whether the viewer's last check found this card no longer current (the export cannot ask the bundle itself)."""
+    return isinstance(card.get('checked'), dict) and card['checked'].get('current') is False
+
+
+def _wrap(text, font, width):
+    """Lines no wider than width, broken between words; a word wider than that between characters (viewer.js wrapText)."""
+    out, line = [], ''
+    fits = lambda t: font.getlength(t) <= width                                       # noqa: E731
+    for word in str(text).split():
+        if line and fits(line + ' ' + word):
+            line += ' ' + word
+            continue
+        if line:
+            out.append(line)
+        line = ''
+        for ch in word:
+            if line and not fits(line + ch):
+                out.append(line)
+                line = ''
+            line += ch
+    if line:
+        out.append(line)
+    return out
+
+
+def panel_card_width(card):
+    """A Next to photo card's width (output px at font scale 1): the editor's default, wider for larger text."""
+    return CARD_WIDTH.default * card.get('size', CARD_SIZE.default) / CARD_SIZE.default
+
+
+def card_layout(card, fonts, font_scale=1.0):
+    """What a card takes, in output px: dict(W, H, pad, size, groups=[dict(lines, px, weight, italic, tone)])."""
+    k = font_scale
+    size = card.get('size', CARD_SIZE.default) * k
+    W = (card.get('w', CARD_WIDTH.default) if card.get('placement') == 'photo' else panel_card_width(card)) * k
+    pad = CARD_PAD * size
+    inner = max(1.0, W - 2 * pad)
+    groups = []
+
+    def add(lines, px, weight, italic, tone):
+        groups.append(dict(lines=lines, px=px, weight=weight, italic=italic, tone=tone))
+    head, body, cite = (max(6, int(round(size * f))) for f in (CARD_HEAD, 1.0, CARD_CITE))
+    add(_wrap(f"{card['feature']} · {card['label']}", fonts.get(620, head), inner), head, 620, False, 'head')
+    add(_wrap(card['text'], fonts.get(450, body), inner), body, 450, False, 'text')
+    add([ln for s in card['sources'] for ln in _wrap(card_cite(s, card), fonts.get(450, cite, True), inner)], cite, 450, True, 'cite')
+    if card_stale(card):
+        add(_wrap(CARD_STALE, fonts.get(600, cite), inner), cite, 600, False, 'stale')
+    H = pad + sum((CARD_GAP * size if i else 0) + len(g['lines']) * g['px'] * CARD_LH for i, g in enumerate(groups)) + pad
+    return dict(W=int(math.ceil(W)), H=int(math.ceil(H)), pad=pad, size=size, groups=groups)
+
+
+def card_image(card, L, fonts):
+    """The card alone, as a PIL RGBA image of L's size."""
+    T = CARD_TONES.get(card.get('style'), CARD_TONES['dark'])
+    img = Image.new('RGBA', (L['W'], L['H']), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, L['W'] - 1, L['H'] - 1], radius=max(1, int(round(4 * L['size'] / CARD_SIZE.default))),
+                        fill=T['bg'], outline=T['edge'], width=1)
+    y = L['pad']
+    for i, g in enumerate(L['groups']):
+        if i:
+            y += CARD_GAP * L['size']
+        font = fonts.get(g['weight'], g['px'], g['italic'])
+        for line in g['lines']:
+            d.text((L['pad'], y + g['px'] * 0.95), line, font=font, fill=T[g['tone']], anchor='ls')
+            y += g['px'] * CARD_LH
+    return img
+
+
+def _composite(out_img, layer, x, y, white=None):
+    """Lay a PIL RGBA layer over out_img (H x W x 3 BGR, uint8 or uint16) with its top-left at (x, y), clipped."""
+    H, W = out_img.shape[:2]
+    x, y = int(round(x)), int(round(y))
+    lw, lh = layer.size
+    xa, ya, xb, yb = max(0, x), max(0, y), min(W, x + lw), min(H, y + lh)
+    if xb <= xa or yb <= ya:
+        return
+    maxv = 65535.0 if out_img.dtype == np.uint16 else 255.0
+    la = np.asarray(layer, np.float32)[ya - y:yb - y, xa - x:xb - x]
+    a = la[..., 3:4] / 255.0
+    col = la[..., 2::-1] / 255.0 * (white or maxv)
+    base = out_img[ya:yb, xa:xb].astype(np.float32)
+    out_img[ya:yb, xa:xb] = np.clip(base * (1 - a) + col * a, 0, maxv).astype(out_img.dtype)
+
+
+def draw_card(out_img, card, L, x, y, fonts, font_scale=1.0, pointer=None):
+    """A fact card with its top-left at output (x, y): in the panel, or on the photo, there with its pointer to the
+    output point pointer (or none)."""
+    T = CARD_TONES.get(card.get('style'), CARD_TONES['dark'])
+    k = font_scale
+    if pointer is not None:
+        bx = (x, y, x + L['W'], y + L['H'])
+        px, py = pointer
+        if not (bx[0] <= px <= bx[2] and bx[1] <= py <= bx[3]):
+            ex, ey = min(max(px, bx[0]), bx[2]), min(max(py, bx[1]), bx[3])         # the nearest point of its edge
+            m = int(math.ceil(4 * k)) + 2
+            ox, oy = int(math.floor(min(ex, px))) - m, int(math.floor(min(ey, py))) - m
+            lay = Image.new('RGBA', (int(math.ceil(abs(px - ex))) + 2 * m + 2, int(math.ceil(abs(py - ey))) + 2 * m + 2), (0, 0, 0, 0))
+            d = ImageDraw.Draw(lay)
+            seg = [(ex - ox, ey - oy), (px - ox, py - oy)]
+            d.line(seg, fill=(0, 0, 0, 115), width=max(1, int(round(3 * k))))
+            d.line(seg, fill=T['ptr'], width=max(1, int(round(1.4 * k))))
+            r = 2.6 * k
+            d.ellipse((px - ox - r, py - oy - r, px - ox + r, py - oy + r), fill=T['ptr'])
+            _composite(out_img, lay, ox, oy)
+    _composite(out_img, card_image(card, L, fonts), x, y)
+
+
+# ---- Next to photo: a band below the photo, or a column beside it
+def _band(layouts, n, width, k):
+    """Below: the cards in reading order, in n columns of equal width, across at least width. (w, h, spots)."""
+    m, g = PANEL_MARGIN * k, PANEL_GAP * k
+    cw = max(L['W'] for L in layouts)
+    spots, y = [], m
+    for r in range(0, len(layouts), n):
+        row = layouts[r:r + n]
+        spots += [(m + i * (cw + g), y) for i in range(len(row))]
+        y += max(L['H'] for L in row) + g
+    return int(math.ceil(max(width, n * cw + (n - 1) * g + 2 * m))), _band_height(layouts, n, k), spots
+
+
+def _band_height(layouts, n, k):
+    m, g = PANEL_MARGIN * k, PANEL_GAP * k
+    rows = [layouts[r:r + n] for r in range(0, len(layouts), n)]
+    return int(math.ceil(2 * m + sum(max(L['H'] for L in row) for row in rows) + g * (len(rows) - 1)))
+
+
+def _column(layouts, k):
+    """Beside: the cards one under the other. (w, h, spots)."""
+    m, g = PANEL_MARGIN * k, PANEL_GAP * k
+    spots, y = [], m
+    for L in layouts:
+        spots.append((m, y))
+        y += L['H'] + g
+    return int(math.ceil(max(L['W'] for L in layouts) + 2 * m)), int(math.ceil(y - g + m)), spots
+
+
+def plan_panel(layouts, sw, sh, scale=1.0, max_size=None, mode='auto', font_scale=1.0):
+    """How a sw x sh source view and its Next to photo cards (their card_layout()s) make one output. scale: at most
+    this (1:1, 1:2); max_size: the longest side of the WHOLE output, panel included, so the photo is scaled down only as
+    far as the panel needs. mode: auto (the layout that keeps more photo pixels; on a tie beside for a portrait or square
+    view, else below), below, or beside (below, with a note, when the cards are taller than the photo).
+    Returns dict(scale, ow, oh, W, H, side ('below' | 'beside' | None), panel=(x, y, w, h), spots=[(x, y)] in output
+    px, note, kept: the share of the photo's resolution the panel leaves). ValueError when nothing fits."""
+    k = font_scale
+    limit = float(max_size) if max_size else math.inf
+    s0 = min(scale, limit / max(sw, sh))
+    plain = dict(scale=s0, ow=max(1, round(sw * s0)), oh=max(1, round(sh * s0)))
+    if not layouts:
+        return dict(plain, W=plain['ow'], H=plain['oh'], side=None, panel=None, spots=[], note='', kept=1.0)
+
+    def sized(s):
+        return max(1, round(sw * s)), max(1, round(sh * s))
+
+    def fitting(s):
+        """(s, the photo's output size at s), then a hair smaller each time: rounding can push a side a pixel over."""
+        for _ in range(8):
+            yield s, *sized(s)
+            s *= 1 - 1e-4 - (1.0 / max(sw, sh))
+
+    def below():
+        best = None                                    # (scale, -band height, columns): the most photo, then the lowest band
+        for n in range(1, len(layouts) + 1):          # n columns need the photo at least that wide (one: any width)
+            B = _band_height(layouts, n, k)
+            need = n * max(L['W'] for L in layouts) + (n - 1) * PANEL_GAP * k + 2 * PANEL_MARGIN * k
+            s = min(s0, (limit - B) / sh)
+            if n > 1 and sw * s < need:
+                continue
+            if need > limit or s <= 0:
+                continue
+            best = max(best or (0, 0, 0), (s, -B, n))
+        if not best:
+            return None
+        for s, ow, oh in fitting(best[0]):
+            W, H, spots = _band(layouts, best[2], ow, k)   # the columns planned: more of them can be a taller band
+            if max(W, oh + H) <= limit:
+                return dict(scale=s, ow=ow, oh=oh, W=W, H=oh + H, side='below', panel=(0, oh, W, H),
+                            spots=[(x, oh + y) for x, y in spots])
+        return None
+
+    def beside():
+        cw, ch, spots = _column(layouts, k)
+        s = min(s0, (limit - cw) / sw)
+        if s <= 0:
+            return None
+        for s, ow, oh in fitting(s):
+            if ch > oh:
+                return None                            # the cards are taller than the photo
+            if max(ow + cw, oh) <= limit:
+                return dict(scale=s, ow=ow, oh=oh, W=ow + cw, H=oh, side='beside', panel=(ow, 0, cw, oh),
+                            spots=[(ow + x, y) for x, y in spots])
+        return None
+
+    band, column = below(), beside()
+    note = ''
+    if mode == 'below':
+        pick = band
+    elif mode == 'beside':
+        pick = column or band
+        if column is None and band is not None:
+            note = 'the cards are taller than the photo, so they go below it'
+    elif band and column:
+        kept_band, kept_column = band['ow'] * band['oh'], column['ow'] * column['oh']
+        pick = column if kept_column > kept_band or (kept_column == kept_band and sh >= sw) else band
+    else:
+        pick = band or column
+    if pick is None:
+        raise ValueError(f'the fact cards need more room than {int(limit)} px allow: choose a larger longest side, '
+                         'smaller card text, or fewer cards next to the photo')
+    pick['note'] = note
+    pick['kept'] = min(1.0, pick['scale'] / s0) ** 2 if s0 > 0 else 1.0
+    return pick
 
 
 def shapes_overlay(shapes, geo, view, fonts_for, font_scale=1.0, sun=None):

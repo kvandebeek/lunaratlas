@@ -170,6 +170,7 @@ class Launcher(Own, unittest.TestCase):
         code, r = self.call('POST', '/app/locate', dict(path=img, setup='t9/native/c1/1'))
         self.assertEqual(code, 400)
         self.assertIn('setup', r['error'])
+        self.assertIsNone(self.call('GET', '/app/status')[1]['path'], 'a refused request leaves the current photo as it is')
 
     def test_a_close_up_with_no_equipment_known_stops_and_asks(self):
         import cv2
