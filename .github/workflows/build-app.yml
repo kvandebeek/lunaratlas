@@ -92,7 +92,9 @@ jobs:
           export LUNARATLAS_TOKEN=smoke-test-token           # the launcher wants its token on every request
           "$EXE_DIR/lunaratlas-cli" app --no-open --port 8799 --folder "$RUNNER_TEMP/work" &
           for i in $(seq 1 60); do curl -sf -H "X-LA-Token: $LUNARATLAS_TOKEN" http://localhost:8799/app/ping && break; sleep 1; done
-          curl -sf -H "X-LA-Token: $LUNARATLAS_TOKEN" http://localhost:8799/app | grep -q 'LunarAtlas'
+          # Read the full response before matching. grep -q can close the pipe early and make curl fail with 23.
+          curl -fsS -H "X-LA-Token: $LUNARATLAS_TOKEN" http://localhost:8799/app -o "$RUNNER_TEMP/atlas-smoke.html"
+          grep -q 'LunarAtlas' "$RUNNER_TEMP/atlas-smoke.html"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8799/app)" = 403        # no token, no answer
           for page in app.html index.html; do
             for asset in $(grep -oE '(src|href)="/[^"]+"' "lunaratlas/viewer/$page" | sed -E 's/.*"(\/[^"]+)"/\1/'); do
