@@ -3,6 +3,13 @@
 What LunarAtlas does not do, and where it is known to fall short. Everything here is measured, not
 guessed.
 
+## Large mosaics
+
+Use classic TIFF for 16-bit images. BigTIFF is unsupported. Keep each side at or below 32,766 pixels
+and the image at or below 400 megapixels. A smaller image may still need several gigabytes of memory
+and temporary disk space. If the image exceeds a limit, export a smaller copy or crop in LunarMosaic
+and keep your full-resolution original.
+
 ## It refuses rather than guesses
 
 This is the design decision everything else follows from. Across a batch of 590+ test files there were

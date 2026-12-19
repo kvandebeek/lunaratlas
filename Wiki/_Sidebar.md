@@ -24,5 +24,5 @@
 - [Credits and licences](Credits-and-licences)
 
 ---
-[Download](https://github.com/kvandebeek/lunaratlas/releases) ·
+[Download](https://github.com/kvandebeek/lunaratlas/releases/latest) ·
 [Issues](https://github.com/kvandebeek/lunaratlas/issues)

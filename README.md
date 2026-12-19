@@ -54,7 +54,9 @@ No terminal needed. Get the app, start it, drop a photo of the Moon on its windo
 | `.dmg` | installer `.exe` | `.tar.gz` |
 | Apple silicon &amp; Intel | per user, no admin rights | with an optional menu entry |
 
-### [⬇ Releases](https://github.com/kvandebeek/lunaratlas/releases)
+### [Download the latest LunarAtlas release](https://github.com/kvandebeek/lunaratlas/releases/latest)
+
+[Installation guide](https://github.com/kvandebeek/lunaratlas/wiki/Installing) · [All releases](https://github.com/kvandebeek/lunaratlas/releases)
 
 </div>
 
@@ -178,8 +180,9 @@ albedo mosaic (NASA/GSFC/Arizona State University), mare outlines from the **LRO
 where the Sun actually was that night — which is why it works at any phase.
 [Full credits](https://github.com/kvandebeek/lunaratlas/wiki/Credits-and-licences).
 
-[LunarMosaic](https://github.com/kvandebeek/lunarmosaic) builds the gigapixel mosaics this annotates. It
-depends on this repository; this one depends on nothing.
+[LunarMosaic](https://github.com/kvandebeek/lunarmosaic) can send a finished 16-bit TIFF to LunarAtlas from a compatible build.
+You can also open a TIFF directly. Use classic TIFF up to 400 megapixels, with each side at most
+32,766 pixels. For a larger mosaic, export a smaller copy or a crop.
 
 ## Licence
 
