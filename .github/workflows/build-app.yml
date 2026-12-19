@@ -6,6 +6,16 @@ name: Build app
 
 on:
   workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 'Existing release tag to rebuild without publishing (otherwise the selected ref)'
+        type: string
+        required: false
+      platform:
+        description: 'Build all installers or just one platform'
+        type: choice
+        options: [all, windows-2022, macos-15, macos-15-intel, ubuntu-22.04]
+        default: all
   push:
     tags: ['v*']
 
@@ -17,17 +27,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15, exe: 'dist/LunarAtlas.app/Contents/MacOS' }        # Apple silicon
-          - { os: macos-15-intel, exe: 'dist/LunarAtlas.app/Contents/MacOS' }        # Intel
-          - { os: windows-latest, exe: 'dist/LunarAtlas' }
-          - { os: ubuntu-22.04, exe: 'dist/LunarAtlas' }                        # older glibc: runs on more distros
+        # The pinned OpenCV backend needs VS 2022. windows-latest now has VS 2026.
+        os: ${{ fromJSON((inputs.platform && inputs.platform != 'all' && format('["{0}"]', inputs.platform)) || '["macos-15","macos-15-intel","windows-2022","ubuntu-22.04"]') }}
+    env:
+      EXE_DIR: ${{ startsWith(matrix.os, 'macos-') && 'dist/LunarAtlas.app/Contents/MacOS' || 'dist/LunarAtlas' }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.source_tag && format('refs/tags/{0}', inputs.source_tag) || github.sha }}
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7
         with:
           python-version: '3.14'
@@ -41,9 +52,19 @@ jobs:
         if: runner.os == 'Windows'
         run: command -v iscc || test -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup -y --no-progress
       - name: Version
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
         # the tag's number (v1.0.0-Langrenus: 1.0.0), else 0.0.0: macOS and Windows want numbers
         run: |
-          v=0.0.0; [[ "$GITHUB_REF" == refs/tags/v* ]] && v="${GITHUB_REF_NAME#v}" && v="${v%%-*}"
+          v=0.0.0
+          if [[ -n "$SOURCE_TAG" ]]; then
+            [[ "$SOURCE_TAG" == v* ]] || exit 1
+            v="${SOURCE_TAG#v}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+          fi
+          v="${v%%-*}"
+          git rev-parse HEAD
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $GITHUB_REF_NAME: expected v1.2.3 or v1.2.3-Crater"; exit 1; }
           echo "LUNARATLAS_VERSION=$v" >> "$GITHUB_ENV"
       - name: Build
@@ -53,13 +74,13 @@ jobs:
         # references (no browser, a scratch work folder): this is what would have caught the app shipping without
         # boot.js/app.js, and the CLI not knowing about `batch`
         run: |
-          "${{ matrix.exe }}/lunaratlas-cli" --help
-          python packaging/check_receiver.py "${{ matrix.exe }}/lunaratlas-cli" "$LUNARATLAS_VERSION"
+          "$EXE_DIR/lunaratlas-cli" --help
+          python packaging/check_receiver.py "$EXE_DIR/lunaratlas-cli" "$LUNARATLAS_VERSION"
           for c in locate export info find view app batch receive; do
-            "${{ matrix.exe }}/lunaratlas-cli" "$c" --help > /dev/null
+            "$EXE_DIR/lunaratlas-cli" "$c" --help > /dev/null
           done
           export LUNARATLAS_TOKEN=smoke-test-token           # the launcher wants its token on every request
-          "${{ matrix.exe }}/lunaratlas-cli" app --no-open --port 8799 --folder "$RUNNER_TEMP/work" &
+          "$EXE_DIR/lunaratlas-cli" app --no-open --port 8799 --folder "$RUNNER_TEMP/work" &
           for i in $(seq 1 60); do curl -sf -H "X-LA-Token: $LUNARATLAS_TOKEN" http://localhost:8799/app/ping && break; sleep 1; done
           curl -sf -H "X-LA-Token: $LUNARATLAS_TOKEN" http://localhost:8799/app | grep -q 'LunarAtlas'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8799/app)" = 403        # no token, no answer
@@ -69,7 +90,7 @@ jobs:
               [ "$code" = 200 ] || { echo "::error::$page references $asset, which the packaged app answers $code for"; exit 1; }
             done
           done
-          python packaging/check_receiver.py "${{ matrix.exe }}/lunaratlas-cli" "$LUNARATLAS_VERSION" --running
+          python packaging/check_receiver.py "$EXE_DIR/lunaratlas-cli" "$LUNARATLAS_VERSION" --running
           curl -sf -X POST -H "X-LA-Token: $LUNARATLAS_TOKEN" -H 'Content-Type: application/json' -d '{}' http://localhost:8799/app/quit
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
@@ -82,7 +103,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
