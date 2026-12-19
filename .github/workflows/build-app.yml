@@ -68,7 +68,17 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $GITHUB_REF_NAME: expected v1.2.3 or v1.2.3-Crater"; exit 1; }
           echo "LUNARATLAS_VERSION=$v" >> "$GITHUB_ENV"
       - name: Build
-        run: python packaging/build.py --version "$LUNARATLAS_VERSION"
+        run: |
+          set -o pipefail
+          # A transient disk lock can interrupt hdiutil after the .app has already been sealed.
+          for attempt in 1 2 3; do
+            if python packaging/build.py --version "$LUNARATLAS_VERSION" 2>&1 | tee "$RUNNER_TEMP/package.log"; then
+              break
+            fi
+            [[ "$RUNNER_OS" == macOS && "$attempt" -lt 3 ]] || exit 1
+            grep -q 'hdiutil: create failed - Resource busy' "$RUNNER_TEMP/package.log" || exit 1
+            sleep "$((attempt * 15))"
+          done
       - name: Smoke test
         # the console twin answers every sub-command, and the launcher serves its page and every script/style it
         # references (no browser, a scratch work folder): this is what would have caught the app shipping without
