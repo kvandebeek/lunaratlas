@@ -3,7 +3,9 @@
 LunarAtlas puts the official (IAU) names of craters, seas and mountains on **your own** photo of the
 Moon. Think of LROC QuickMap, but with your picture instead of a spacecraft mosaic.
 
-![The viewer with a full disk named](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/viewer.jpg)
+![See the card on the full lunar disk](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/1.2.1-04-full-moon.jpg)
+
+[See all six screenshots](Screenshots) · [Download the latest release](https://github.com/kvandebeek/lunaratlas/releases/latest)
 
 You drop in a photo. LunarAtlas works out, by itself, where on the Moon it points, which way round it
 is, whether it is mirrored, and how the Moon was tilted that night. Then it names what it sees, and you

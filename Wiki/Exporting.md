@@ -6,6 +6,8 @@ The rule LunarAtlas never breaks: your picture is never enlarged. 1:1 or smaller
 
 Press **Export** in the viewer's status bar.
 
+![Preview the north-up TIFF with two cards](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/1.2.1-05-export.png)
+
 ![The export dialog](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/export-dialog.png)
 
 The preview on the right is the real thing, in miniature, and follows every choice you make: the region, the
@@ -83,11 +85,11 @@ largest first), so you can search your library for *Copernicus*. It also records
 picture's centre is, its scale in km per pixel, and which way lunar north points. In a TIFF the description is
 in the ordinary ImageDescription field too. Your observing site is never written into it.
 
-With fact cards, the XMP block lists each card's text and the full address of every source, and a companion
-file beside the export, named after it with `_sources.json` added (`NAME_atlas.jpg_sources.json`), gives the same,
-card by card: the feature, the reference, the frozen text, the sources, and the knowledge snapshot it came from. Each
-format you export keeps its own. Your photo's own capture time is kept apart
-from the sources' dates.
+For fact cards, keep the companion file ending in `_sources.json` beside the exported photo.
+It records the text, reference, sources and knowledge snapshot for each card. XMP normally includes
+the cards and their source addresses too. Large citation sets can exceed the space in a JPEG, so
+the JPEG then points to the companion file. Each export format keeps its own references.
+The photo capture time is separate from the source dates.
 
 ## What comes out
 

@@ -36,6 +36,29 @@ Get-FileHash LunarAtlas-1.2.1-windows-setup.exe     # Windows; compare with the 
 On macOS or Linux, look for `OK` next to the file you downloaded. On Windows, compare the hash
 with the matching line in `SHA256SUMS.txt`.
 
+## Linux desktop setup
+
+Use the x86-64 archive on an Intel or AMD computer. The application includes Python. Extract the archive
+in a new folder. From the directory containing the download, you can run these commands.
+
+```sh
+tar -xzf LunarAtlas-1.2.1-linux-x64.tar.gz
+cd LunarAtlas
+./LunarAtlas
+```
+
+The viewer opens in your browser. The app processes the photo locally. If no tab opens, leave the
+app running and open **Open LunarAtlas.html** in the work folder (normally `~/Pictures/LunarAtlas`).
+This also works for browsers installed as Ubuntu Snaps.
+
+For a menu entry, quit the app and run `./install.sh` in the extracted folder as your normal user.
+The installer uses `$XDG_DATA_HOME`, normally `~/.local/share`. It installs the app under
+`lunaratlas/app`, adds the menu entry and icons, and creates `~/.local/bin/lunaratlas`.
+Use the applications menu or that full path if `~/.local/bin` is outside your PATH.
+To upgrade, close the app and run the installer from a freshly unpacked copy of the new version.
+
+On KDE, use Shift-drag for box selection if Alt-drag moves windows.
+
 ## What happens on the first photo
 
 LunarAtlas downloads its reference data the first time it needs it, and never again:
@@ -71,5 +94,7 @@ you want to build the app yourself.
 ## Uninstalling
 
 Delete the app (macOS: drag it from Applications to the Bin; Windows: Add or remove programs; Linux:
-delete the unpacked folder). That leaves your photos, exports and the downloaded maps alone —
+delete the unpacked folder). If you used the Linux installer, also remove the application folder
+`lunaratlas/app` and the menu entry `applications/lunaratlas.desktop` under your data home, plus the
+launcher link `~/.local/bin/lunaratlas`. That leaves your photos, exports and the downloaded maps alone —
 [Files and folders](Files-and-folders) lists them so you can remove those too if you want the space back.

@@ -69,6 +69,18 @@ how many there are. Click it for the list: **Show** brings one name back, **Show
 and clicking a name flies to it and opens its card, where the button now says **Show label**. Searching
 for a hidden name and picking it brings it back too.
 
+## Explore a feature and add a fact card
+
+Select a name such as **Copernicus** and press **K**. The panel shows official facts, sources and, where available, a short article and mission image references. Location matches tell you where an instrument looked. They may include only part of the feature.
+
+![Explore Copernicus and its sources](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/1.2.1-01-explore.jpg)
+
+Choose **Add to photo** beside a fact. **On photo** gives you a card you can drag, resize and point at a feature. **Next to photo** puts the card in a separate panel on export. The Fact cards row in Layers controls visibility and panel order. Select the card to change its style or placement.
+
+![Edit the card’s style and position](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/1.2.1-06-editor.jpg)
+
+Use LunarAtlas 1.2.1 or later to edit photos with cards. Earlier releases can erase saved cards.
+
 ## Measuring
 
 Press `M`, click where you want to start, click where you want to end.
@@ -83,6 +95,8 @@ drawn into exports.
 along the line, from NASA's LOLA elevation model, with how far it rises from its lowest to its highest point.
 It uses the elevation data LunarAtlas already downloaded (the 64 px/° model after your first close-up, else the
 16 px/° one) and works offline.
+
+![View the elevation profile along a measurement](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/1.2.1-02-elevation.jpg)
 
 **Heights from shadows.** A mountain or a crater rim near the terminator casts a long shadow, and its
 length gives the height. Measure from the peak (or rim) to where its shadow ends, click the measurement, and

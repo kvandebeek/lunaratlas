@@ -71,14 +71,32 @@ close-up about 530 MB more. After that it works offline.
 
 ## What you get
 
+[Six screenshots from 1.2.1 – Copernicus](https://github.com/kvandebeek/lunaratlas/wiki/Screenshots) · [All changes since 1.0.1](https://github.com/kvandebeek/lunaratlas/wiki/Release-notes)
+
 <table>
 <tr>
-<td width="50%"><img src="Wiki/images/viewer.jpg" alt="The LunarAtlas viewer: a named full disk, tool rail, layers panel and status bar"></td>
-<td width="50%"><img src="Wiki/images/viewer-measure.jpg" alt="Measuring 748 km between two craters along the Moon's surface"></td>
+<td width="50%"><img src="Wiki/images/1.2.1-01-explore.jpg" alt="Explore Copernicus and its sources"></td>
+<td width="50%"><img src="Wiki/images/1.2.1-03-cards.jpg" alt="Point a cited fact at Copernicus"></td>
 </tr>
 <tr>
-<td><b>A viewer, not a static picture.</b> 9087 IAU features (the current list; USGS updates it) — maria, craters, lettered satellites, mountains, rilles, ridges — plus landing sites. Names appear as you zoom in and there is room for them.</td>
-<td><b>Measure in kilometres</b> along the Moon's curved surface, not flat across your pixels. Draw circles, arrows, outlines and text, and label them with the names already nearby.</td>
+<td><b>Explore a feature.</b> Select a name and press <kbd>K</kbd> for official facts, sources and mission views. The catalogue covers 9,087 IAU features.</td>
+<td><b>Add a fact card.</b> Point to the crater, or place the citation in a panel beside the photo. The full references travel with the export.</td>
+</tr>
+<tr>
+<td width="50%"><img src="Wiki/images/1.2.1-04-full-moon.jpg" alt="See the card on the full lunar disk"></td>
+<td width="50%"><img src="Wiki/images/1.2.1-06-editor.jpg" alt="Edit the card’s style and position"></td>
+</tr>
+<tr>
+<td><b>See the whole disk.</b> Zoom out to see where a feature sits on your own Moon photo. Labels adjust as you zoom.</td>
+<td><b>Edit the card.</b> Pick a light or dark style, resize the text and aim the pointer.</td>
+</tr>
+<tr>
+<td width="50%"><img src="Wiki/images/1.2.1-02-elevation.jpg" alt="View the elevation profile along a measurement"></td>
+<td width="50%"><img src="Wiki/images/1.2.1-05-export.png" alt="Preview the north-up TIFF with two cards"></td>
+</tr>
+<tr>
+<td><b>Measure the terrain.</b> Draw a line to see the distance along the lunar surface and an elevation profile from NASA’s LOLA data.</td>
+<td><b>Preview your export.</b> Check the north-up rotation, card layout and final dimensions before writing a TIFF, PNG or JPEG.</td>
 </tr>
 <tr>
 <td width="50%"><img src="Wiki/images/viewer-closeup.jpg" alt="A close-up frame with no limb in view, fully named"></td>
@@ -87,14 +105,6 @@ close-up about 530 MB more. After that it works offline.
 <tr>
 <td><b>Close-ups without a limb.</b> No edge of the Moon to fit a circle to, so it searches the whole near side for the matching terrain — given the capture time and what took the picture.</td>
 <td><b>It refuses rather than guesses.</b> A quality check measures the photo first and explains what is wrong, in plain language. You can override it; the photo keeps the warning.</td>
-</tr>
-<tr>
-<td width="50%"><img src="Wiki/images/export-dialog.png" alt="The export dialog with a live preview of the output"></td>
-<td width="50%"><img src="Wiki/images/settings.png" alt="The settings page: telescopes, barlows, cameras and observing site"></td>
-</tr>
-<tr>
-<td><b>Export what you see</b> as 16-bit TIFF, 16-bit PNG or JPEG, with a live preview. Your edits — hidden names, moved names, drawings — are kept and reused by the command line.</td>
-<td><b>Your equipment, asked once.</b> Telescopes, barlows and cameras, searched by model or sensor. Your observing site stays on your computer and is never written into an export.</td>
 </tr>
 </table>
 

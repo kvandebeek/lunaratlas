@@ -23,9 +23,9 @@ Each photo here is joined by:
 | `NAME_atlas_Copernicus.jpg` | An export around a feature. |
 | `NAME_atlas.tif.export.json` | Beside each export: what it was made from, so `batch --skip-existing` can tell whether it is still current. Safe to delete; the next such batch makes the export again. |
 
-The sidecar is small, plain JSON, and safe to delete — you lose your edits and the photo has to be
-located again. Keep the two together when you move a photo, and the app and the command line will both
-pick up where you left off.
+Keep the photo and its `.atlas.json` file together. Removing that file loses your edits and requires
+positioning the photo again. A `.recovery-` copy can contain the last position and edits from a
+replaced photo. Keep it until you have recovered your work.
 
 Open the folder from the app: the link at the bottom of the home page opens it in Finder, Explorer or
 your Linux file manager. **Settings → Where LunarAtlas keeps its files** opens this folder, the data

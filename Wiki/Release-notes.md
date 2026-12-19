@@ -2,26 +2,82 @@
 
 ## 1.2.1 — Copernicus
 
-LunarAtlas now receives a rendered TIFF and its observation details from compatible LunarMosaic builds.
-The receiver reports whether the image is ready, waiting for input, or refused. Atlas checks that the
-metadata belongs to the TIFF and keeps a link to the original file in Recent photos.
+[Download 1.2.1](https://github.com/kvandebeek/lunaratlas/releases/tag/v1.2.1-Copernicus) · [Compare with 1.0.1 – Langrenus](https://github.com/kvandebeek/lunaratlas/compare/v1.0.1-Langrenus...v1.2.1-Copernicus)
 
-Edits are protected against failed loads, simultaneous saves and replacement photos. Changed export files
-are preserved, and new exports keep the image and its references together. Batch Stop also works while
-copying files. Manual alignment checks the landmark geometry before accepting a fit.
+Try selecting **Copernicus** on one of your own Moon photos. Press **K**, pick a fact about the crater and choose **Add to photo**. You can put it next to the crater or outside the image, and keep the sources with your export.
 
+These changes include everything since **1.0.1 – Langrenus**, the previous public release.
 
-- **Explore feature** (`K`): a panel beside the photo with a feature's official IAU facts, a researched
-  article where there is one, and mission views, each with its source.
-- **Fact cards**: put a fact or an article entry on the photo, or next to it, with its citation. Exports draw
-  the cards and write a `…_sources.json` with the full source addresses.
+[Browse the six screenshots](Screenshots)
 
-**If you also use an older LunarAtlas, read this.** Fact cards are saved with the photo's other edits, in a
-new format (`lunaratlas.edits/2`). Versions released before this one do not know fact cards. Open a photo
-that has cards in one of them and change anything there, and it saves the edits without the cards: they are
-gone from the photo, and no message says so. A version that is already released cannot be changed. This
-version and later ones refuse to save over edits made by a newer LunarAtlas, and say why. Until every
-computer you use has this version, edit a photo with fact cards only in this version.
+![Explore Copernicus and its sources](https://raw.githubusercontent.com/wiki/kvandebeek/lunaratlas/images/1.2.1-01-explore.jpg)
+
+### Exploring the Moon
+
+- Select a feature and press **K** to see its official name, type, coordinates, size, naming history and source. The built-in catalogue covers **9,087 IAU features**.
+- Read **33 feature articles** covering geology, history and curiosities. Follow 181 curated mission image references and over 9,000 LROC observation records. The viewer distinguishes images chosen for the feature from observations matched by location.
+
+### Fact cards and citations
+
+- Choose **Add to photo** to put a fact or a passage from an article directly on the image, or in a panel below or beside it. Add up to 40 cards per photo.
+- Move and resize cards, aim a pointer at a feature, change text size, switch between light and dark styles, and reorder the panel. Saved cards retain their wording and references. The viewer flags entries that have changed.
+- JPEG, PNG and TIFF exports can include the cards. A companion `_sources.json` file carries the full references. The preview warns when a crop would omit a card or the information block would displace one.
+
+### Importing and positioning photos
+
+- Open monochrome and three-plane colour **FITS** images alongside TIFF, PNG and JPEG. LunarAtlas reads FITS observation times and can use a camera’s EXIF time with a specified time zone.
+- Improved matching for long-focus limb images and small crops, including work at 3,000–4,000 mm focal lengths. The status bar shows the positioning method and fit error.
+- If automatic matching fails, choose **Place it by hand**. Identify at least three landmarks, inspect their individual errors and check the predicted crater positions before accepting the fit. Without a capture time, give four or more well-spaced landmarks to let Atlas estimate the tilt.
+- The packaged app now includes the calibrated image-quality thresholds. It also checks image dimensions, memory and disk space before demanding operations.
+
+### Labels, drawing and navigation
+
+- Set a custom colour for a name, a layer or a drawing. Reuse recent colours, change label text or add a crater’s diameter. Restore hidden names individually or all at once.
+- Enlarged labels stay visible in the viewer and exports. Neighbouring names make room. Lunar seas, lakes and marshes now follow mapped outlines.
+- Drop a pin with **P**, fill shapes, adjust opacity, duplicate, copy, paste and nudge drawings. Select several to move, recolour, copy or delete together.
+- Navigate names and drawings by keyboard, draw without a mouse and hear selections with a screen reader. Press **?** for shortcuts.
+
+### Measurements and terrain
+
+- See a drawing’s diameter, dimensions or area on the Moon. Trace a path to measure its total length.
+- Open an **elevation profile** along a measurement using NASA’s LOLA terrain data.
+- Measure a shadow and use the capture time and local Sun angle to estimate the height of a peak or crater rim.
+
+### Export and image editing
+
+- Add a title and preview the information block, north-up rotation, crops, card layout and final pixel dimensions. Half-size exports now respect the selected scale.
+- Export just the markings as a **transparent 16-bit PNG or TIFF**, or as **SVG** for a vector editor. Fact cards are available on the regular image exports only.
+- Exported photos carry metadata such as capture time, title and feature names as keywords. Large JPEG citation sets keep their full references in the companion file.
+- Large TIFF exports use less memory. For mosaics, use classic TIFF up to **400 megapixels** and **32,766 pixels per side**. Export a crop or a reduced copy of larger files. BigTIFF is unsupported.
+
+### Batch processing and automation
+
+- Drop several photos into one queue, follow each file’s progress and stop even while files are copying. Batch processing checks uncertain camera times and detects changed inputs, settings and outputs.
+- Transfer label choices, drawing positions and styles between registered images with `copy-edits` or `batch --edits-from`. Drawings follow lunar coordinates across different framing and rotation. Each photo keeps its own fact cards.
+- Command-line additions include `align`, `find --all`, `--time-from-exif`, `--version`, `--ingest` and `receive`. The export dialog and command help reflect configured defaults.
+
+### LunarMosaic integration
+
+- Compatible LunarMosaic builds can send a finished 16-bit TIFF with capture time and image scale when available. Atlas checks that the details match the image, positions it independently and keeps the file in Recent photos.
+- The receiver can start Atlas or use an open window. It reports when a photo is ready, needs input or cannot be opened. Pending edits are checked before switching images.
+- LunarMosaic is a separate app. With an older build, export a TIFF and open it directly in LunarAtlas.
+
+### Saving, recovery and settings
+
+- Added protection against failed edit loads, conflicting saves, replaced photos, damaged records and newer edit formats. Photos with the same base name get separate outputs. Modified exports are protected from accidental replacement.
+- Interrupted map downloads resume. A failed catalogue refresh preserves the working copy. Settings shows data versions, storage use and folder locations, with controls to refresh the names or free space.
+- More reliable equipment settings, capture times, tile caching, cancellation and recovery after failed jobs. Update notifications are optional and off by default.
+
+### macOS, Windows and Linux
+
+- Improved handling of work folders on exFAT drives and network shares, and clearer options when the desktop window or browser cannot open.
+- Windows can fall back to a browser when WebView2 is unavailable. Showing an export in Explorer now works with commas in the folder name.
+- Linux installation and upgrades handle paths with spaces more reliably. Snap browsers can open the launcher, and Shift-drag works on KDE when Alt-drag moves a window.
+- Expanded automated tests cover editing, exports, image switching, the knowledge catalogue and the receiver in the packaged apps.
+
+**Before updating multiple computers** — Edit photos with fact cards in LunarAtlas 1.2.1 or later. Saving those photos in older versions can remove the cards.
+
+---
 
 ## 1.1.1 — Petavius
 
